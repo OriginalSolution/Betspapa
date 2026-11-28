@@ -9,7 +9,7 @@ import { cachedCrest, crestKey } from '../lib/crests';
 import { chooseFixtures, loadFixtureCache, saveFixtureCache } from '../lib/fixtureCache';
 import { applyCrests } from '../lib/liveScores';
 import { mergeBoard } from '../lib/liveBoard';
-import { isoFromDate, onBoardDate } from '../lib/dates';
+import { isoFromDate, matchesOnDate } from '../lib/dates';
 import { isNativeApp } from '../lib/nativeHttp';
 import { canAddFollow } from '../lib/proAccess';
 import { bellWatchRows, subscribeBells, withBellFollows } from '../lib/slipBells';
@@ -61,7 +61,7 @@ type State = {
 
 type Action =
   | { type: 'config'; config: AppConfig }
-  | { type: 'snapshot'; matches: Match[]; now: number; usingDemo?: boolean; feedNote?: string | null }
+  | { type: 'snapshot'; matches: Match[]; now: number; date: string; usingDemo?: boolean; feedNote?: string | null }
   | { type: 'error'; error: string }
   | { type: 'set-date'; date: string }
   | { type: 'toggle-match'; id: string }
@@ -168,6 +168,7 @@ function reducer(state: State, action: Action): State {
     case 'config':
       return { ...state, config: action.config, ready: true };
     case 'snapshot':
+      if (action.date !== state.date) return state;
       return applySnapshot(state, action.matches, action.now, action.usingDemo, action.feedNote);
     case 'error':
       return { ...state, error: action.error, loading: false };
@@ -360,6 +361,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     let inflight = false;
     let pauseUntil = 0;
+    upcomingRef.current = [];
     const run = async () => {
       const current = stateRef.current;
       const visible = document.visibilityState !== 'hidden';
@@ -369,27 +371,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       try {
         try {
           const matches = await fetchSportyBoard(current.date);
+          if (cancelled || stateRef.current.date !== current.date) return;
           const choice = chooseFixtures({ ok: true, matches }, []);
           upcomingRef.current = choice.matches;
-          const datedLive = liveRef.current.filter((match) => onBoardDate(match.utcDate, current.date));
-          const merged = mergeBoard(stateRef.current.matches, choice.matches, datedLive, Date.now());
+          const datedLive = matchesOnDate(liveRef.current, current.date);
+          const merged = mergeBoard(matchesOnDate(stateRef.current.matches, current.date), choice.matches, datedLive, Date.now());
           const decorated = applyCrests(merged, crestRef.current);
           saveFixtureCache(current.date, decorated);
-          if (!cancelled) dispatch({ type: 'snapshot', matches: decorated, now: Date.now(), usingDemo: false, feedNote: null });
+          dispatch({ type: 'snapshot', matches: decorated, now: Date.now(), date: current.date, usingDemo: false, feedNote: null });
         } catch (error) {
           if (error instanceof FeedPause) pauseUntil = error.retryAt;
+          if (cancelled || stateRef.current.date !== current.date) return;
           const message = error instanceof Error ? error.message : 'Fixture feed failed';
-          const kept = stateRef.current.matches.length ? stateRef.current.matches : loadFixtureCache(current.date).matches;
+          const kept = matchesOnDate(stateRef.current.matches.length ? stateRef.current.matches : loadFixtureCache(current.date).matches, current.date);
           const choice = chooseFixtures({ ok: false, message }, kept);
-          if (!cancelled) {
-            dispatch({
-              type: 'snapshot',
-              matches: choice.matches,
-              now: Date.now(),
-              usingDemo: false,
-              feedNote: choice.feedNote,
-            });
-          }
+          dispatch({
+            type: 'snapshot',
+            matches: choice.matches,
+            now: Date.now(),
+            date: current.date,
+            usingDemo: false,
+            feedNote: choice.feedNote,
+          });
         }
       } catch (error) {
         if (!cancelled) dispatch({ type: 'error', error: error instanceof Error ? error.message : 'Could not load scores' });
@@ -473,11 +476,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const paint = (live: Match[]) => {
       liveRef.current = live;
       const current = stateRef.current;
-      const datedLive = live.filter((match) => onBoardDate(match.utcDate, current.date));
-      const base = upcomingRef.current.length ? upcomingRef.current : current.matches;
-      const merged = applyCrests(mergeBoard(current.matches, base, datedLive, Date.now()), crestRef.current);
+      const datedLive = matchesOnDate(live, current.date);
+      const base = matchesOnDate(upcomingRef.current.length ? upcomingRef.current : current.matches, current.date);
+      const merged = applyCrests(mergeBoard(matchesOnDate(current.matches, current.date), base, datedLive, Date.now()), crestRef.current);
       saveFixtureCache(current.date, merged);
-      dispatch({ type: 'snapshot', matches: merged, now: Date.now(), usingDemo: false, feedNote: current.feedNote });
+      dispatch({ type: 'snapshot', matches: merged, now: Date.now(), date: current.date, usingDemo: false, feedNote: current.feedNote });
     };
     const tick = async () => {
       const current = stateRef.current;

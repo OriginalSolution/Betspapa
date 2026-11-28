@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Follows, Match } from '../types';
-import { onBoardDate } from './dates';
+import { matchesOnDate, onBoardDate } from './dates';
 import { byLeague, isShownFixture, matchCountLabel, minuteProgress, partitionFollowed, weekDays } from './todayBoard';
 
 function match(patch: Partial<Match> = {}): Match {
@@ -74,5 +74,14 @@ describe('today board', () => {
     expect(onBoardDate('2026-11-13T15:00:00.000Z', '2026-11-13')).toBe(true);
     expect(onBoardDate('2026-11-13T15:00:00.000Z', '2026-11-14')).toBe(false);
     expect(onBoardDate('not-a-date', '2026-11-13')).toBe(false);
+  });
+
+  it('keeps only fixtures on the selected matchday', () => {
+    const rows = [
+      match({ id: 'sr:match:25', utcDate: '2026-11-25T15:00:00.000Z', status: 'finished' }),
+      match({ id: 'sr:match:28', utcDate: '2026-11-28T18:00:00.000Z', status: 'live' }),
+    ];
+    expect(matchesOnDate(rows, '2026-11-25').map((row) => row.id)).toEqual(['sr:match:25']);
+    expect(matchesOnDate(rows, '2026-11-28').map((row) => row.id)).toEqual(['sr:match:28']);
   });
 });
