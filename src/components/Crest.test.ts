@@ -7,6 +7,8 @@ describe('teamInitials', () => {
     expect(teamInitials('AFC Telford United')).toBe('TU');
     expect(teamInitials('Arsenal FC')).toBe('A');
     expect(teamInitials('Al-Seeb')).toBe('S');
+    expect(teamInitials('NK Osijek')).toBe('O');
+    expect(teamInitials('Lopburi Poma FC')).toBe('LP');
   });
   it('never returns an empty badge', () => {
     expect(teamInitials('FC')).toBe('F');

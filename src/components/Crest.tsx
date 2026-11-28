@@ -4,7 +4,7 @@ import { catalogCrest, loadCrestCatalog } from '../lib/crestCatalog';
 import { resolveMissingCrest } from '../lib/crestLive';
 import { cx } from '../lib/format';
 
-const FILLER = new Set(['fc', 'sc', 'afc', 'cf', 'ac', 'cd', 'sk', 'fk', 'if', 'bk', 'club', 'de', 'la', 'el', 'al', 'the', 'u17', 'u19', 'u20', 'u21', 'u23', 'ii', 'b']);
+const FILLER = new Set(['fc', 'sc', 'afc', 'cf', 'ac', 'cd', 'sk', 'fk', 'if', 'bk', 'club', 'de', 'la', 'el', 'al', 'the', 'u17', 'u19', 'u20', 'u21', 'u23', 'ii', 'b', 'nk', 'hnk', 'sv', 'vfb', 'vfl', 'tsv', 'fsv', 'ssc', 'us', 'as', 'rc', 'ud', 'sd', 'ca', 'ec', 'fbc', 'kv', 'krc']);
 
 /** Up to two letters for a side with no badge anywhere: "Orlando Pirates FC" is OP. */
 export function teamInitials(name: string): string {
