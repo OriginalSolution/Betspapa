@@ -106,14 +106,14 @@ export function serviceAccount(env = process.env) {
 }
 
 export function channelFor(kind, settings = {}) {
-  if (kind === 'slip' || kind === 'lineup') return 'betspapa.goal.off.v4';
-  if (kind === 'red') return settings.redSound === false ? 'betspapa.goal.off.v4' : 'betspapa.redcard.v1';
-  if (kind === 'var') return settings.varSound === false ? 'betspapa.goal.off.v4' : 'betspapa.var.v1';
-  if (kind === 'penalty') return settings.penaltySound === false ? 'betspapa.goal.off.v4' : 'betspapa.penalty.v1';
+  if (kind === 'slip' || kind === 'lineup') return 'betspapa.goal.off.v5';
+  if (kind === 'red') return settings.redSound === false ? 'betspapa.goal.off.v5' : 'betspapa.redcard.v1';
+  if (kind === 'var') return settings.varSound === false ? 'betspapa.goal.off.v5' : 'betspapa.var.v1';
+  if (kind === 'penalty') return settings.penaltySound === false ? 'betspapa.goal.off.v5' : 'betspapa.penalty.v1';
   const sound = settings.goalSound;
-  if (sound === 'off') return 'betspapa.goal.off.v4';
-  const name = sound === 'afro' || sound === 'chant' || sound === 'papa' || sound === 'horn' || sound === 'arp' ? sound : 'crowd';
-  return `betspapa.goal.${name}.v4`;
+  if (sound === 'off') return 'betspapa.goal.off.v5';
+  const name = sound === 'stadium' || sound === 'crowd' || sound === 'afro' || sound === 'chant' || sound === 'papa' || sound === 'horn' || sound === 'arp' ? sound : 'stadium';
+  return `betspapa.goal.${name}.v5`;
 }
 
 let crestCatalog;
@@ -1022,7 +1022,7 @@ export function acceptDevice(body) {
         ht: settings.ht !== false,
         ft: settings.ft !== false,
         var: settings.var !== false,
-        goalSound: typeof settings.goalSound === 'string' ? settings.goalSound : 'crowd',
+        goalSound: typeof settings.goalSound === 'string' ? settings.goalSound : 'stadium',
         redSound: settings.redSound !== false,
         varSound: settings.varSound !== false,
         penaltySound: settings.penaltySound !== false,
@@ -1245,7 +1245,7 @@ export async function sendPromoToToken(book, note, token) {
   const known = (book?.list?.() || []).find((item) => item.token === chosen);
   if (known?.settings?.promos !== true) return { ok: false, error: 'That phone has Promos turned off.', sent: 0 };
   try {
-    const result = await sendMessage(account, messageFor(note, known || { token: chosen, settings: { goalSound: 'crowd', promos: true } }));
+    const result = await sendMessage(account, messageFor(note, known || { token: chosen, settings: { goalSound: 'stadium', promos: true } }));
     if (result.dropped && known) book.drop(chosen);
     return { ok: !result.dropped, sent: result.dropped ? 0 : 1, error: result.dropped ? 'That token is no longer registered with FCM.' : null };
   } catch (error) {
@@ -1343,7 +1343,7 @@ export async function sendTestPush(book, body, log = (message) => console.log(me
     },
   };
   try {
-    const result = await sendMessage(account, messageFor(note, { token, settings: body?.settings || { goalSound: 'crowd' } }));
+    const result = await sendMessage(account, messageFor(note, { token, settings: body?.settings || { goalSound: 'stadium' } }));
     const fcm = publicFcm(result.body);
     log(`[push] FCM response ${result.status} ${JSON.stringify(fcm)}`);
     return { status: 200, fcm };

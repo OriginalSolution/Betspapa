@@ -66,7 +66,7 @@ export type Match = {
   feed?: 'sporty' | 'demo';
 };
 
-export type GoalSound = 'crowd' | 'afro' | 'chant' | 'papa' | 'horn' | 'arp' | 'off';
+export type GoalSound = 'stadium' | 'crowd' | 'afro' | 'chant' | 'papa' | 'horn' | 'arp' | 'off';
 export type EventSound = 'red' | 'var' | 'penalty';
 export type NotificationStyle = 'auto' | 'dark' | 'light';
 export type DataSource = 'sporty' | 'demo';
@@ -149,7 +149,7 @@ export const defaultSettings: Settings = {
   ft: true,
   browser: true,
   var: true,
-  goalSound: 'crowd',
+  goalSound: 'stadium',
   redSound: true,
   varSound: true,
   penaltySound: true,

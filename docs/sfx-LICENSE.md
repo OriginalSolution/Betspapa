@@ -9,3 +9,5 @@ All five sounds were synthesized entirely in Python (band-limited oscillators, n
 - **goal_alt_2.ogg** — An energetic mid percussive hit (thump plus a short clap) followed by an accelerating rising D-major arpeggio of bright synth plucks, resolving on a sparkle chord. CC0 / free to use commercially.
 
 Reproduce with `python3 make_sfx.py`. Sample rate is 44.1 kHz mono OGG Vorbis, peak-normalised to about −3 dBFS.
+
+- **goal-stadium.mp3 / goal_stadium.ogg** — A synthesized stadium crowd swell with a two-blast air horn, loudness-normalised to about −14 LUFS for phone speakers. CC0 / free to use commercially.

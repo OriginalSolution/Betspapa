@@ -46,13 +46,23 @@ export function saveFollows(follows: Follows) {
   write(KEYS.follows, follows);
 }
 
-/** Old Cheer becomes Crowd. Old Latin chant stays Chant. Off stays Off. */
-export function migrateGoalSound(raw: { goalSound?: unknown; cheer?: unknown }): Settings['goalSound'] {
+const GOAL_SOUNDS: Settings['goalSound'][] = ['stadium', 'crowd', 'afro', 'chant', 'papa', 'horn', 'arp', 'off'];
+
+/**
+ * Stadium roar is the new default. An existing Crowd setting without the
+ * stadiumDefault flag is treated as the old default and moved across.
+ * A later, deliberate Crowd pick is saved with the flag and kept.
+ */
+export function migrateGoalSound(raw: { goalSound?: unknown; cheer?: unknown; stadiumDefault?: unknown }): Settings['goalSound'] {
+  const flagged = raw.stadiumDefault === true;
   const sound = raw.goalSound;
-  if (sound === 'crowd' || sound === 'afro' || sound === 'chant' || sound === 'papa' || sound === 'horn' || sound === 'arp' || sound === 'off') return sound;
-  if (sound === 'cheer') return 'crowd';
+  if (sound === 'cheer') return 'stadium';
+  if (typeof sound === 'string' && (GOAL_SOUNDS as string[]).includes(sound)) {
+    if (sound === 'crowd' && !flagged) return 'stadium';
+    return sound as Settings['goalSound'];
+  }
   if (raw.cheer === false) return 'off';
-  return 'crowd';
+  return 'stadium';
 }
 
 /** Auto follows the phone. Anything else lands on Auto. */
@@ -68,7 +78,7 @@ export function migrateGoalVolume(value: unknown): number {
 }
 
 export function loadSettings(): Settings {
-  const raw = read<Partial<Settings> & { cheer?: boolean }>(KEYS.settings) ?? {};
+  const raw = read<Partial<Settings> & { cheer?: boolean; stadiumDefault?: boolean }>(KEYS.settings) ?? {};
   const next = { ...defaultSettings };
   (Object.keys(defaultSettings) as Array<keyof Settings>).forEach((key) => {
     if (typeof raw[key] === 'boolean') next[key] = raw[key] as never;
@@ -79,11 +89,12 @@ export function loadSettings(): Settings {
   next.dataSource = 'sporty';
   if (Array.isArray(raw.lineupOff)) next.lineupOff = raw.lineupOff.filter((id): id is string => typeof id === 'string').slice(0, 200);
   if (Array.isArray(raw.bankerCodes)) next.bankerCodes = raw.bankerCodes.filter((id): id is string => typeof id === 'string').slice(0, 8);
+  if (raw.stadiumDefault !== true) saveSettings(next);
   return next;
 }
 
 export function saveSettings(settings: Settings) {
-  write(KEYS.settings, settings);
+  write(KEYS.settings, { ...settings, stadiumDefault: true });
 }
 
 export function loadDeletedAlerts(): Set<string> {

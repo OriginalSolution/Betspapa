@@ -351,7 +351,7 @@ test('seed codes are read back and a refresh never books', async () => {
   assert.match(ladder.week.empty, /dailies only/);
   await banker.tick();
   assert.equal(posts.includes('POST'), false);
-  assert.equal(channelFor('code', { goalSound: 'crowd' }), 'betspapa.goal.crowd.v4');
+  assert.equal(channelFor('code', { goalSound: 'crowd' }), 'betspapa.goal.crowd.v5');
 });
 
 test('the results tracker grades a Banker leg outside the HARD odds cap', async () => {

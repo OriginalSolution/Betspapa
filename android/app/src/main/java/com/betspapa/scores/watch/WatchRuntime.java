@@ -74,7 +74,7 @@ final class WatchRuntime {
             }
             List<WatchNote> pending;
             boolean aboutToStart;
-            String goalSound = "crowd";
+            String goalSound = "stadium";
             synchronized (WatchState.FILE_LOCK) {
                 WatchState state = WatchState.load(WatchFiles.file(app));
                 now = System.currentTimeMillis();
@@ -105,7 +105,7 @@ final class WatchRuntime {
                 }
                 hot = AlertPlanner.shouldWatch(state.matches, state, now);
                 aboutToStart = hot && !inPlay(state, now);
-                goalSound = state.goalSound == null || state.goalSound.isEmpty() ? "crowd" : state.goalSound;
+                goalSound = state.goalSound == null || state.goalSound.isEmpty() ? "stadium" : state.goalSound;
             }
             // HiOS freezes the WebView without pausing the activity, and it does the same
             // when the user is in another app. Substituting "off" posted the alert on the

@@ -60,3 +60,14 @@ goal-horn, goal-arp, red-card, var-check, penalty
 Original CC0 stings. See docs/sfx-LICENSE.md. Horn is a stadium
 fanfare. Arpeggio is a bright rising line. Red card, VAR, and
 penalty each have their own Android notification channel.
+
+goal-stadium
+------------
+Fully original procedural synthesis (Python / NumPy / SciPy). A crowd
+swell (pink and brown noise through vowel formants, plus rising whoops)
+with a two-note air-horn hit (band-limited saw and square, G4+B4 and a
+D5 sparkle, a short pitch scoop, and stadium-style reflections). No
+third-party samples. Mastered to about -14 LUFS, 48 kHz stereo, about
+2 seconds, with energy focused on 500 Hz-4 kHz for phone speakers.
+The in-app player uses the MP3. The Android notification channel uses
+the Ogg file in res/raw.

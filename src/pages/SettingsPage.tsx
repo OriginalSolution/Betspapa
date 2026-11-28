@@ -198,6 +198,7 @@ export function SettingsPage() {
 }
 
 const goalSounds: Array<{ id: GoalSound; label: string }> = [
+  { id: 'stadium', label: 'Stadium roar' },
   { id: 'crowd', label: 'Crowd' },
   { id: 'afro', label: 'Afrobeats' },
   { id: 'chant', label: 'Chant' },
@@ -223,7 +224,7 @@ function GoalSoundSetting({
     <div className="setting cheer-setting">
       <div>
         <strong>Notification sound</strong>
-        <span>Crowd, Afrobeats, Chant, Papa Shout, Horn, or Arpeggio. Horn is a stadium fanfare. Arpeggio is a bright rising line. Off keeps the goal cheer silent. The slider is the in-app level. A phone notification uses the same sound at the system volume.</span>
+        <span>Stadium roar, Crowd, Afrobeats, Chant, Papa Shout, Horn, or Arpeggio. Stadium roar is a crowd swell with an air horn, and it is the default. Horn is a fanfare. Arpeggio is a bright rising line. Off keeps the goal cheer silent. The slider is the in-app level. A phone notification uses the same sound at the system volume.</span>
       </div>
       <div className="setting-controls">
           <div className="chips sound-choices" role="radiogroup" aria-label="Notification sound">

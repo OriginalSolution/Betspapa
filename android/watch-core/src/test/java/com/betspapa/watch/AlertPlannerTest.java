@@ -18,29 +18,39 @@ public class AlertPlannerTest {
     @Test
     public void goalSoundKeepsCrowdChantAndOff() {
         WatchState state = new WatchState();
+        assertEquals("stadium", state.goalSound);
+        state.merge(settingsSound("cheer", false));
+        assertEquals("stadium", state.goalSound);
+        state = new WatchState();
+        state.merge(settingsSound("crowd", false));
+        assertEquals("stadium", state.goalSound);
+        state = new WatchState();
+        state.merge(settingsSound("crowd", true));
         assertEquals("crowd", state.goalSound);
-        state.merge(settingsSound("cheer"));
-        assertEquals("crowd", state.goalSound);
-        state.merge(settingsSound("chant"));
+        state.merge(settingsSound("chant", true));
         assertEquals("chant", state.goalSound);
-        state.merge(settingsSound("off"));
+        state.merge(settingsSound("off", true));
         assertEquals("off", state.goalSound);
-        state.merge(settingsSound("afro"));
+        state.merge(settingsSound("afro", true));
         assertEquals("afro", state.goalSound);
-        state.merge(settingsSound("latin"));
+        state.merge(settingsSound("latin", true));
         assertEquals("afro", state.goalSound);
-        state.merge(settingsSound("papa"));
+        state.merge(settingsSound("papa", true));
         assertEquals("papa", state.goalSound);
-        state.merge(settingsSound("horn"));
+        state.merge(settingsSound("horn", true));
         assertEquals("horn", state.goalSound);
-        state.merge(settingsSound("arp"));
+        state.merge(settingsSound("arp", true));
         assertEquals("arp", state.goalSound);
-        assertEquals("arp", state.toJson().getJSONObject("settings").getString("goalSound"));
+        state.merge(settingsSound("stadium", true));
+        assertEquals("stadium", state.goalSound);
+        assertEquals("stadium", state.toJson().getJSONObject("settings").getString("goalSound"));
+        assertEquals(true, state.toJson().getJSONObject("settings").getBoolean("stadiumDefault"));
     }
 
-    private static JSONObject settingsSound(String sound) {
+    private static JSONObject settingsSound(String sound, boolean stadiumDefault) {
         JSONObject settings = new JSONObject();
         settings.put("goalSound", sound);
+        if (stadiumDefault) settings.put("stadiumDefault", true);
         JSONObject patch = new JSONObject();
         patch.put("settings", settings);
         return patch;
