@@ -29,7 +29,19 @@ export function TodaySearch({ matches, onQuery, onCorpus }: { matches: Match[]; 
   const scoped = Boolean(params.get('team') || params.get('league'));
   const source = corpus && corpus.length ? corpus : matches;
 
+  // The three-week catalogue is about 200 KB. Fetch it once the board has
+  // painted, or at once when a search starts, so it never delays Today.
+  const [wanted, setWanted] = useState(false);
   useEffect(() => {
+    const timer = window.setTimeout(() => setWanted(true), 4000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (text || scoped) setWanted(true);
+  }, [text, scoped]);
+
+  useEffect(() => {
+    if (!wanted) return;
     let stop = false;
     const from = new Date(Date.now() - 6 * 60 * 60_000).toISOString();
     const to = new Date(Date.now() + 21 * 86_400_000).toISOString();
@@ -58,7 +70,7 @@ export function TodaySearch({ matches, onQuery, onCorpus }: { matches: Match[]; 
     return () => {
       stop = true;
     };
-  }, []);
+  }, [wanted]);
 
   useEffect(() => {
     onQuery(text);
@@ -74,7 +86,10 @@ export function TodaySearch({ matches, onQuery, onCorpus }: { matches: Match[]; 
   return (
     <div
       className="today-search"
-      onFocusCapture={() => setSearching(true)}
+      onFocusCapture={() => {
+        setSearching(true);
+        setWanted(true);
+      }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setSearching(false);
       }}

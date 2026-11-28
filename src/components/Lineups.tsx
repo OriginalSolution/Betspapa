@@ -15,10 +15,12 @@ export function LineupProvider({ children }: { children: ReactNode }) {
         /* the board still shows */
       });
     };
-    pull();
+    // Line-ups are about 180 KB. Let the board's own requests go first.
+    const first = window.setTimeout(pull, 3000);
     const timer = window.setInterval(pull, 60_000);
     return () => {
       stop = true;
+      window.clearTimeout(first);
       window.clearInterval(timer);
     };
   }, []);
