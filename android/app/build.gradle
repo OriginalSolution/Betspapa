@@ -14,8 +14,8 @@ android {
         applicationId "com.betspapa.scores"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 65
-        versionName "0.4.42" // Layout fixes on top of the higher-table side and no double chance 12. The both-teams board retries a missed load. Play copy stays tenth-based and bookmaker-free
+        versionCode 66
+        versionName "0.4.43" // Full QA pass: home/away splits, one alert summary instead of a flood, past days filled, faster start and crests, Stadium roar goal sound (v5 channels), design pass on every screen
         buildConfigField "boolean", "FCM_ENABLED", fcmEnabled ? "true" : "false"
         buildConfigField "boolean", "PLAY_STORE", System.getenv("STORE_BUILD") == "play" ? "true" : "false"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
