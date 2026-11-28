@@ -297,7 +297,7 @@ public final class AlertPoster {
     }
 
     static boolean post(Context context, WatchNote note) {
-        return post(context, note, "crowd");
+        return post(context, note, selectedSound(context));
     }
 
     static boolean post(Context context, WatchNote note, String goalSound) {
@@ -508,7 +508,7 @@ public final class AlertPoster {
     /** A VAR review that did not become a goal updates the same notification. */
     static void settleDisallowed(Context context) {
         WatchState state = WatchState.load(WatchFiles.file(context));
-        String sound = state.goalSound == null || state.goalSound.isEmpty() ? "crowd" : state.goalSound;
+        String sound = state.goalSound == null || state.goalSound.isEmpty() ? "stadium" : state.goalSound;
         for (WatchMatch match : state.matches) {
             if (match.varReview != null) continue;
             VarSlots.Slot slot = VarSlots.peek(context, match.id);

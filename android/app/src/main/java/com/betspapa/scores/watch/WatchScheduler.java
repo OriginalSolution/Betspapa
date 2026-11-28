@@ -186,7 +186,7 @@ public final class WatchScheduler {
         if (alarms == null) return;
         WatchState state = WatchState.load(WatchFiles.file(context));
         String sound = soundOverride == null || soundOverride.isEmpty()
-            ? (state.goalSound == null || state.goalSound.isEmpty() ? "crowd" : state.goalSound)
+            ? (state.goalSound == null || state.goalSound.isEmpty() ? "stadium" : state.goalSound)
             : soundOverride;
         Intent intent = new Intent(context, TestAlertReceiver.class);
         intent.putExtra(TestAlertReceiver.EXTRA_SOUND, sound);

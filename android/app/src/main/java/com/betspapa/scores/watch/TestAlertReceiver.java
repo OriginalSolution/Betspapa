@@ -21,8 +21,8 @@ public class TestAlertReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         Context app = context.getApplicationContext();
         AlertPoster.ensure(app);
-        String sound = intent == null ? "crowd" : intent.getStringExtra(EXTRA_SOUND);
-        if (sound == null || sound.isEmpty()) sound = "crowd";
+        String sound = intent == null ? "stadium" : intent.getStringExtra(EXTRA_SOUND);
+        if (sound == null || sound.isEmpty()) sound = "stadium";
         String kind = intent == null ? "goal" : intent.getStringExtra(EXTRA_KIND);
         if (kind == null || kind.isEmpty()) kind = "goal";
         if ("promo".equals(kind)) {

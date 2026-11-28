@@ -281,7 +281,7 @@ public class WatchPlugin extends Plugin {
             note.slipLabel = json.optString("slip", "");
             note.slipId = json.optString("slipId", "");
             rememberMatch(json);
-            String sound = json.optString("goalSound", "crowd");
+            String sound = json.optString("goalSound", "stadium");
             // FCM or the native poller may already have posted this id. The gate keeps the cheer to one.
             if (!AlertGate.claim(getContext(), note.id)) {
                 call.resolve();
@@ -289,7 +289,7 @@ public class WatchPlugin extends Plugin {
             }
             boolean posted = false;
             try {
-                posted = AlertPoster.post(getContext(), note, sound == null || sound.isEmpty() ? "crowd" : sound);
+                posted = AlertPoster.post(getContext(), note, sound == null || sound.isEmpty() ? "stadium" : sound);
             } finally {
                 AlertGate.finish(getContext(), note.id, posted);
             }

@@ -92,7 +92,7 @@ class BetspapaFirebaseService : FirebaseMessagingService() {
             } catch (_: Exception) {
                 /* the shade card still posts if the seen-file cannot be written */
             }
-            sound = state.goalSound?.takeIf { it.isNotEmpty() } ?: "crowd"
+            sound = state.goalSound?.takeIf { it.isNotEmpty() } ?: "stadium"
         }
         if (stale) {
             Log.i(TAG, "stale id=$id kind=$kind ageMs=$ageMs kept in inbox, not posted")
