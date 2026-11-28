@@ -151,6 +151,20 @@ test('a full disk drops the crest cache and the fixture catalogue, and keeps dev
   assert.equal(readFileSync(join(dir, 'results', 'record.json'), 'utf8'), '{"picks":{"a":1}}');
 });
 
+test('a full disk drops old promo flyers before any crest', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'betspapa-relief-promo-'));
+  mkdirSync(join(dir, 'promos'), { recursive: true });
+  mkdirSync(join(dir, 'crests', 'id'), { recursive: true });
+  const flyer = join(dir, 'promos', 'poster_old.png');
+  writeFileSync(flyer, Buffer.alloc(400));
+  const old = (Date.now() - 5 * 86_400_000) / 1000;
+  utimesSync(flyer, old, old);
+  writeFileSync(join(dir, 'crests', 'id', '7.png'), Buffer.alloc(50));
+  const relief = relieveDisk(dir, { targetFreeBytes: 300, usage: { total: 1000, free: 10 } });
+  assert.equal(relief.removed.includes('promos/poster_old.png'), true);
+  assert.equal(relief.removed.includes('crests/id/7.png'), false);
+});
+
 test('incidents append and read back in newest-first order', () => {
   const dir = mkdtempSync(join(tmpdir(), 'betspapa-incidents-'));
   appendIncident(dir, { code: 'odds', message: 'wide price', fixed: true });
