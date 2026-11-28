@@ -3674,7 +3674,7 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 .vf-stats dd { margin: 0; font-weight: 750; white-space: nowrap; }
 
 /* Match header names shrink a little on narrow phones so a long word never clips. */
-.scoreline .side-name { font-size: clamp(12px, 3.5vw, 14px); }
+.scoreline .side-name { font-size: clamp(12px, 3.5vw, 14px); -webkit-line-clamp: 3; line-clamp: 3; }
 /* Last 10 column heads: long club names shrink a touch rather than spill. */
 .last10-head span { font-size: clamp(10px, 2.8vw, 12px); }
 /* Big score: room under the digits so the status pill never touches them at large text. */
