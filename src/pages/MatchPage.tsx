@@ -194,6 +194,26 @@ function HitMarkets({ matchId, focus }: { matchId: string; focus: string | null 
   );
 }
 
+/** Goals within a few minutes share one marker, so stoppage-time goals do not pile on top of each other. */
+function goalClusters(goals: MatchEvent[], match: Match): Array<{ key: string; minute: number; label: string }> {
+  const sorted = goals
+    .map((event) => ({ event, minute: Math.max(0, Math.min(90, event.minute ?? 0)), abbr: (event.teamId === match.away.id ? match.away : match.home).abbr }))
+    .sort((a, b) => a.minute - b.minute);
+  const out: Array<{ key: string; first: number; minute: number; abbrs: string[] }> = [];
+  for (const goal of sorted) {
+    const last = out[out.length - 1];
+    if (last && goal.minute - last.first <= 6) {
+      last.minute = goal.minute;
+      last.abbrs.push(goal.abbr);
+    } else out.push({ key: String(goal.event.id), first: goal.minute, minute: goal.minute, abbrs: [goal.abbr] });
+  }
+  return out.map((row) => ({
+    key: row.key,
+    minute: row.minute,
+    label: row.abbrs.length === 1 ? `${row.first}′ ${row.abbrs[0]}` : `${row.first === row.minute ? `${row.minute}′` : `${row.first}–${row.minute}′`} ${row.abbrs.join(' ')}`,
+  }));
+}
+
 function PitchLine({ match }: { match: Match }) {
   const goals = match.events.filter((event) => event.type === 'goal' && event.minute != null);
   const at = match.status === 'finished' ? 90 : Math.max(0, Math.min(90, match.minute ?? 0));
@@ -201,17 +221,15 @@ function PitchLine({ match }: { match: Match }) {
     <div className="pitch" aria-hidden="true">
       <div className="pitch-track">
         <i style={{ width: `${(at / 90) * 100}%` }} />
-        {goals.map((event) => {
-          const side = event.teamId === match.away.id ? match.away : match.home;
-          const minute = Math.max(0, Math.min(90, event.minute ?? 0));
-          return (
-            <span key={event.id} className={cx('pitch-goal', minute < 12 && 'is-start', minute > 78 && 'is-end')} style={{ left: `${(minute / 90) * 100}%` }}>
-              <b>
-                {minute}′ {side.abbr}
-              </b>
-            </span>
-          );
-        })}
+        {goalClusters(goals, match).map((cluster) => (
+          <span
+            key={cluster.key}
+            className={cx('pitch-goal', cluster.minute < 12 && 'is-start', cluster.minute > 78 && 'is-end')}
+            style={{ left: `${(cluster.minute / 90) * 100}%` }}
+          >
+            <b>{cluster.label}</b>
+          </span>
+        ))}
       </div>
       <div className="pitch-scale">
         <span>0′</span>

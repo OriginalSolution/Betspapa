@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { BookMark } from '../components/BookMark';
 import { CodeActions } from '../components/CodeActions';
 import { PickCard } from '../components/PickCard';
@@ -100,7 +100,6 @@ export function SlipsPage() {
   return (
     <div className="stack slips-page">
       <SlipMonitor />
-      <p className="slip-monitor-head"><Link to="/slips/teams">Blacklist and Greenlight</Link></p>
       <div className="book-switch" role="tablist" aria-label={isPlayStoreBuild() ? 'Code set' : 'Bookmaker'}>
         {DESKS.map((id, index) => (
           <button
