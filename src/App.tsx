@@ -115,7 +115,8 @@ export function App() {
   const match = location.pathname.startsWith('/match/')
     ? matches.find((item) => location.pathname === `/match/${item.id}`)
     : undefined;
-  const title = match ? `${match.home.shortName} vs ${match.away.shortName}` : screenTitle(location.pathname, location.search);
+  // One line in the bar on every screen: the scoreboard below already names both sides in full.
+  const title = match ? `${match.home.shortName} v ${match.away.shortName}` : screenTitle(location.pathname, location.search);
   useSlipAlert();
   useSlipBellAlerts();
   const kept = ['/', '/picks', '/trends', '/slips', '/following'];

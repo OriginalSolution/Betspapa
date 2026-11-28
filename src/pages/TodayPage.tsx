@@ -117,7 +117,8 @@ export function TodayPage() {
     let stop = false;
     setRecord(null);
     if (date >= today) return undefined;
-    void fetchResults(date)
+    // Only the graded picks: the booked-code rows run to megabytes and Today never shows them.
+    void fetchResults(date, true)
       .then((view) => {
         if (!stop && view.day === date) setRecord(view);
       })

@@ -237,3 +237,18 @@ test('two 50-pick parts keep their own codes and only their own legs', () => {
   assert.deepEqual(codes.find((code) => code.code === 'PARTONE').legs.sort(), ['sr:match:1|over15', 'sr:match:2|over15']);
   assert.deepEqual(codes.find((code) => code.code === 'PARTTWO').legs.sort(), ['sr:match:3|over15', 'sr:match:4|over15']);
 });
+
+test('the record keeps only the last booking of each slip on each desk', async () => {
+  const { latestBookings } = await import('./results.mjs');
+  const rows = [
+    { id: 'a', slipId: 'master', desk: 'sportybet', code: 'OLD1', bookedAt: '2026-11-28T01:00:00.000Z' },
+    { id: 'b', slipId: 'master', desk: 'sportybet', code: 'OLD2', bookedAt: '2026-11-28T01:00:00.000Z' },
+    { id: 'c', slipId: 'master', desk: 'sportybet', code: 'NEW1', bookedAt: '2026-11-28T02:00:00.000Z' },
+    { id: 'd', slipId: 'master', desk: 'sportybet', code: 'NEW2', bookedAt: '2026-11-28T02:00:00.000Z' },
+    { id: 'e', slipId: 'master', desk: 'msport', code: 'MS1', bookedAt: '2026-11-28T01:30:00.000Z' },
+  ];
+  const kept = latestBookings(rows);
+  assert.deepEqual(kept.map((row) => row.code), ['NEW1', 'NEW2', 'MS1']);
+  assert.equal(kept[0].earlierBookings, 2);
+  assert.equal(kept[2].earlierBookings, undefined);
+});
