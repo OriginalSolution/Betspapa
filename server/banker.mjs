@@ -3,6 +3,7 @@
  * Seeded codes are read back and never rebooked. The refresh button
  * only reads back. Predict2u is not called.
  */
+import { strategySplit } from './homeAway.mjs';
 import { readFileSync } from 'node:fs';
 import { safeWriteFile } from './safeWrite.mjs';
 import { join } from 'node:path';
@@ -388,6 +389,7 @@ export function createBanker(options = {}) {
         void: graded.filter((leg) => leg.gradeStatus === 'void').length,
         open: legs.length - graded.length,
         mismatch: legs.filter((leg) => leg.mismatch).length,
+        split: strategySplit(legs),
       });
     }
     return {
@@ -461,6 +463,7 @@ export function createBanker(options = {}) {
         leg.gradeStatus = pick.status;
         leg.ft = pick.ft || leg.score || '';
         leg.mismatch = Boolean(pick.mismatch);
+        if (pick.formFav) leg.formFav = pick.formFav;
         if (pick.ft) leg.score = pick.ft.replace('-', '-');
       }
       const after = codeStatus(row.legs);

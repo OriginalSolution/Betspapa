@@ -147,5 +147,29 @@ test('loader returns only the blocks the feeds actually fill', async () => {
     const path = String(url).split('/gismo/')[1];
     return { ok: true, json: async () => routes[path] || doc({}) };
   });
-  assert.deepEqual(body, { h2h: null, last10: null, table: null, stats: null });
+  assert.deepEqual(body, { h2h: null, last10: null, venueForm: null, table: null, stats: null });
+});
+
+test('venue form keeps the home side at home and the away side away, last 5 and last 10', async () => {
+  const { venueFormSide } = await import('./matchInsight.mjs');
+  const game = (uts, homeUid, awayUid, home, away, extra = {}) => ({ _id: uts, time: { uts }, teams: { home: { uid: homeUid }, away: { uid: awayUid } }, result: { home, away }, ...extra });
+  const matches = [
+    game(12, 1, 2, 2, 0),
+    game(11, 3, 1, 1, 1),
+    game(10, 1, 4, 1, 2),
+    game(9, 1, 5, 3, 1, { neutralground: true }),
+    game(8, 1, 6, 0, 0),
+  ];
+  const payload = { doc: [{ data: { matches } }] };
+  const home = venueFormSide(payload, 1, 'home');
+  assert.equal(home.last10.n, 3);
+  assert.deepEqual(home.last10.marks, ['W', 'L', 'D']);
+  assert.equal(home.last10.gf, 3);
+  assert.equal(home.last10.ga, 2);
+  assert.equal(home.last10.over15, 2);
+  assert.equal(home.last10.btts, 1);
+  const away = venueFormSide(payload, 1, 'away');
+  assert.equal(away.last10.n, 1);
+  assert.equal(away.last10.d, 1);
+  assert.equal(venueFormSide(payload, 99, 'home'), null);
 });

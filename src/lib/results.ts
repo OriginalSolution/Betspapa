@@ -1,5 +1,6 @@
 import { apiJson, apiUrl } from './apiJson';
 import { marketLabel } from './engineSlips';
+import type { HomeAwaySummary } from './homeAway';
 
 export type PickStatus = 'open' | 'won' | 'lost' | 'void';
 
@@ -56,6 +57,7 @@ export type ResultsView = {
   days: Array<{ day: string; picks: number; won: number; lost: number; open: number; void: number }>;
   summary: { picks: number; graded: number; won: number; lost: number; open: number; void: number; rate: number | null };
   markets: RecordMarket[];
+  homeAway?: HomeAwaySummary;
   picks: RecordPick[];
   codes: RecordCode[];
 };

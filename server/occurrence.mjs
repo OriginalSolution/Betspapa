@@ -15,6 +15,8 @@ import { minConfidence } from './thresholds.mjs';
 import { isSimulated } from './upcoming.mjs';
 import { sideAllowed } from './strongerSide.mjs';
 import { isDc12 } from './dc12.mjs';
+import { formFavourite } from './homeAway.mjs';
+import { venueGate } from './venueGate.mjs';
 
 export const WINDOW = 10;
 export const MIN_SAMPLE = 8;
@@ -339,6 +341,8 @@ export function buildOccurrenceBoard(events, histories, now = new Date(), option
   let leagueDropped = 0;
   let leagueMarked = 0;
   let tableDropped = 0;
+  let venueDropped = 0;
+  const venueNotes = [];
   const tableNotes = [];
   const unpriced = new Map();
   for (const event of Array.isArray(events) ? events : []) {
@@ -352,6 +356,7 @@ export function buildOccurrenceBoard(events, histories, now = new Date(), option
     const homeRows = rowsOf(histories, homeUid);
     const awayRows = rowsOf(histories, awayUid);
     if (!homeRows.length && !awayRows.length) continue;
+    const formFav = formFavourite(homeRows, awayRows);
     const measured = [];
     for (const market of OCCURRENCE_MARKETS) {
       const trend = measureMarket(market, homeRows, awayRows);
@@ -404,6 +409,12 @@ export function buildOccurrenceBoard(events, histories, now = new Date(), option
         researchDrops.push(report);
         continue;
       }
+      const gate = venueGate(market, homeRows, awayRows, rateOf, minConfidence(market.id));
+      if (!gate.pass) {
+        venueDropped += 1;
+        if (venueNotes.length < 6) venueNotes.push(`${match} ${market.id} left off: second form view home ${gate.home.hits}/${gate.home.sample}, away ${gate.away.hits}/${gate.away.sample}.`);
+        continue;
+      }
       const table = sideAllowed(market.id, event.hpos, event.apos);
       if (!table.keep) {
         tableDropped += 1;
@@ -438,6 +449,8 @@ export function buildOccurrenceBoard(events, histories, now = new Date(), option
         homeSample: review.homeSample,
         awaySample: review.awaySample,
         leagueRisk: review.leagueRisk,
+        formFav,
+        venueChecked: gate.checked ? true : null,
         publish: true,
         reasons: review.reasons,
       };
@@ -454,6 +467,8 @@ export function buildOccurrenceBoard(events, histories, now = new Date(), option
   if (leagueMarked) notes.push(`${leagueMarked} lines were marked down to 90% by the league score or an owner override.`);
   if (tableDropped) notes.push(`${tableDropped} team-score, draw-no-bet, or double-chance lines were left off because that side is not higher on the league table.`);
   notes.push(...tableNotes);
+  if (venueDropped) notes.push(`${venueDropped} lines were left off because the home team at home and the away team away (or both teams in all venues, for away team to score) did not also clear the minimum.`);
+  notes.push(...venueNotes);
   if (blocked12.length) {
     const would = new Map();
     const keptBest = new Map();

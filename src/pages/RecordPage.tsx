@@ -4,6 +4,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { BookMark } from '../components/BookMark';
 import { CodeActions } from '../components/CodeActions';
 import { Crest } from '../components/Crest';
+import { HomeAwayRecord } from '../components/HomeAwayRecord';
 import { DESK_NAMES, DESKS, type DeskId } from '../lib/engineSlips';
 import { cx, longDay, weekdayChip } from '../lib/format';
 import { playTierPhrase } from '../lib/pickCodes';
@@ -185,6 +186,7 @@ function DaySummary({ view, picksHref, codesHref }: { view: ResultsView; picksHr
           Codes and odds bands
         </Link>
       </section>
+      <HomeAwayRecord summary={view.homeAway} />
     </>
   );
 }
