@@ -1,6 +1,8 @@
 import { countryMark } from '../lib/country';
 import { isDummyEventId, isSimulatedFixture } from '../lib/simulated';
-import type { Match, Team } from '../types';
+import type { Match, MatchStatus, Team } from '../types';
+
+const STATUSES = new Set<MatchStatus>(['scheduled', 'live', 'halftime', 'finished', 'postponed']);
 
 export type SportyEvent = {
   eventId: string;
@@ -15,6 +17,13 @@ export type SportyEvent = {
   /** Our own crest copy, from the server's crest list (absolute URL). */
   homeCrest?: string;
   awayCrest?: string;
+  status?: MatchStatus | string;
+  homeScore?: number | null;
+  awayScore?: number | null;
+  htHome?: number | null;
+  htAway?: number | null;
+  minute?: number | null;
+  picks?: Array<{ market: string; status: 'open' | 'won' | 'lost' | 'void'; odds: number }>;
 };
 
 const PALETTE = ['#e11d2e', '#3d7eff', '#f0c94a', '#21a366', '#a855f7', '#ff7a45', '#14b8a6', '#6366f1', '#84cc16', '#6cabdd'];
@@ -62,8 +71,22 @@ function code(country: string): string {
   return countryMark(country).code;
 }
 
+function asStatus(value: unknown): MatchStatus {
+  return typeof value === 'string' && STATUSES.has(value as MatchStatus) ? (value as MatchStatus) : 'scheduled';
+}
+
+function asScore(value: unknown): number | null {
+  return Number.isInteger(value) ? Number(value) : null;
+}
+
 export function mapSportyEvent(event: SportyEvent): Match {
   const odds = event.odds && typeof event.odds === 'object' ? event.odds : null;
+  const status = asStatus(event.status);
+  const homeScore = asScore(event.homeScore);
+  const awayScore = asScore(event.awayScore);
+  const graded = Array.isArray(event.picks) && event.picks.length
+    ? event.picks.filter((pick) => pick && typeof pick.market === 'string')
+    : undefined;
   return {
     id: String(event.eventId),
     competition: {
@@ -74,20 +97,21 @@ export function mapSportyEvent(event: SportyEvent): Match {
       priority: priority(event.tournament || '', event.country || ''),
     },
     utcDate: event.kickoff,
-    status: 'scheduled',
-    minute: null,
+    status,
+    minute: Number.isInteger(event.minute) ? Number(event.minute) : null,
     injuryTime: null,
     home: team(event.home, event.homeCrest),
     away: team(event.away, event.awayCrest),
-    homeScore: null,
-    awayScore: null,
-    htHome: null,
-    htAway: null,
+    homeScore,
+    awayScore,
+    htHome: asScore(event.htHome),
+    htAway: asScore(event.htAway),
     events: [],
     venue: null,
     varReview: null,
     odds,
     occurrence: Array.isArray(event.occurrence) ? event.occurrence : undefined,
+    gradedPicks: graded,
     feed: 'sporty',
   };
 }

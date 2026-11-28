@@ -61,6 +61,8 @@ export type Match = {
   odds?: Record<string, number> | null;
   /** Recent hit rates for this fixture, when the engine has measured them. */
   occurrence?: Array<{ market: string; hits: number; sample: number; rate: number }>;
+  /** Graded or open book picks for this fixture, on a past matchday. */
+  gradedPicks?: Array<{ market: string; status: 'open' | 'won' | 'lost' | 'void'; odds: number }>;
   feed?: 'sporty' | 'demo';
 };
 

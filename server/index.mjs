@@ -27,6 +27,7 @@ import { createResults } from './results.mjs';
 import { createLineups, lineupNote, lineupWanted } from './lineups.mjs';
 import { bankerNote, bankerWanted, createBanker } from './banker.mjs';
 import { flattenPrematch, loadUpcomingEvents } from './upcoming.mjs';
+import { createPastFixtures, fixturesCacheControl, isPastRange } from './pastFixtures.mjs';
 import { loadMarketRules } from './marketRules.mjs';
 import { installDiskGuard } from './safeWrite.mjs';
 import { cachedMatchInsight } from './matchInsight.mjs';
@@ -59,7 +60,11 @@ const results = createResults({
   dir: dataDir,
   crestFor: (id, name) => crests.crestFor(id, name) || null,
 });
-onEngineBoard((state) => results.ingest(state));
+const pastFixtures = createPastFixtures({ dir: dataDir });
+onEngineBoard((state) => {
+  results.ingest(state);
+  pastFixtures.rememberEvents(state?.events || []);
+});
 
 async function tinySelfTest() {
   let parsed = false;
@@ -676,23 +681,30 @@ async function handleApi(req, res, url) {
       return;
     }
     try {
-      const events = await loadUpcomingEvents().catch((error) => {
+      const fromMs = new Date(from).getTime();
+      const toMs = new Date(to).getTime();
+      const past = isPastRange(fromMs, toMs);
+      let catalogue = [];
+      try {
+        catalogue = await loadUpcomingEvents();
+      } catch (error) {
         const saved = getCachedEvents();
         if (saved.length) {
           console.error(`[fixtures] Fixture catalogue failed: ${error.message}. Serving ${saved.length} cached events.`);
-          return saved;
+          catalogue = saved;
+        } else if (!past) {
+          throw error;
         }
-        throw error;
-      });
-      const fromMs = new Date(from).getTime();
-      const toMs = new Date(to).getTime();
-      const filtered = events.filter((event) => {
+      }
+      pastFixtures.rememberEvents(catalogue);
+      const filtered = catalogue.filter((event) => {
         const kick = new Date(event.kickoff).getTime();
         return kick >= fromMs && kick <= toMs;
       });
       const seen = new Set(filtered.map((event) => event.eventId));
       try {
         const live = flattenPrematch(await loadInPlay());
+        pastFixtures.rememberEvents(live);
         for (const event of live) {
           const kick = new Date(event.kickoff).getTime();
           if (!event.eventId || seen.has(event.eventId) || kick < fromMs || kick > toMs) continue;
@@ -702,7 +714,15 @@ async function handleApi(req, res, url) {
       } catch (error) {
         console.error(`[fixtures] In-play list was not merged: ${error instanceof Error ? error.message : error}`);
       }
-      send(req, res, 200, { source: 'betspapa', events: withCrests(withOccurrence(filtered)) }, 'public, max-age=60');
+      const events = past
+        ? await pastFixtures.fixturesForRange({
+            fromMs,
+            toMs,
+            known: filtered,
+            resultsView: (day) => results.view(day),
+          })
+        : pastFixtures.mergeToday(filtered, fromMs, toMs);
+      send(req, res, 200, { source: 'betspapa', events: withCrests(withOccurrence(events)) }, fixturesCacheControl(fromMs, toMs));
     } catch (error) {
       send(req, res, 502, { error: error.message || 'Fixture feed failed' });
     }
