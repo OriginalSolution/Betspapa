@@ -980,6 +980,10 @@ if (invoked) {
   // meanwhile wait for the restore instead of getting a 502.
   server.listen(port, '0.0.0.0', () => console.log(`[boot] Port ${port} open, restoring the saved engine.`));
   bootReady = restoreEngine().finally(() => {
+  // The starters below hold the event loop for ~10 s (engine, guardian, push,
+  // results). Let Render see the port answer first so the API goes live
+  // sooner; they start a moment later.
+  setTimeout(() => {
   try {
     results.ingest(getEngineRaw());
   } catch (error) {
@@ -1015,5 +1019,6 @@ if (invoked) {
   }, 60_000);
   promoTimer.unref?.();
 })();
+  }, 1500);
   });
 }
