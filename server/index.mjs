@@ -3,6 +3,7 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createBodyMemo, createEncodeCache, picksOnlyView } from './responseMemo.mjs';
 import { encodePayload, etagMatches, NOT_LIVE_RETRY_SECONDS, publicCacheControl, staticCacheControl, takeRequest, clientIp } from './bandwidth.mjs';
 import { hasSession } from './adminAuth.mjs';
 import { handleAdminApi, handleAdminPage } from './adminHttp.mjs';
@@ -37,6 +38,23 @@ installDiskGuard();
 loadMarketRules();
 
 const dataDir = process.env.ENGINE_DATA_DIR || join(process.cwd(), 'data', 'engine');
+/** Sent flyers older than a week are never opened again. Their images filled the data disk and pushed crests out. */
+const PROMO_KEEP_DAYS = 7;
+function pruneOldPromos(days = PROMO_KEEP_DAYS) {
+  const cutoff = Date.now() - days * 86_400_000;
+  let removed = 0;
+  try {
+    for (const item of listPromos().items || []) {
+      const at = Date.parse(item.createdAt || '');
+      if (Number.isFinite(at) && at < cutoff && deletePromo(item.id)) removed += 1;
+    }
+  } catch (error) {
+    console.error(`[promos] prune failed: ${error instanceof Error ? error.message : error}`);
+  }
+  return removed;
+}
+const bootPruned = pruneOldPromos();
+if (bootPruned) console.log(`[promos] Removed ${bootPruned} promos older than ${PROMO_KEEP_DAYS} days.`);
 const diskRelief = relieveDisk(dataDir);
 {
   const beforePct = diskRelief.before.total ? Math.round((100 * (diskRelief.before.total - diskRelief.before.free)) / diskRelief.before.total) : 0;
@@ -168,15 +186,7 @@ const guardian = createGuardian({
     prunedTokens = pruneStaleDevices(pushWatch.book);
     return prunedTokens;
   },
-  prunePromos: async () => {
-    const cutoff = Date.now() - 21 * 86_400_000;
-    let removed = 0;
-    for (const item of listPromos().items || []) {
-      const at = Date.parse(item.createdAt || '');
-      if (Number.isFinite(at) && at < cutoff && deletePromo(item.id)) removed += 1;
-    }
-    return removed;
-  },
+  prunePromos: async () => pruneOldPromos(),
   probe: async () => {
     const started = Date.now();
     const state = getEngineState();
@@ -271,13 +281,42 @@ function send(req, res, status, body, cacheControl, extraHeaders = {}) {
     return;
   }
   let payload = Buffer.from(json);
-  const encoded = status === 200 ? encodePayload(payload, req?.headers?.['accept-encoding']) : { body: payload, encoding: '' };
+  const encoded = status === 200 ? encodeOnce(etag, payload, req?.headers?.['accept-encoding']) : { body: payload, encoding: '' };
   payload = encoded.body;
   if (encoded.encoding) headers['Content-Encoding'] = encoded.encoding;
   headers['Content-Length'] = payload.length;
   res.writeHead(status, headers);
   res.end(payload);
   noteRequest(path, Date.now() - startedAt, payload.length);
+}
+
+const encodeOnce = createEncodeCache(48);
+const resultsMemo = createBodyMemo({ ttlMs: 15_000, limit: 4 });
+
+/** Like send(), for a body that resultsMemo already turned into JSON and an ETag. */
+function sendBuilt(req, res, row, cacheControl) {
+  const startedAt = Date.now();
+  const path = String(req?.url || '/').split('?')[0];
+  const headers = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': cacheControl,
+    ETag: row.etag,
+    'Access-Control-Allow-Origin': '*',
+    Vary: 'Accept-Encoding',
+  };
+  if (etagMatches(req?.headers?.['if-none-match'], row.etag)) {
+    headers['Content-Length'] = 0;
+    res.writeHead(304, headers);
+    res.end();
+    noteRequest(path, Date.now() - startedAt, 0);
+    return;
+  }
+  const encoded = encodeOnce(row.etag, row.json, req?.headers?.['accept-encoding']);
+  if (encoded.encoding) headers['Content-Encoding'] = encoded.encoding;
+  headers['Content-Length'] = encoded.body.length;
+  res.writeHead(200, headers);
+  res.end(encoded.body);
+  noteRequest(path, Date.now() - startedAt, encoded.body.length);
 }
 
 function sendNotLive(req, res, error) {
@@ -578,7 +617,10 @@ async function handleApi(req, res, url) {
       send(req, res, 405, { error: 'Method not allowed' });
       return;
     }
-    send(req, res, 200, results.view(url.searchParams.get('day') || ''), 'public, max-age=15');
+    const day = url.searchParams.get('day') || '';
+    const only = url.searchParams.get('only') === 'picks' ? 'picks' : '';
+    const row = resultsMemo(`${day}|${only}`, () => (only ? picksOnlyView(results.view(day)) : results.view(day)));
+    sendBuilt(req, res, row, 'public, max-age=15');
     return;
   }
   if (url.pathname === '/api/engine') {
@@ -797,6 +839,8 @@ function streamFile(res, file, requested) {
   res.writeHead(200, {
     'Content-Type': TYPES[ext] || 'application/octet-stream',
     'Cache-Control': frozen || (hashed ? 'public, max-age=31536000, immutable' : ext === '.html' ? 'no-cache' : 'public, max-age=3600'),
+    // Bundled badges can be read with CORS, so the web app's worker can keep them on the phone.
+    ...(requested.startsWith('/crests/') ? { 'Access-Control-Allow-Origin': '*' } : {}),
   });
   createReadStream(file).pipe(res);
 }
