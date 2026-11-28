@@ -101,9 +101,14 @@ export async function loadBothAgree({ events, fetchImpl = fetch, now = Date.now(
   return { fixtures: buildAgreeBoard(events, sides, now) };
 }
 
+// After the TTL a stale board is still served while a fresh one builds, so no caller waits seconds for the rebuild.
+const BOARD_STALE_MS = 30 * 60_000;
+
 export async function cachedBothAgree(options, now = Date.now()) {
-  if (boardCache.body && now - boardCache.at < BOARD_TTL_MS) return boardCache.body;
-  if (boardCache.pending) return boardCache.pending;
+  const age = now - boardCache.at;
+  if (boardCache.body && age < BOARD_TTL_MS) return boardCache.body;
+  const stale = boardCache.body && age < BOARD_STALE_MS ? boardCache.body : null;
+  if (boardCache.pending) return stale || boardCache.pending;
   boardCache.pending = loadBothAgree({ ...options, now })
     .then((body) => {
       boardCache.body = body;
@@ -113,6 +118,10 @@ export async function cachedBothAgree(options, now = Date.now()) {
     .finally(() => {
       boardCache.pending = null;
     });
+  if (stale) {
+    boardCache.pending.catch(() => {});
+    return stale;
+  }
   return boardCache.pending;
 }
 
