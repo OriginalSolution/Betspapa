@@ -3736,3 +3736,6 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 .code-leg time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* a single word longer than the column ends in an ellipsis instead of being cut */
 .fixture-side strong { text-overflow: ellipsis; }
+/* when the slip bar wraps, Book + track takes the whole second row */
+.pack-bar > div { flex: 999 1 130px; }
+.pack-bar > .pack-book { flex: 1 0 auto; }
