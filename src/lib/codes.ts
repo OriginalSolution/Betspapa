@@ -97,13 +97,35 @@ function codesView(body: CodesView): CodesView {
   return body;
 }
 
+const CODES_CACHE = 'betspapa.codes.v1';
+
+/** The last Codes view this phone read, drawn at once on open while the fresh one loads. */
+export function cachedCodes(): CodesView | null {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CODES_CACHE) : null;
+    if (!raw) return null;
+    return codesView(JSON.parse(raw) as CodesView);
+  } catch {
+    return null;
+  }
+}
+
+function rememberCodes(view: CodesView): CodesView {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(CODES_CACHE, JSON.stringify(view));
+  } catch {
+    /* a full store must not block the screen */
+  }
+  return view;
+}
+
 export async function fetchCodes(): Promise<CodesView> {
-  return codesView(await apiJson<CodesView>('/api/codes', 'Codes'));
+  return rememberCodes(codesView(await apiJson<CodesView>('/api/codes', 'Codes')));
 }
 
 /** Read the open codes back. This does not book. */
 export async function refreshCodes(): Promise<CodesView> {
-  return codesView(await apiJson<CodesView>('/api/codes', 'Codes', 'POST'));
+  return rememberCodes(codesView(await apiJson<CodesView>('/api/codes', 'Codes', 'POST')));
 }
 
 export function oddsText(value: number): string {

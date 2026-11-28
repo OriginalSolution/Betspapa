@@ -36,6 +36,11 @@ export function onBoardDate(utcDate: string, date: string): boolean {
   return kick >= Date.parse(from) && kick <= Date.parse(to);
 }
 
+/** Drop rows that belong to another matchday. Used when the date strip changes. */
+export function matchesOnDate<T extends { utcDate: string }>(matches: T[], date: string): T[] {
+  return matches.filter((match) => onBoardDate(match.utcDate, date));
+}
+
 export function atLocal(today: string, dayDelta: number, hour: number, minute: number): string {
   const date = parseIsoDate(today);
   date.setDate(date.getDate() + dayDelta);

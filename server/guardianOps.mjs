@@ -231,6 +231,8 @@ const PROTECTED_FILES = new Set([
 const PROTECTED_DIRS = ['results', 'banker', 'lineups', 'fixtures-days'];
 
 export const DISK_FREE_TARGET = 200 * 1024 * 1024;
+/** Promo flyers newer than this survive the first pass of a disk cleanup. */
+export const PROMO_KEEP_MS = 2 * 24 * 60 * 60 * 1000;
 
 function relPath(dir, file) {
   return relative(dir, file).split(sep).join('/');
@@ -319,20 +321,30 @@ export function relieveDisk(dir, { targetFreeBytes = DISK_FREE_TARGET, now = Dat
     }
     compactDataDir(dir, clock);
   }
+  // Old promo flyers go before crests. Every list screen shows crests, and a
+  // dropped crest leaves a blank badge until it is fetched again, while a sent
+  // flyer from days ago is never opened. Crests are the last thing to go.
+  const promoPngs = () => walkFiles(dir)
+    .filter((row) => row.rel.startsWith('promos/') && row.rel.endsWith('.png'))
+    .sort((a, b) => a.mtimeMs - b.mtimeMs);
   if (tight()) {
-    const crests = walkFiles(dir)
-      .filter((row) => row.rel.startsWith('crests/id/') && row.rel.endsWith('.png'))
-      .sort((a, b) => a.mtimeMs - b.mtimeMs);
-    for (const row of crests) {
+    for (const row of promoPngs()) {
+      if (!tight()) break;
+      if (clock - row.mtimeMs < PROMO_KEEP_MS) continue;
+      drop(row);
+    }
+  }
+  if (tight()) {
+    for (const row of promoPngs()) {
       if (!tight()) break;
       drop(row);
     }
   }
   if (tight()) {
-    const promos = walkFiles(dir)
-      .filter((row) => row.rel.startsWith('promos/') && row.rel.endsWith('.png'))
+    const crests = walkFiles(dir)
+      .filter((row) => row.rel.startsWith('crests/id/') && row.rel.endsWith('.png'))
       .sort((a, b) => a.mtimeMs - b.mtimeMs);
-    for (const row of promos) {
+    for (const row of crests) {
       if (!tight()) break;
       drop(row);
     }

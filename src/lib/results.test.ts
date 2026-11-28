@@ -12,3 +12,12 @@ describe('results record', () => {
     expect(dayWindow('2026-11-21')).toEqual(['2026-11-19', '2026-11-20', '2026-11-21', '2026-11-22', '2026-11-23']);
   });
 });
+
+describe('results path', () => {
+  it('asks for picks only when slip grading needs no code rows', async () => {
+    const { resultsPath } = await import('./results');
+    expect(resultsPath()).toBe('/api/results');
+    expect(resultsPath('2026-11-28')).toBe('/api/results?day=2026-11-28');
+    expect(resultsPath('2026-11-28', true)).toBe('/api/results?day=2026-11-28&only=picks');
+  });
+});

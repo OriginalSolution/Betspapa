@@ -34,6 +34,8 @@ public final class WatchState {
     public final List<String> teamIds = new ArrayList<String>();
     public final List<String> trends = new ArrayList<String>();
     public final List<String> seen = new ArrayList<String>();
+    /** Ids this phone has already alerted. A 40-leg slip with the bell on makes hundreds, so the list must outlast them. */
+    public static final int SEEN_MAX = 1500;
     public final List<String> sent = new ArrayList<String>();
     public final List<JSONObject> inbox = new ArrayList<JSONObject>();
     public final List<WatchMatch> matches = new ArrayList<WatchMatch>();
@@ -157,7 +159,7 @@ public final class WatchState {
         inbox.add(0, row);
         seen.add(note.id);
         while (inbox.size() > 120) inbox.remove(inbox.size() - 1);
-        trim(seen, 400);
+        trim(seen, SEEN_MAX);
     }
 
     public List<WatchNote> pendingNotifications() {
@@ -189,7 +191,7 @@ public final class WatchState {
     public void markSent(String id) {
         if (id == null || id.isEmpty() || sent.contains(id)) return;
         sent.add(id);
-        trim(sent, 400);
+        trim(sent, SEEN_MAX);
     }
 
     public void merge(JSONObject patch) {
@@ -232,8 +234,8 @@ public final class WatchState {
             trends.clear();
             addStrings(trends, patch.optJSONArray("trends"));
         }
-        union(seen, patch.optJSONArray("seen"), 400);
-        union(sent, patch.optJSONArray("sent"), 400);
+        union(seen, patch.optJSONArray("seen"), SEEN_MAX);
+        union(sent, patch.optJSONArray("sent"), SEEN_MAX);
         if (patch.has("inbox")) mergeInbox(patch.optJSONArray("inbox"), patch.optBoolean("replaceInbox", false));
         if (patch.has("schedule")) replaceSchedule(patch.optJSONArray("schedule"), System.currentTimeMillis());
         if (patch.has("muted")) {
@@ -527,7 +529,7 @@ public final class WatchState {
     private void rememberSeen(String id) {
         if (id == null || id.isEmpty() || seen.contains(id)) return;
         seen.add(id);
-        trim(seen, 400);
+        trim(seen, SEEN_MAX);
     }
 
     private static WatchMatch prefer(WatchMatch prior, WatchMatch incoming) {

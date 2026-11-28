@@ -18,7 +18,7 @@ describe('batched slip scores', () => {
     await recordedPicks(days, 1_000);
     await recordedPicks(days, 1_500);
     expect(fetchResults).toHaveBeenCalledTimes(2);
-    expect(fetchResults).toHaveBeenCalledWith('2026-11-27');
-    expect(fetchResults).toHaveBeenCalledWith('2026-11-26');
+    expect(fetchResults).toHaveBeenCalledWith('2026-11-27', true);
+    expect(fetchResults).toHaveBeenCalledWith('2026-11-26', true);
   });
 });

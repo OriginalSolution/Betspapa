@@ -20,7 +20,9 @@ const USER_AGENT = 'Betspapa/0.4.31 (crest list; https://betspapa.com)';
 export const SPORTRADAR = 'https://img.sportradar.com/ls/crest/big/';
 const DAY = 86_400_000;
 /** Bump when the image checks change so earlier misses are tried again at once. */
-export const CHECK_VERSION = 2;
+export const CHECK_VERSION = 3;
+/** Keep storing crests until the data disk has less than this free. */
+export const CREST_FREE_FLOOR = 40 * 1024 * 1024;
 const TRANSIENT = /http (429|5\d\d)|abort|timeout|timed out|fetch failed|network|ECONN|ETIMEDOUT|socket/i;
 const HOUR = 3_600_000;
 const TOP = [/^england\|premier league$/, /^spain\|laliga$/, /^italy\|serie a$/, /^germany\|bundesliga$/, /^france\|ligue 1$/, /^international clubs\|uefa (champions|europa|conference) league/];
@@ -154,7 +156,9 @@ export function createCrestStore(options = {}) {
     const usage = readDiskUsage(dir);
     const total = Number(usage.total) || 0;
     if (!total) return false;
-    return usage.free < 80 * 1024 * 1024 || (total - usage.free) / total > 0.8;
+    // A crest is about 5 KB. Stop only when the disk is truly short of room:
+    // the old 80%-used rule refused every crest on a 1 GB disk with 200 MB free.
+    return usage.free < CREST_FREE_FLOOR;
   }
 
   function storedFile(cid) {

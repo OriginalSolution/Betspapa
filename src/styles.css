@@ -355,6 +355,23 @@ button.banner.banner-alert {
 }
 .crest-empty svg { width: 68%; height: 68%; display: block; }
 img.crest { display: inline-block; padding: 1px; }
+/* Crest box: tinted initials paint at once, the badge fades in over them when it lands. */
+.crest-box { position: relative; background: var(--crest-tint, #232a37); color: #e8ebf2; }
+.crest-box.is-real { background: #fff; }
+.crest-box > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 1px;
+  object-fit: contain;
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+.crest-box.is-real > img { opacity: 1; }
+.crest-letters { position: relative; font-weight: 800; letter-spacing: -0.02em; line-height: 1; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .crest-box > img { transition: none; } }
 .pick-sides { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .crest.team-on { box-shadow: 0 0 0 2px var(--gold); }
 
@@ -902,28 +919,59 @@ img.crest { display: inline-block; padding: 1px; }
   width: min(440px, calc(100vw - 24px - var(--safe-area-inset-left) - var(--safe-area-inset-right)));
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  pointer-events: none;
+}
+.toast-wrap {
+  position: relative;
+  pointer-events: auto;
+  touch-action: pan-y;
+  animation: rise 0.28s ease;
 }
 .toast {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 12px 14px;
+  gap: 1px;
+  min-width: 0;
+  padding: 8px 34px 8px 12px;
   text-decoration: none;
   background: #1c212c;
   border: 1px solid var(--line-strong);
-  border-radius: 16px;
+  border-radius: 14px;
   box-shadow: var(--shadow);
-  animation: rise 0.28s ease;
 }
-.toast strong { font-size: 14px; letter-spacing: -0.02em; }
-.toast span { color: var(--muted); font-size: 13px; }
+.toast strong { font-size: 13px; letter-spacing: -0.02em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast span { color: var(--muted); font-size: 12px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast-x {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 34px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.toast-more {
+  align-self: center;
+  pointer-events: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(28, 33, 44, 0.9);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
 .toast-goal { box-shadow: inset 3px 0 0 var(--green), var(--shadow); }
 .toast-red { box-shadow: inset 3px 0 0 var(--red-2), var(--shadow); }
 .toast-kickoff { box-shadow: inset 3px 0 0 var(--gold), var(--shadow); }
 .toast-ht, .toast-ft, .toast-var { box-shadow: inset 3px 0 0 #f0c94a, var(--shadow); }
 .toast-win { box-shadow: inset 3px 0 0 var(--green), var(--shadow); }
 .toast-bust, .toast-squad { box-shadow: inset 3px 0 0 var(--red-2), var(--shadow); }
+.toast-digest { box-shadow: inset 3px 0 0 var(--gold), var(--shadow); }
 
 @media (min-width: 960px) {
   .shell {
@@ -1771,6 +1819,9 @@ button.banner.banner-alert { font-size: 13px; line-height: 1.35; }
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 20px;
+  /* A matchday can list hundreds of cards. Off-screen ones skip layout and paint until they scroll near. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 168px;
 }
 .fixture-card.is-live,
 .fixture-card.is-followed { box-shadow: inset 3px 0 0 var(--red); }

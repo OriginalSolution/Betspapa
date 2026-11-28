@@ -66,12 +66,14 @@ export function resultsUrl(day?: string): string {
   return apiUrl(resultsPath(day));
 }
 
-function resultsPath(day?: string): string {
-  return day ? `/api/results?day=${encodeURIComponent(day)}` : '/api/results';
+export function resultsPath(day?: string, picksOnly = false): string {
+  const query = [day ? `day=${encodeURIComponent(day)}` : '', picksOnly ? 'only=picks' : ''].filter(Boolean).join('&');
+  return query ? `/api/results?${query}` : '/api/results';
 }
 
-export async function fetchResults(day?: string): Promise<ResultsView> {
-  return apiJson<ResultsView>(resultsPath(day), 'The record');
+/** picksOnly skips the booked-code rows, which run to megabytes on a busy day. Slip grading needs only the picks. */
+export async function fetchResults(day?: string, picksOnly = false): Promise<ResultsView> {
+  return apiJson<ResultsView>(resultsPath(day, picksOnly), 'The record');
 }
 
 /** Accra calendar day, which is the matchday the record uses. */

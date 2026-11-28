@@ -312,6 +312,9 @@ public final class AlertPoster {
         boolean preview = note.id != null && note.id.startsWith("test:");
         EventSounds sounds = eventSounds(context);
         boolean soundOn = wantsSound(note.kind, goalSound, note.disallowed, preview, sounds);
+        boolean results = settleEvent(note.kind) && !preview;
+        // Two result cards may ring. A burst of settled legs after that arrives silent, in one group.
+        if (results && soundOn && AlertGate.burstSilent(recentResults(context), System.currentTimeMillis())) soundOn = false;
         String channel = soundOn ? channelFor(note.kind, goalSound, preview, sounds) : GOAL_OFF;
         int id = replaceId != 0 ? replaceId : AlertPlanner.notificationId(note.id);
         if (note.disallowed && replaceId == 0 && note.replaces != null && !note.replaces.isEmpty()) {
@@ -344,7 +347,7 @@ public final class AlertPoster {
             .setAutoCancel(!note.disallowed)
             .setCategory(Notification.CATEGORY_EVENT)
             .setOnlyAlertOnce(!soundOn || onlyOnce)
-            .setGroup("betspapa-" + id)
+            .setGroup(results ? RESULTS_GROUP : "betspapa-" + id)
             // A grouped child with the platform default is muted on HiOS, which treats it as summary-only.
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setContentIntent(OpenMatch.forNote(context, note));
@@ -364,8 +367,79 @@ public final class AlertPoster {
             notification.audioAttributes = notificationAudio();
         }
         boolean posted = notify(context, note.id, id, notification);
+        if (posted && results) {
+            rememberResultPost(context, System.currentTimeMillis());
+            postResultsSummary(context);
+        }
         if (posted && sound != null && streamCanPlay(context)) AlertSound.play(context, sound);
         return posted;
+    }
+
+    static final String RESULTS_GROUP = "betspapa-results";
+    private static final int RESULTS_SUMMARY_ID = 0x5E5017;
+    private static final String RESULT_TIMES = "result-post-times";
+
+    private static long[] recentResults(Context context) {
+        String raw = context.getSharedPreferences(WatchScheduler.PREFS, Context.MODE_PRIVATE).getString(RESULT_TIMES, "");
+        String[] parts = raw.isEmpty() ? new String[0] : raw.split(",");
+        long[] out = new long[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            try {
+                out[i] = Long.parseLong(parts[i]);
+            } catch (NumberFormatException error) {
+                out[i] = 0L;
+            }
+        }
+        return out;
+    }
+
+    private static void rememberResultPost(Context context, long now) {
+        long[] old = recentResults(context);
+        StringBuilder joined = new StringBuilder();
+        int kept = 0;
+        for (int i = Math.max(0, old.length - 4); i < old.length; i++) {
+            if (now - old[i] > AlertGate.BURST_WINDOW_MS) continue;
+            joined.append(old[i]).append(',');
+            kept += 1;
+        }
+        joined.append(now);
+        context.getSharedPreferences(WatchScheduler.PREFS, Context.MODE_PRIVATE).edit().putString(RESULT_TIMES, joined.toString()).apply();
+    }
+
+    /** One quiet summary card keeps the settled results in a single stack, so the shade never fills with them. */
+    static void postResultsSummary(Context context) {
+        if (Build.VERSION.SDK_INT < 23) return;
+        try {
+            NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) return;
+            int count = 0;
+            NotificationCompat.InboxStyle lines = new NotificationCompat.InboxStyle();
+            for (android.service.notification.StatusBarNotification active : manager.getActiveNotifications()) {
+                Notification card = active.getNotification();
+                if (!RESULTS_GROUP.equals(card.getGroup()) || (card.flags & Notification.FLAG_GROUP_SUMMARY) != 0) continue;
+                count += 1;
+                CharSequence title = card.extras == null ? null : card.extras.getCharSequence(Notification.EXTRA_TITLE);
+                if (title != null && count <= 5) lines.addLine(title);
+            }
+            if (count < 1) return;
+            String headline = count == 1 ? "1 result" : count + " results";
+            lines.setSummaryText(headline);
+            Notification summary = base(context, GOAL_OFF, "Betspapa results", headline)
+                .setStyle(lines)
+                .setGroup(RESULTS_GROUP)
+                .setGroupSummary(true)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+                .setCategory(Notification.CATEGORY_EVENT)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setNumber(count)
+                .setAutoCancel(true)
+                .setSilent(true)
+                .setContentIntent(openApp(context))
+                .build();
+            NotificationManagerCompat.from(context).notify(RESULTS_SUMMARY_ID, summary);
+        } catch (RuntimeException error) {
+            /* the cards are already posted; the stack just stays ungrouped */
+        }
     }
 
     /** Ongoing score card. Same id per match. Score-unchanged updates do not alert again. */
