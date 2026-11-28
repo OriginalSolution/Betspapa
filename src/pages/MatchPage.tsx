@@ -205,7 +205,7 @@ function PitchLine({ match }: { match: Match }) {
           const side = event.teamId === match.away.id ? match.away : match.home;
           const minute = Math.max(0, Math.min(90, event.minute ?? 0));
           return (
-            <span key={event.id} className="pitch-goal" style={{ left: `${(minute / 90) * 100}%` }}>
+            <span key={event.id} className={cx('pitch-goal', minute < 12 && 'is-start', minute > 78 && 'is-end')} style={{ left: `${(minute / 90) * 100}%` }}>
               <b>
                 {minute}′ {side.abbr}
               </b>
