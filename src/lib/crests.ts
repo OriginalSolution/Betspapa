@@ -194,6 +194,7 @@ const ram = new Map<string, Entry>();
 
 export function setCrestStore(store: Store | null) {
   memory = store;
+  parsedCache = null;
 }
 
 function bucket(): Store | null {
@@ -206,17 +207,23 @@ function bucket(): Store | null {
   return null;
 }
 
+/** Parsed once per session. Every crest on a long board used to parse the whole stored map again. */
+let parsedCache: Record<string, Entry> | null = null;
+
 function readCache(): Record<string, Entry> {
+  if (parsedCache) return parsedCache;
   try {
     const raw = bucket()?.getItem(KEY);
     const parsed = raw ? (JSON.parse(raw) as Record<string, Entry>) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    parsedCache = parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
-    return {};
+    parsedCache = {};
   }
+  return parsedCache;
 }
 
 function writeCache(cache: Record<string, Entry>) {
+  parsedCache = cache;
   try {
     bucket()?.setItem(KEY, JSON.stringify(cache));
   } catch {

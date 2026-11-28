@@ -13,3 +13,16 @@ describe('teamInitials', () => {
     expect(teamInitials('')).toBe('?');
   });
 });
+
+describe('crest stand-in', () => {
+  it('gives each club a steady tint', async () => {
+    const { crestTint } = await import('./Crest');
+    expect(crestTint('Lopburi Poma FC')).toBe(crestTint('Lopburi Poma FC'));
+    expect(crestTint('Lopburi Poma FC')).toMatch(/^hsl\(\d+ 32% 26%\)$/);
+    expect(crestTint('Bangkapi FC')).not.toBe(crestTint('Lopburi Poma FC'));
+  });
+  it('remembers no badge until one has loaded', async () => {
+    const { crestShown } = await import('./Crest');
+    expect(crestShown('https://api.betspapa.com/crests/id/1.png')).toBe(false);
+  });
+});
