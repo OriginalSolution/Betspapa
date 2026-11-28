@@ -19,7 +19,7 @@ export async function recordedPicks(days: string[], now = Date.now()): Promise<M
     let picks = cached && now - cached.at < RESULT_CACHE_MS ? cached.picks : null;
     if (!picks) {
       try {
-        const view = await fetchResults(day);
+        const view = await fetchResults(day, true);
         picks = view.picks || [];
         resultCache.set(day, { at: now, picks });
       } catch {
