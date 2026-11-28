@@ -228,7 +228,7 @@ const PROTECTED_FILES = new Set([
   'league-risk.json',
 ]);
 
-const PROTECTED_DIRS = ['results', 'banker', 'lineups'];
+const PROTECTED_DIRS = ['results', 'banker', 'lineups', 'fixtures-days'];
 
 export const DISK_FREE_TARGET = 200 * 1024 * 1024;
 

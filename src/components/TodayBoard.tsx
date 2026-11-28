@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { bestTrendChip, trendChipText } from '../lib/matchPicks';
+import { bestTrendChip, trendChipText, trendMarketName } from '../lib/matchPicks';
+import { dayRecordLabel, type DaySummary } from '../lib/pastDay';
 import { cx, formatTime, longDay, minuteLabel, weekdayChip } from '../lib/format';
 import { byLeague, matchCountLabel, minuteProgress, partitionFollowed, weekDays } from '../lib/todayBoard';
 import type { EngineState } from '../lib/engineSlips';
@@ -67,12 +68,28 @@ export function TodaySortBar({ value, onChange }: { value: TodaySort; onChange: 
   );
 }
 
-export function TodayBoard({ matches, sort, engine }: { matches: Match[]; sort: TodaySort; engine: EngineState | null }) {
+export function TodayBoard({
+  matches,
+  sort,
+  engine,
+  summary = null,
+}: {
+  matches: Match[];
+  sort: TodaySort;
+  engine: EngineState | null;
+  summary?: DaySummary | null;
+}) {
   const { follows } = useStore();
   const { followed, rest } = partitionFollowed(matches, follows);
   const listed = sort === 'league' ? byLeague(rest) : rest;
+  const recordLine = dayRecordLabel(summary);
   return (
     <div className="today-board">
+      {recordLine && (
+        <p className="day-record" aria-label="Day pick record">
+          {recordLine}
+        </p>
+      )}
       {followed.length > 0 && (
         <section aria-label="Followed">
           <header className="board-section">
@@ -107,6 +124,7 @@ function FixtureCard({ match, engine, pinned = false }: { match: Match; engine: 
   const live = match.status === 'live' || match.status === 'halftime';
   const showScore = match.status !== 'scheduled' && match.status !== 'postponed';
   const chip = bestTrendChip(engine, match);
+  const graded = match.gradedPicks || [];
   const names = `${match.home.shortName} versus ${match.away.shortName}`;
 
   return (
@@ -121,7 +139,18 @@ function FixtureCard({ match, engine, pinned = false }: { match: Match; engine: 
           <Center match={match} showScore={showScore} />
           <Side team={match.away} followed={awayFollow} />
         </div>
-        {chip && <p className="trend-chip">{trendChipText(chip)}</p>}
+        {graded.length > 0 ? (
+          <p className="result-chips">
+            {graded.slice(0, 3).map((pick) => (
+              <span key={`${pick.market}-${pick.status}`} className={cx('result-chip', `is-${pick.status}`)}>
+                {trendMarketName(pick.market)}
+                {pick.status === 'won' ? ' · won' : pick.status === 'lost' ? ' · bust' : pick.status === 'void' ? ' · void' : ''}
+              </span>
+            ))}
+          </p>
+        ) : (
+          chip && <p className="trend-chip">{trendChipText(chip)}</p>
+        )}
       </Link>
       <button
         type="button"
