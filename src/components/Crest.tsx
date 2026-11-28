@@ -79,10 +79,10 @@ export function Crest({
     };
   }, [team.crest, team.name]);
   const real = Boolean(url) && !broken;
-  const style: CSSProperties & Record<'--crest-tint', string> = {
+  const style: CSSProperties & Record<'--crest-tint' | '--crest-size', string> = {
     width: size,
     height: size,
-    fontSize: Math.max(8, Math.round(size * 0.4)),
+    '--crest-size': `${size}px`,
     '--crest-tint': crestTint(team.name),
   };
   return (
