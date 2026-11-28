@@ -14,6 +14,8 @@ import { isNativeApp, nativeRequestOptions, readJsonBody } from '../lib/nativeHt
 import { applyFilter, type BoardFilter } from '../lib/group';
 import { canUseSavedFilters } from '../lib/proAccess';
 import { applySavedFilters, loadSavedFilters, writeSavedFilters, type SavedChip } from '../lib/savedFilters';
+import { fetchResults, type ResultsView } from '../lib/results';
+import { attachGradedPicks, pastDayEmpty } from '../lib/pastDay';
 import { useStore } from '../state/store';
 import type { Match } from '../types';
 
@@ -83,7 +85,8 @@ function useEngine() {
 }
 
 export function TodayPage() {
-  const { matches, loading, ready, feedNote, refresh } = useStore();
+  const { matches, loading, ready, feedNote, refresh, date, today } = useStore();
+  const [record, setRecord] = useState<ResultsView | null>(null);
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState<BoardFilter>('all');
   const [saved, setSaved] = useState<SavedChip[]>(() => loadSavedFilters());
@@ -109,6 +112,30 @@ export function TodayPage() {
   };
   const waiting = !ready || (loading && matches.length === 0);
   const searching = query.trim().length >= 2;
+
+  useEffect(() => {
+    let stop = false;
+    setRecord(null);
+    if (date >= today) return undefined;
+    void fetchResults(date)
+      .then((view) => {
+        if (!stop && view.day === date) setRecord(view);
+      })
+      .catch(() => {
+        /* the fixture board still stands on its own */
+      });
+    return () => {
+      stop = true;
+    };
+  }, [date, today]);
+
+  const board = date < today ? attachGradedPicks(shown, record?.picks) : shown;
+  const empty = pastDayEmpty({
+    date,
+    today,
+    feedNote,
+    filtered: Boolean(teamId || leagueId || (filtersOn && saved.length) || filter !== 'all'),
+  });
 
   return (
     <>
@@ -149,8 +176,8 @@ export function TodayPage() {
             <MatchSkeleton />
           ) : shown.length === 0 ? (
             <EmptyState
-              title={feedNote ? 'Fixtures unavailable' : teamId || leagueId ? 'No fixtures for this filter' : 'No fixtures'}
-              body={feedNote ?? 'Nothing on this day matches. Try another day or clear the filter.'}
+              title={empty.title}
+              body={empty.body}
               action={
                 feedNote ? (
                   <button type="button" className="btn" onClick={refresh}>
@@ -161,7 +188,7 @@ export function TodayPage() {
             />
           ) : (
             <>
-              <TodayBoard matches={shown.slice(0, visible)} sort={sort} engine={engine} />
+              <TodayBoard matches={board.slice(0, visible)} sort={sort} engine={engine} summary={date < today ? record?.summary || null : null} />
               {visible < shown.length && (
                 <button type="button" className="btn btn-quiet" onClick={() => setVisible((count) => count + 30)}>
                   Show more
