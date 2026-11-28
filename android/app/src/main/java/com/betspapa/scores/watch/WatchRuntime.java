@@ -74,7 +74,7 @@ final class WatchRuntime {
             }
             List<WatchNote> pending;
             boolean aboutToStart;
-            String goalSound = "crowd";
+            String goalSound = "stadium";
             synchronized (WatchState.FILE_LOCK) {
                 WatchState state = WatchState.load(WatchFiles.file(app));
                 now = System.currentTimeMillis();

@@ -45,11 +45,14 @@ test('the logged FCM response never includes the key', () => {
 });
 
 test('channels match the Android sound ids', () => {
-  assert.equal(channelFor('goal', { goalSound: 'horn' }), 'betspapa.goal.horn.v4');
-  assert.equal(channelFor('goal', { goalSound: 'arp' }), 'betspapa.goal.arp.v4');
+  assert.equal(channelFor('goal', { goalSound: 'stadium' }), 'betspapa.goal.stadium.v5');
+  assert.equal(channelFor('goal', {}), 'betspapa.goal.stadium.v5');
+  assert.equal(channelFor('goal', { goalSound: 'crowd' }), 'betspapa.goal.crowd.v5');
+  assert.equal(channelFor('goal', { goalSound: 'horn' }), 'betspapa.goal.horn.v5');
+  assert.equal(channelFor('goal', { goalSound: 'arp' }), 'betspapa.goal.arp.v5');
   assert.equal(channelFor('red', {}), 'betspapa.redcard.v1');
   assert.equal(channelFor('var', {}), 'betspapa.var.v1');
-  assert.equal(channelFor('penalty', { penaltySound: false }), 'betspapa.goal.off.v4');
+  assert.equal(channelFor('penalty', { penaltySound: false }), 'betspapa.goal.off.v5');
 });
 
 test('a score change is a goal and a missing timeline does not invent a red card', () => {
@@ -119,7 +122,7 @@ test('a device only hears followed matches and the message is high priority', ()
   assert.equal(message.message.data.sentAt.length > 0, true);
   assert.equal(message.message.notification, undefined);
   assert.equal(message.message.android.notification, undefined);
-  assert.equal(message.message.data.channel, 'betspapa.goal.horn.v4');
+  assert.equal(message.message.data.channel, 'betspapa.goal.horn.v5');
   assert.equal(message.message.data.id, 'sr:match:1:goal:home:1');
   assert.equal(message.message.data.home, 'Hearts');
   assert.equal(message.message.data.homeScore, '1');
@@ -438,7 +441,7 @@ test('a tracked slip alerts once, only after every leg has a final score', () =>
   assert.match(done.note.title, /Slip lost · 1 of 2 legs won/);
   assert.match(done.note.body, /Aston Villa 0-0 Sunderland missed Over 1.5 goals/);
   assert.match(done.note.body, /Chelsea 2-1 Leeds landed/);
-  assert.equal(channelFor('slip', {}), 'betspapa.goal.off.v4');
+  assert.equal(channelFor('slip', {}), 'betspapa.goal.off.v5');
 });
 
 test('each tracked slip gets its own win or lose card', () => {

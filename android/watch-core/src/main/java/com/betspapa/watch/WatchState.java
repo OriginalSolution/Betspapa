@@ -27,7 +27,9 @@ public final class WatchState {
     public boolean redSound = true;
     public boolean varSound = true;
     public boolean penaltySound = true;
-    public String goalSound = "crowd";
+    public String goalSound = "stadium";
+    /** True once the stadium default has been applied, so a later Crowd pick is kept. */
+    public boolean stadiumDefault = false;
     /** auto follows the phone night mode. dark is the Red Ticker. light is the white score panel. */
     public String notificationStyle = "auto";
     public final List<String> matchIds = new ArrayList<String>();
@@ -211,8 +213,14 @@ public final class WatchState {
             if (settings.has("penaltySound")) penaltySound = settings.optBoolean("penaltySound", true);
             if (settings.has("goalSound")) {
                 String normalized = normalizeGoalSound(settings.optString("goalSound", ""));
-                if (normalized != null) goalSound = normalized;
+                boolean flagged = stadiumDefault || settings.optBoolean("stadiumDefault", false);
+                if (normalized != null) {
+                    if ("crowd".equals(normalized) && !flagged) goalSound = "stadium";
+                    else goalSound = normalized;
+                }
+                stadiumDefault = true;
             }
+            if (settings.has("stadiumDefault")) stadiumDefault = settings.optBoolean("stadiumDefault", stadiumDefault);
             if (settings.has("notificationStyle")) notificationStyle = normalizeStyle(settings.optString("notificationStyle", "auto"));
         }
         JSONObject follows = patch.optJSONObject("follows");
@@ -393,7 +401,8 @@ public final class WatchState {
         settings.put("redSound", redSound);
         settings.put("varSound", varSound);
         settings.put("penaltySound", penaltySound);
-        settings.put("goalSound", goalSound == null ? "crowd" : goalSound);
+        settings.put("goalSound", goalSound == null ? "stadium" : goalSound);
+        settings.put("stadiumDefault", true);
         settings.put("notificationStyle", notificationStyle == null ? "auto" : notificationStyle);
         json.put("settings", settings);
         JSONObject follows = new JSONObject();
@@ -632,8 +641,8 @@ public final class WatchState {
     }
 
     static String normalizeGoalSound(String value) {
-        if ("crowd".equals(value) || "afro".equals(value) || "chant".equals(value) || "papa".equals(value) || "horn".equals(value) || "arp".equals(value) || "off".equals(value)) return value;
-        if ("cheer".equals(value)) return "crowd";
+        if ("stadium".equals(value) || "crowd".equals(value) || "afro".equals(value) || "chant".equals(value) || "papa".equals(value) || "horn".equals(value) || "arp".equals(value) || "off".equals(value)) return value;
+        if ("cheer".equals(value)) return "stadium";
         return null;
     }
 

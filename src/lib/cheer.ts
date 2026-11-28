@@ -4,6 +4,7 @@ export type PlayableGoalSound = Exclude<GoalSound, 'off'>;
 
 /** Bundled cheers. Peaks sit near −8 dBFS. Playback does not boost them. */
 export const GOAL_SOUND_URL: Record<PlayableGoalSound, string> = {
+  stadium: '/sounds/goal-stadium.mp3',
   crowd: '/sounds/cheer-crowd.mp3',
   afro: '/sounds/cheer-afro.mp3',
   chant: '/sounds/cheer-chant.mp3',
@@ -14,6 +15,7 @@ export const GOAL_SOUND_URL: Record<PlayableGoalSound, string> = {
 
 /** Android res/raw file, including the extension Capacitor expects on API 24–25. */
 export const GOAL_NOTIFICATION_FILE: Record<PlayableGoalSound, string> = {
+  stadium: 'goal_stadium.ogg',
   crowd: 'cheer_crowd.mp3',
   afro: 'cheer_afro.mp3',
   chant: 'cheer_chant.mp3',
@@ -42,12 +44,33 @@ export function eventNotificationChannel(kind: EventSound): string {
 }
 
 /**
- * One notification channel per cheer. v4 replaced the unversioned ids, which
- * were created with a resource URI HiOS does not play. Keep these in step with AlertPoster.
+ * One notification channel per cheer. v5 replaced the v4 ids so existing
+ * phones pick up the new default stadium roar (channel sounds are immutable).
+ * Keep these in step with AlertPoster and server/push.mjs.
  */
+export const GOAL_CHANNEL_VERSION = 'v5';
+
+const GOAL_CHANNEL_NAMES: GoalSound[] = ['stadium', 'crowd', 'afro', 'chant', 'papa', 'horn', 'arp', 'off'];
+
+/** Unversioned and v4 goal channels to drop when creating the v5 set. */
+export const LEGACY_GOAL_CHANNELS = [
+  'betspapa.goal.crowd',
+  'betspapa.goal.afro',
+  'betspapa.goal.chant',
+  'betspapa.goal.papa',
+  'betspapa.goal.off',
+  'betspapa.goal.crowd.v4',
+  'betspapa.goal.afro.v4',
+  'betspapa.goal.chant.v4',
+  'betspapa.goal.papa.v4',
+  'betspapa.goal.horn.v4',
+  'betspapa.goal.arp.v4',
+  'betspapa.goal.off.v4',
+];
+
 export function goalNotificationChannel(sound: GoalSound): string {
-  const name = sound === 'afro' || sound === 'chant' || sound === 'papa' || sound === 'horn' || sound === 'arp' || sound === 'off' ? sound : 'crowd';
-  return `betspapa.goal.${name}.v4`;
+  const name = GOAL_CHANNEL_NAMES.includes(sound) ? sound : 'stadium';
+  return `betspapa.goal.${name}.${GOAL_CHANNEL_VERSION}`;
 }
 
 /**
@@ -145,7 +168,7 @@ export function playEventSound(sound: EventSound) {
 }
 
 /** Plays the selected bundled goal sound from the start, at the slider gain. */
-export function playGoalSound(sound: GoalSound = 'crowd', volume: number = DEFAULT_GOAL_VOLUME) {
+export function playGoalSound(sound: GoalSound = 'stadium', volume: number = DEFAULT_GOAL_VOLUME) {
   if (sound === 'off') return;
   const audio = element(sound);
   audio.muted = false;

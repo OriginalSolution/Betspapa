@@ -30,27 +30,35 @@ public final class AlertPoster {
     /** Ongoing score cards. Default importance, no sound, so they stay in the main shade. */
     static final String SCORECARD = "betspapa.scorecard";
     /**
-     * v4 ids. A channel is immutable, and 0.3.x created these without a version
-     * using a numeric resource URI that HiOS will not play. New ids are the only
-     * way to attach the raw-name sound at HIGH importance.
+     * v5 ids. Channel sounds are immutable, so 0.4.31's v4 crowd channel cannot
+     * pick up the new default stadium roar. Recreate every goal channel on a
+     * v5 id and drop the v4 ids on upgrade.
      */
-    static final String GOAL_CROWD = "betspapa.goal.crowd.v4";
-    static final String GOAL_AFRO = "betspapa.goal.afro.v4";
-    static final String GOAL_CHANT = "betspapa.goal.chant.v4";
-    static final String GOAL_PAPA = "betspapa.goal.papa.v4";
-    static final String GOAL_HORN = "betspapa.goal.horn.v4";
-    static final String GOAL_ARP = "betspapa.goal.arp.v4";
-    static final String GOAL_OFF = "betspapa.goal.off.v4";
+    static final String GOAL_STADIUM = "betspapa.goal.stadium.v5";
+    static final String GOAL_CROWD = "betspapa.goal.crowd.v5";
+    static final String GOAL_AFRO = "betspapa.goal.afro.v5";
+    static final String GOAL_CHANT = "betspapa.goal.chant.v5";
+    static final String GOAL_PAPA = "betspapa.goal.papa.v5";
+    static final String GOAL_HORN = "betspapa.goal.horn.v5";
+    static final String GOAL_ARP = "betspapa.goal.arp.v5";
+    static final String GOAL_OFF = "betspapa.goal.off.v5";
     static final String RED_CARD = "betspapa.redcard.v1";
     static final String VAR_CHECK = "betspapa.var.v1";
     static final String PENALTY = "betspapa.penalty.v1";
-    private static final String CHANNELS_READY = "goal_channels_v4";
+    private static final String CHANNELS_READY = "goal_channels_v5";
     private static final String[] LEGACY_CHANNELS = {
         "betspapa.goal.crowd",
         "betspapa.goal.afro",
         "betspapa.goal.chant",
         "betspapa.goal.papa",
         "betspapa.goal.off",
+        "betspapa.goal.crowd.v4",
+        "betspapa.goal.afro.v4",
+        "betspapa.goal.chant.v4",
+        "betspapa.goal.papa.v4",
+        "betspapa.goal.horn.v4",
+        "betspapa.goal.arp.v4",
+        "betspapa.goal.off.v4",
         ALERTS
     };
 
@@ -74,19 +82,14 @@ public final class AlertPoster {
         boolean first = !prefs.getBoolean(CHANNELS_READY, false);
         if (first) {
             for (String legacy : LEGACY_CHANNELS) manager.deleteNotificationChannel(legacy);
-            // Drop a bad v4 channel too, in case a previous process created it before the sound was right.
-            manager.deleteNotificationChannel(GOAL_CROWD);
-            manager.deleteNotificationChannel(GOAL_AFRO);
-            manager.deleteNotificationChannel(GOAL_CHANT);
-            manager.deleteNotificationChannel(GOAL_PAPA);
-            manager.deleteNotificationChannel(GOAL_OFF);
         }
+        goalChannel(manager, context, GOAL_STADIUM, R.string.goal_channel_stadium, R.raw.goal_stadium, first);
         goalChannel(manager, context, GOAL_CROWD, R.string.goal_channel_crowd, R.raw.cheer_crowd, first);
         goalChannel(manager, context, GOAL_AFRO, R.string.goal_channel_afro, R.raw.cheer_afro, first);
         goalChannel(manager, context, GOAL_CHANT, R.string.goal_channel_chant, R.raw.cheer_chant, first);
         goalChannel(manager, context, GOAL_PAPA, R.string.goal_channel_papa, R.raw.cheer_papa, first);
-        goalChannel(manager, context, GOAL_HORN, R.string.goal_channel_horn, R.raw.goal_horn, false);
-        goalChannel(manager, context, GOAL_ARP, R.string.goal_channel_arp, R.raw.goal_arp, false);
+        goalChannel(manager, context, GOAL_HORN, R.string.goal_channel_horn, R.raw.goal_horn, first);
+        goalChannel(manager, context, GOAL_ARP, R.string.goal_channel_arp, R.raw.goal_arp, first);
         goalChannel(manager, context, RED_CARD, R.string.red_channel, R.raw.red_card, false);
         goalChannel(manager, context, VAR_CHECK, R.string.var_channel, R.raw.var_check, false);
         goalChannel(manager, context, PENALTY, R.string.penalty_channel, R.raw.penalty, false);
@@ -119,10 +122,10 @@ public final class AlertPoster {
         manager.createNotificationChannel(silent);
     }
 
-    /** Crowd, Afrobeats, Chant, Papa Shout, or Off. Read from the file the watcher persists, not from the WebView. */
+    /** Stadium roar, Crowd, Afrobeats, Chant, Papa Shout, Horn, Arpeggio, or Off. Read from the file the watcher persists, not from the WebView. */
     static String selectedSound(Context context) {
         WatchState state = WatchState.load(WatchFiles.file(context));
-        if (state.goalSound == null || state.goalSound.isEmpty()) return "crowd";
+        if (state.goalSound == null || state.goalSound.isEmpty()) return "stadium";
         return state.goalSound;
     }
 
@@ -181,12 +184,14 @@ public final class AlertPoster {
         if ("red".equals(kind)) return RED_CARD;
         if ("var".equals(kind)) return VAR_CHECK;
         if ("penalty".equals(kind)) return PENALTY;
+        if ("stadium".equals(goalSound)) return GOAL_STADIUM;
+        if ("crowd".equals(goalSound)) return GOAL_CROWD;
         if ("afro".equals(goalSound)) return GOAL_AFRO;
         if ("chant".equals(goalSound)) return GOAL_CHANT;
         if ("papa".equals(goalSound)) return GOAL_PAPA;
         if ("horn".equals(goalSound)) return GOAL_HORN;
         if ("arp".equals(goalSound)) return GOAL_ARP;
-        return GOAL_CROWD;
+        return GOAL_STADIUM;
     }
 
     static Uri soundFor(Context context, String kind, String goalSound) {
@@ -198,12 +203,14 @@ public final class AlertPoster {
         if ("red".equals(kind)) return rawUri(context, R.raw.red_card);
         if ("var".equals(kind)) return rawUri(context, R.raw.var_check);
         if ("penalty".equals(kind)) return rawUri(context, R.raw.penalty);
+        if ("stadium".equals(goalSound)) return rawUri(context, R.raw.goal_stadium);
+        if ("crowd".equals(goalSound)) return rawUri(context, R.raw.cheer_crowd);
         if ("afro".equals(goalSound)) return rawUri(context, R.raw.cheer_afro);
         if ("chant".equals(goalSound)) return rawUri(context, R.raw.cheer_chant);
         if ("papa".equals(goalSound)) return rawUri(context, R.raw.cheer_papa);
         if ("horn".equals(goalSound)) return rawUri(context, R.raw.goal_horn);
         if ("arp".equals(goalSound)) return rawUri(context, R.raw.goal_arp);
-        return rawUri(context, R.raw.cheer_crowd);
+        return rawUri(context, R.raw.goal_stadium);
     }
 
     static final class EventSounds {

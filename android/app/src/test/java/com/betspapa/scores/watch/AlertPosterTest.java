@@ -49,14 +49,18 @@ public class AlertPosterTest {
         assertEquals(1, notes.size());
         assertEquals("Goal · Hearts", notes.get(0).extras.getCharSequence(Notification.EXTRA_TITLE).toString());
         assertTrue(notes.get(0).extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("Kotoko"));
-        assertEquals(AlertPoster.GOAL_CROWD, notes.get(0).getChannelId());
+        assertEquals(AlertPoster.GOAL_STADIUM, notes.get(0).getChannelId());
         assertEquals(0, notes.get(0).flags & Notification.FLAG_ONLY_ALERT_ONCE);
         assertEquals(Notification.GROUP_ALERT_CHILDREN, notes.get(0).getGroupAlertBehavior());
+        assertEquals(
+            "android.resource://" + context.getPackageName() + "/raw/goal_stadium",
+            AlertPoster.soundFor(context, "goal", "stadium").toString()
+        );
+        assertEquals(notes.get(0).sound, AlertPoster.soundFor(context, "goal", "stadium"));
         assertEquals(
             "android.resource://" + context.getPackageName() + "/raw/cheer_crowd",
             AlertPoster.soundFor(context, "goal", "crowd").toString()
         );
-        assertEquals(notes.get(0).sound, AlertPoster.soundFor(context, "goal", "crowd"));
 
         Notification watching = AlertPoster.watching(context, 2, false);
         assertEquals("Betspapa is watching 2 live matches", watching.extras.getCharSequence(Notification.EXTRA_TITLE).toString());
@@ -128,7 +132,7 @@ public class AlertPosterTest {
         Context context = RuntimeEnvironment.getApplication();
         shadowOf((Application) context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        context.getSharedPreferences(WatchScheduler.PREFS, Context.MODE_PRIVATE).edit().putBoolean("goal_channels_v4", true).commit();
+        context.getSharedPreferences(WatchScheduler.PREFS, Context.MODE_PRIVATE).edit().putBoolean("goal_channels_v5", true).commit();
 
         assertTrue(AlertPoster.post(context, new WatchNote("qc:horn", "sr:match:1", "goal", "Goal", "Horn"), "horn"));
         assertTrue(AlertPoster.post(context, new WatchNote("qc:arp", "sr:match:1", "goal", "Goal", "Arpeggio"), "arp"));
@@ -162,16 +166,23 @@ public class AlertPosterTest {
         Context context = RuntimeEnvironment.getApplication();
         shadowOf((Application) context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        context.getSharedPreferences(WatchScheduler.PREFS, Context.MODE_PRIVATE).edit().putBoolean("goal_channels_v4", false).commit();
+        context.getSharedPreferences(WatchScheduler.PREFS, Context.MODE_PRIVATE).edit().putBoolean("goal_channels_v5", false).commit();
         manager.deleteNotificationChannel(AlertPoster.GOAL_CROWD);
         NotificationChannel legacy = new NotificationChannel("betspapa.goal.crowd", "old", NotificationManager.IMPORTANCE_LOW);
         legacy.setSound(Uri.parse("android.resource://" + context.getPackageName() + "/213123"), null);
         manager.createNotificationChannel(legacy);
+        NotificationChannel v4 = new NotificationChannel("betspapa.goal.crowd.v4", "Goal · Crowd", NotificationManager.IMPORTANCE_HIGH);
+        v4.setSound(Uri.parse("android.resource://" + context.getPackageName() + "/raw/cheer_crowd"), null);
+        manager.createNotificationChannel(v4);
 
         AlertPoster.ensure(context);
 
         assertEquals(null, manager.getNotificationChannel("betspapa.goal.crowd"));
+        assertEquals(null, manager.getNotificationChannel("betspapa.goal.crowd.v4"));
         assertEquals(null, manager.getNotificationChannel(AlertPoster.ALERTS));
+        NotificationChannel stadium = manager.getNotificationChannel(AlertPoster.GOAL_STADIUM);
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, stadium.getImportance());
+        assertEquals("android.resource://" + context.getPackageName() + "/raw/goal_stadium", stadium.getSound().toString());
         NotificationChannel crowd = manager.getNotificationChannel(AlertPoster.GOAL_CROWD);
         assertEquals(NotificationManager.IMPORTANCE_HIGH, crowd.getImportance());
         assertEquals("android.resource://" + context.getPackageName() + "/raw/cheer_crowd", crowd.getSound().toString());
@@ -224,6 +235,7 @@ public class AlertPosterTest {
     public void rawAlertSoundsAreInThePackage() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
         int[] raw = {
+            R.raw.goal_stadium,
             R.raw.cheer_crowd,
             R.raw.cheer_afro,
             R.raw.cheer_chant,

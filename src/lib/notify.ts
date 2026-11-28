@@ -1,5 +1,5 @@
 import type { GoalSound, InboxItem, Match } from '../types';
-import { eventNotificationChannel, goalNotificationChannel } from './cheer';
+import { eventNotificationChannel, goalNotificationChannel, GOAL_NOTIFICATION_FILE, LEGACY_GOAL_CHANNELS } from './cheer';
 import { isNativeApp } from './nativeHttp';
 
 export type BrowserPermission = NotificationPermission | 'unsupported';
@@ -14,13 +14,21 @@ export async function ensureGoalChannels(): Promise<void> {
   if (!isNativeApp()) return;
   try {
     const { LocalNotifications } = await import('@capacitor/local-notifications');
+    for (const id of LEGACY_GOAL_CHANNELS) {
+      try {
+        await LocalNotifications.deleteChannel({ id });
+      } catch {
+        /* already gone on a fresh install */
+      }
+    }
     const channels: Array<{ id: string; name: string; sound?: string }> = [
-      { id: goalNotificationChannel('crowd'), name: 'Goal · Crowd', sound: 'cheer_crowd.mp3' },
-      { id: goalNotificationChannel('afro'), name: 'Goal · Afrobeats', sound: 'cheer_afro.mp3' },
-      { id: goalNotificationChannel('chant'), name: 'Goal · Chant', sound: 'cheer_chant.mp3' },
-      { id: goalNotificationChannel('papa'), name: 'Goal · Papa Shout', sound: 'cheer_papa.ogg' },
-      { id: goalNotificationChannel('horn'), name: 'Goal · Horn', sound: 'goal_horn.ogg' },
-      { id: goalNotificationChannel('arp'), name: 'Goal · Arpeggio', sound: 'goal_arp.ogg' },
+      { id: goalNotificationChannel('stadium'), name: 'Goal · Stadium roar', sound: GOAL_NOTIFICATION_FILE.stadium },
+      { id: goalNotificationChannel('crowd'), name: 'Goal · Crowd', sound: GOAL_NOTIFICATION_FILE.crowd },
+      { id: goalNotificationChannel('afro'), name: 'Goal · Afrobeats', sound: GOAL_NOTIFICATION_FILE.afro },
+      { id: goalNotificationChannel('chant'), name: 'Goal · Chant', sound: GOAL_NOTIFICATION_FILE.chant },
+      { id: goalNotificationChannel('papa'), name: 'Goal · Papa Shout', sound: GOAL_NOTIFICATION_FILE.papa },
+      { id: goalNotificationChannel('horn'), name: 'Goal · Horn', sound: GOAL_NOTIFICATION_FILE.horn },
+      { id: goalNotificationChannel('arp'), name: 'Goal · Arpeggio', sound: GOAL_NOTIFICATION_FILE.arp },
       { id: goalNotificationChannel('off'), name: 'Goal · Silent' },
       { id: eventNotificationChannel('red'), name: 'Red card', sound: 'red_card.ogg' },
       { id: eventNotificationChannel('var'), name: 'VAR check', sound: 'var_check.ogg' },
@@ -81,7 +89,7 @@ export function registerServiceWorker() {
   });
 }
 
-export async function pushBrowserNotification(item: InboxItem, goalSound: GoalSound = 'crowd', match?: Match | null) {
+export async function pushBrowserNotification(item: InboxItem, goalSound: GoalSound = 'stadium', match?: Match | null) {
   if (isNativeApp()) {
     try {
       const { registerPlugin } = await import('@capacitor/core');

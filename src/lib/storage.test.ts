@@ -20,10 +20,13 @@ describe('goal sound migration', () => {
     vi.stubGlobal('localStorage', memoryStorage());
   });
 
-  it('maps the old saved choice onto Crowd, Chant, or Off', () => {
+  it('maps the old saved choice onto Stadium roar, Chant, or Off', () => {
     localStorage.setItem('betspapa.settings.v1', JSON.stringify({ goalSound: 'cheer', kickoff: true }));
-    expect(loadSettings().goalSound).toBe('crowd');
+    expect(loadSettings().goalSound).toBe('stadium');
     expect(loadSettings().goalVolume).toBe(60);
+
+    localStorage.setItem('betspapa.settings.v1', JSON.stringify({ goalSound: 'crowd' }));
+    expect(loadSettings().goalSound).toBe('stadium');
 
     localStorage.setItem('betspapa.settings.v1', JSON.stringify({ goalSound: 'chant' }));
     expect(loadSettings().goalSound).toBe('chant');
@@ -32,11 +35,18 @@ describe('goal sound migration', () => {
     expect(loadSettings().goalSound).toBe('off');
     localStorage.setItem('betspapa.settings.v1', JSON.stringify({ goalSound: 'papa' }));
     expect(loadSettings().goalSound).toBe('papa');
+    localStorage.setItem('betspapa.settings.v1', JSON.stringify({ goalSound: 'stadium' }));
+    expect(loadSettings().goalSound).toBe('stadium');
 
     localStorage.setItem('betspapa.settings.v1', JSON.stringify({ cheer: false }));
     expect(loadSettings().goalSound).toBe('off');
 
     localStorage.setItem('betspapa.settings.v1', JSON.stringify({}));
+    expect(loadSettings().goalSound).toBe('stadium');
+  });
+
+  it('keeps a deliberate Crowd pick after the stadium default migration', () => {
+    localStorage.setItem('betspapa.settings.v1', JSON.stringify({ goalSound: 'crowd', stadiumDefault: true }));
     expect(loadSettings().goalSound).toBe('crowd');
   });
 
