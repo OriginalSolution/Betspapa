@@ -1,25 +1,10 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { AlertSetupProvider } from './components/AlertSetup';
 import { Rail, SideNav, TabBar, Toasts, TopBar } from './components/Chrome';
-import { FollowingPage } from './pages/FollowingPage';
-import { InboxPage } from './pages/InboxPage';
-import { ListsPage } from './pages/ListsPage';
-import { LivePage } from './pages/LivePage';
-import { MatchPage } from './pages/MatchPage';
-import { MorePage } from './pages/MorePage';
-import { ProPage } from './pages/ProPage';
-import { BookedPage } from './pages/BookedPage';
-import { CodesPage } from './pages/CodesPage';
-import { PicksPage } from './pages/PicksPage';
-import { RankingsPage } from './pages/RankingsPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { SlipsPage } from './pages/SlipsPage';
-import { TeamListsPage } from './pages/TeamListsPage';
 import { TeamMarkProvider } from './components/TeamMark';
 import { TodayPage } from './pages/TodayPage';
-import { TrendsPage } from './pages/TrendsPage';
 import { isNativeApp } from './lib/nativeHttp';
 import { playCodeLabel } from './lib/pickCodes';
 import { isPlayStoreBuild } from './lib/storeBuild';
@@ -28,7 +13,57 @@ import { applyPageMeta, pageMeta } from './lib/seo';
 import { useStore } from './state/store';
 import { LineupProvider } from './components/Lineups';
 import { useSlipAlert, useSlipBellAlerts } from './components/SlipTrack';
-import { RecordPage } from './pages/RecordPage';
+
+/** Today ships in the first bundle. Every other screen is its own chunk, fetched on first use or when the app is idle. */
+const FollowingPage = lazy(() => import('./pages/FollowingPage').then((module) => ({ default: module.FollowingPage })));
+const InboxPage = lazy(() => import('./pages/InboxPage').then((module) => ({ default: module.InboxPage })));
+const ListsPage = lazy(() => import('./pages/ListsPage').then((module) => ({ default: module.ListsPage })));
+const LivePage = lazy(() => import('./pages/LivePage').then((module) => ({ default: module.LivePage })));
+const MatchPage = lazy(() => import('./pages/MatchPage').then((module) => ({ default: module.MatchPage })));
+const MorePage = lazy(() => import('./pages/MorePage').then((module) => ({ default: module.MorePage })));
+const ProPage = lazy(() => import('./pages/ProPage').then((module) => ({ default: module.ProPage })));
+const BookedPage = lazy(() => import('./pages/BookedPage').then((module) => ({ default: module.BookedPage })));
+const CodesPage = lazy(() => import('./pages/CodesPage').then((module) => ({ default: module.CodesPage })));
+const PicksPage = lazy(() => import('./pages/PicksPage').then((module) => ({ default: module.PicksPage })));
+const RankingsPage = lazy(() => import('./pages/RankingsPage').then((module) => ({ default: module.RankingsPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((module) => ({ default: module.SettingsPage })));
+const SlipsPage = lazy(() => import('./pages/SlipsPage').then((module) => ({ default: module.SlipsPage })));
+const TeamListsPage = lazy(() => import('./pages/TeamListsPage').then((module) => ({ default: module.TeamListsPage })));
+const TrendsPage = lazy(() => import('./pages/TrendsPage').then((module) => ({ default: module.TrendsPage })));
+const RecordPage = lazy(() => import('./pages/RecordPage').then((module) => ({ default: module.RecordPage })));
+
+const PAGE_CHUNKS = [
+  () => import('./pages/FollowingPage'),
+  () => import('./pages/InboxPage'),
+  () => import('./pages/ListsPage'),
+  () => import('./pages/LivePage'),
+  () => import('./pages/MatchPage'),
+  () => import('./pages/MorePage'),
+  () => import('./pages/ProPage'),
+  () => import('./pages/BookedPage'),
+  () => import('./pages/CodesPage'),
+  () => import('./pages/PicksPage'),
+  () => import('./pages/RankingsPage'),
+  () => import('./pages/SettingsPage'),
+  () => import('./pages/SlipsPage'),
+  () => import('./pages/TeamListsPage'),
+  () => import('./pages/TrendsPage'),
+  () => import('./pages/RecordPage'),
+];
+
+/** Warm every screen chunk once the first board is up, so a tab tap never waits on the network. */
+function prefetchScreens() {
+  const run = () => {
+    for (const load of PAGE_CHUNKS) void load().catch(() => {});
+  };
+  const idle = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+  // Wait for the first board's requests, then use idle time.
+  window.setTimeout(() => (idle ? idle(run, { timeout: 4000 }) : run()), 3000);
+}
+
+function PageWait() {
+  return <p className="lede page-wait" aria-busy="true">Loading…</p>;
+}
 
 const titles: Record<string, string> = {
   '/': 'Today',
@@ -144,6 +179,7 @@ export function App() {
   }, [navigate]);
 
   useEffect(() => {
+    prefetchScreens();
     const splash = document.getElementById('boot-splash');
     if (!splash) return;
     splash.classList.add('is-gone');
@@ -167,25 +203,34 @@ export function App() {
             )}
             {seen.includes('/picks') && (
               <div hidden={location.pathname !== '/picks'}>
-                <PicksPage />
+                <Suspense fallback={<PageWait />}>
+                  <PicksPage />
+                </Suspense>
               </div>
             )}
             {seen.includes('/trends') && (
               <div hidden={location.pathname !== '/trends'}>
-                <TrendsPage />
+                <Suspense fallback={<PageWait />}>
+                  <TrendsPage />
+                </Suspense>
               </div>
             )}
             {seen.includes('/slips') && (
               <div hidden={location.pathname !== '/slips'}>
-                <SlipsPage />
+                <Suspense fallback={<PageWait />}>
+                  <SlipsPage />
+                </Suspense>
               </div>
             )}
             {seen.includes('/following') && (
               <div hidden={location.pathname !== '/following'}>
-                <FollowingPage />
+                <Suspense fallback={<PageWait />}>
+                  <FollowingPage />
+                </Suspense>
               </div>
             )}
             {!kept.includes(location.pathname) && (
+            <Suspense fallback={<PageWait />}>
             <Routes>
               <Route path="/live" element={<LivePage />} />
               <Route path="/record" element={<RecordPage />} />
@@ -203,6 +248,7 @@ export function App() {
               <Route path="/codes/:strategy" element={<CodesPage />} />
               <Route path="/match/:id" element={<MatchPage />} />
             </Routes>
+            </Suspense>
             )}
           </main>
         </div>

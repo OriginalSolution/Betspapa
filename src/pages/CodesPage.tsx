@@ -8,6 +8,7 @@ import {
   codesIn,
   dailyCards,
   dayChip,
+  cachedCodes,
   fetchCodes,
   gmtClock,
   gmtDay,
@@ -164,10 +165,12 @@ export function CodesPage() {
   const navigate = useNavigate();
   const { settings } = useStore();
   const { lists } = useProduct();
-  const [data, setData] = useState<CodesView | null>(null);
+  // The last read draws at once; the fresh read replaces it a moment later.
+  const [data, setData] = useState<CodesView | null>(() => cachedCodes());
+  const [live, setLive] = useState(false);
   const [error, setError] = useState('');
   const [segment, setSegment] = useState<'week' | 'daily' | 'record'>('week');
-  const [day, setDay] = useState('');
+  const [day, setDay] = useState(() => data?.today || '');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<CodeNotice | null>(null);
   const posted = useRef(new Set<string>());
@@ -175,6 +178,7 @@ export function CodesPage() {
   const load = useCallback(async (fresh = false) => {
     const view = fresh ? await refreshCodes() : await fetchCodes();
     setData(view);
+    setLive(true);
     setDay((current) => current || view.today);
     setError('');
     return view;
@@ -196,7 +200,7 @@ export function CodesPage() {
   }, [load]);
 
   useEffect(() => {
-    if (!data) return;
+    if (!data || !live) return;
     const seen = seenIds();
     const next = data.notices.find((item) => settings.bankerCodes.includes(item.strategy) && !seen.has(item.id));
     setNotice(next || null);
@@ -204,7 +208,7 @@ export function CodesPage() {
     posted.current.add(next.id);
     const card = new Notification(next.title, { body: next.body, icon: next.homeCrest || '/icon-192.png' });
     card.onclick = () => goToBookedCodes(navigate, `/codes/${next.strategy}`, next.code ? [{ code: next.code, desk: 'sportybet' }] : []);
-  }, [data, settings.bankerCodes, navigate]);
+  }, [data, live, settings.bankerCodes, navigate]);
 
   // Just-booked or newly read-back codes glow and open SportyBet on tap.
   useFreshCodes(data ? `${strategyId}|${segment}|${day}|${data.readAt}|${codesIn(data).length}` : null);

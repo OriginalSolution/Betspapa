@@ -355,6 +355,23 @@ button.banner.banner-alert {
 }
 .crest-empty svg { width: 68%; height: 68%; display: block; }
 img.crest { display: inline-block; padding: 1px; }
+/* Crest box: tinted initials paint at once, the badge fades in over them when it lands. */
+.crest-box { position: relative; background: var(--crest-tint, #232a37); color: #e8ebf2; }
+.crest-box.is-real { background: #fff; }
+.crest-box > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 1px;
+  object-fit: contain;
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+.crest-box.is-real > img { opacity: 1; }
+.crest-letters { position: relative; font-weight: 800; letter-spacing: -0.02em; line-height: 1; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .crest-box > img { transition: none; } }
 .pick-sides { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .crest.team-on { box-shadow: 0 0 0 2px var(--gold); }
 
@@ -1771,6 +1788,9 @@ button.banner.banner-alert { font-size: 13px; line-height: 1.35; }
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 20px;
+  /* A matchday can list hundreds of cards. Off-screen ones skip layout and paint until they scroll near. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 168px;
 }
 .fixture-card.is-live,
 .fixture-card.is-followed { box-shadow: inset 3px 0 0 var(--red); }

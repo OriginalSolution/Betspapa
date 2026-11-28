@@ -9,7 +9,24 @@ export type CrestCatalog = {
 
 const empty: CrestCatalog = { byKey: {}, byId: {} };
 
-export async function loadCrestCatalog(fetchImpl: typeof fetch = fetch): Promise<CrestCatalog> {
+let shared: Promise<CrestCatalog> | null = null;
+
+/**
+ * The bundled badge map is 650 KB. It is read once per session and shared:
+ * every board refresh used to download and parse it again.
+ */
+export function loadCrestCatalog(fetchImpl?: typeof fetch): Promise<CrestCatalog> {
+  if (fetchImpl) return readCatalog(fetchImpl);
+  if (!shared) {
+    shared = readCatalog(fetch).then((catalog) => {
+      if (!Object.keys(catalog.byKey).length && !Object.keys(catalog.byId).length) shared = null;
+      return catalog;
+    });
+  }
+  return shared;
+}
+
+async function readCatalog(fetchImpl: typeof fetch): Promise<CrestCatalog> {
   try {
     const response = await fetchImpl('/crests/crests.json');
     if (!response.ok) return empty;

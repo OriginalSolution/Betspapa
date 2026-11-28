@@ -423,8 +423,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       { name: match.away.name, area: match.competition.area, competition: match.competition.name },
     ]);
     let stop = false;
+    // The server sends a crest with each fixture. The bundled map is only for
+    // sides it could not match, and it waits until the board has painted.
+    const bare = stateRef.current.matches.some((match) => !match.home.crest || !match.away.crest);
     void (async () => {
-      const catalog = await loadCrestCatalog();
+      if (bare) await new Promise((resolve) => window.setTimeout(resolve, 2500));
+      if (stop) return;
+      const catalog = bare ? await loadCrestCatalog() : { byKey: {}, byId: {} };
       if (stop) return;
       const seeded = catalogUrls(stateRef.current.matches, catalog);
       if (Object.keys(seeded).length) {
