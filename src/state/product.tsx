@@ -142,7 +142,7 @@ export function ProductProvider({ children }: { children: ReactNode }) {
       if (builderLegKeys().has(`${pick.matchId}|${pick.market}`)) continue;
       notes.push(
         notice(
-          `settle:${t0}:${pick.id}:${pick.status}`,
+          `settle:${pick.id}:${pick.status}`,
           pick.matchId,
           pick.status === 'won' ? 'win' : 'bust',
           pick.status === 'won' ? `Won · ${pick.marketLabel}` : `Bust · ${pick.marketLabel}`,
@@ -150,7 +150,7 @@ export function ProductProvider({ children }: { children: ReactNode }) {
         ),
       );
       rows.push({
-        id: `live:${t0}:${pick.id}:${pick.status}`,
+        id: `live:${pick.id}:${pick.status}`,
         at: Date.now(),
         market: pick.market,
         teamId: pick.teamId,
@@ -168,11 +168,12 @@ export function ProductProvider({ children }: { children: ReactNode }) {
         : slipPicks.every((pick) => pick.status === 'won')
           ? 'won'
           : 'open';
+    const slipDay = new Date().toISOString().slice(0, 10);
     const beforeSlip = baseline.current.codes.get('slip') ?? 'open';
     if (slipPicks.length && beforeSlip !== slipStatus && slipStatus !== 'open') {
       notes.push(
         notice(
-          `slip:${t0}:${slipStatus}`,
+          `slip:auto:${slipDay}:${slipStatus}`,
           slipPicks[0]?.matchId ?? '',
           slipStatus === 'won' ? 'win' : 'bust',
           slipStatus === 'won' ? 'Slip won' : 'Slip bust',
@@ -182,7 +183,14 @@ export function ProductProvider({ children }: { children: ReactNode }) {
     }
     codeStatus.set('slip', slipStatus);
     baseline.current = { t0, status, codes: codeStatus };
-    if (rows.length) setExtra((current) => [...rows, ...current].slice(0, 200));
+    if (rows.length) {
+      // The id is stable, so a result settled in an earlier session is never written to the record twice.
+      setExtra((current) => {
+        const have = new Set(current.map((row) => row.id));
+        const add = rows.filter((row) => !have.has(row.id));
+        return add.length ? [...add, ...current].slice(0, 200) : current;
+      });
+    }
     if (notes.length) pushNotices(notes);
   }, [picks, codes, matches, slipPicks, t0, pushNotices]);
 

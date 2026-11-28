@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 import { fetchConfig, fetchInPlay, fetchSportyBoard } from '../data/remote';
 import { FeedPause, shouldPoll, shouldPollLive } from '../lib/backoff';
 import { followedNotices, staleAlertIds } from '../lib/alerts';
+import { intakeNotices, maxVisible, boardArrived, isCatchUp, planBanners, startCatchUp, type Banner, type CatchUp } from '../lib/alertBanners';
 import { decorateMatches, goalEventMinute, loadGoalBook, mergeNativeMarkers, paintGoals, saveGoalBook } from '../lib/goalMinutes';
 import { flushWatch, mergeInbox, pullWatch, stageWatch } from '../lib/deviceWatch';
 import { catalogUrls, loadCrestCatalog } from '../lib/crestCatalog';
@@ -49,7 +50,8 @@ type State = {
   follows: Follows;
   settings: Settings;
   inbox: InboxItem[];
-  toasts: InboxItem[];
+  toasts: Banner[];
+  catchUp: CatchUp;
   flash: string[];
   flashToken: number;
   permission: BrowserPermission;
@@ -78,7 +80,8 @@ type Action =
   | { type: 'clear-flash' }
   | { type: 'permission'; permission: BrowserPermission }
   | { type: 'active'; id: string | null }
-  | { type: 'notices'; items: InboxItem[] }
+  | { type: 'notices'; items: InboxItem[]; now: number }
+  | { type: 'resume'; now: number }
   | { type: 'hydrate-watch'; inbox: InboxItem[] }
   | { type: 'crests'; crests: Record<string, string> };
 
@@ -117,7 +120,9 @@ function applySnapshot(state: State, incoming: Match[], now: number, usingDemo =
     settings: state.settings,
   });
   const known = new Set(state.inbox.map((item) => item.id));
-  const fresh = alerts.filter((alert) => !known.has(alert.key) && !deleted.has(alert.key)).map((alert) => toItem(alert, now));
+  const alerted = loadAlerted();
+  const fresh = alerts.filter((alert) => !known.has(alert.key) && !alerted.has(alert.key) && !deleted.has(alert.key)).map((alert) => toItem(alert, now));
+  const catchUp = isCatchUp(state.catchUp, now);
   const flash = changedScores(state.baseline, matches);
   return {
     ...state,
@@ -127,7 +132,8 @@ function applySnapshot(state: State, incoming: Match[], now: number, usingDemo =
     loading: false,
     error: null,
     inbox: [...fresh, ...state.inbox].slice(0, 80),
-    toasts: fresh.length ? fresh : state.toasts,
+    toasts: planBanners(state.toasts, fresh, { catchUp, now }),
+    catchUp: boardArrived(state.catchUp, now),
     flash: flash.length ? flash : state.flash,
     flashToken: flash.length ? state.flashToken + 1 : state.flashToken,
     usingDemo,
@@ -155,6 +161,7 @@ function init(): State {
     settings: loadSettings(),
     inbox: loadInbox(),
     toasts: [],
+    catchUp: startCatchUp(Date.now()),
     flash: [],
     flashToken: 0,
     permission: readPermission(),
@@ -234,11 +241,12 @@ function reducer(state: State, action: Action): State {
     case 'crests':
       return { ...state, matches: applyCrests(state.matches, action.crests) };
     case 'notices': {
-      const known = new Set(state.inbox.map((item) => item.id));
-      const fresh = action.items.filter((item) => !known.has(item.id));
-      if (!fresh.length) return state;
-      return { ...state, inbox: [...fresh, ...state.inbox].slice(0, 120), toasts: fresh };
+      const result = intakeNotices(state, action.items, { alerted: loadAlerted(), deleted: loadDeletedAlerts() }, action.now);
+      if (!result.fresh.length) return state;
+      return { ...state, inbox: result.inbox, toasts: result.toasts };
     }
+    case 'resume':
+      return { ...state, catchUp: startCatchUp(action.now) };
     case 'hydrate-watch':
       return { ...state, inbox: mergeInbox(state.inbox, action.inbox, loadDeletedAlerts()), watchReady: true };
     default:
@@ -264,7 +272,7 @@ type Store = {
   follows: Follows;
   settings: Settings;
   inbox: InboxItem[];
-  toasts: InboxItem[];
+  toasts: Banner[];
   flash: string[];
   permission: BrowserPermission;
   watchReady: boolean;
@@ -471,7 +479,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const seen = loadAlerted();
     for (const item of current.inbox) seen.add(item.id);
     const notes = followedNotices(current.matches, withBellFollows(current.follows), current.settings, seen, Date.now());
-    if (notes.length) dispatch({ type: 'notices', items: notes });
+    if (notes.length) dispatch({ type: 'notices', items: notes, now: Date.now() });
   }, [state.ready, state.watchReady, boardKey, followKey, state.settings, bellTick]);
 
   useEffect(() => {
@@ -554,16 +562,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [state.flashToken, state.flash.length]);
 
+  // Coming back after a while is catch-up: what settled meanwhile folds into one summary.
   useEffect(() => {
-    if (!state.toasts.length) return;
-    const timer = window.setTimeout(() => dispatch({ type: 'clear-toasts' }), 5600);
-    return () => window.clearTimeout(timer);
-  }, [state.toasts]);
+    let hiddenAt = 0;
+    const onChange = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (hiddenAt && Date.now() - hiddenAt >= 20_000) {
+        dispatch({ type: 'resume', now: Date.now() });
+        refreshRef.current();
+      }
+      hiddenAt = 0;
+    };
+    document.addEventListener('visibilitychange', onChange);
+    return () => document.removeEventListener('visibilitychange', onChange);
+  }, []);
 
   const seenToast = useRef(new Set<string>());
   useEffect(() => {
     let goalSound: Exclude<Settings['goalSound'], 'off'> | null = null;
-    for (const toast of state.toasts) {
+    for (const toast of state.toasts.slice(0, maxVisible(window.innerWidth))) {
+      if (toast.digest) continue;
       if (!seenToast.current.has(toast.id)) {
         seenToast.current.add(toast.id);
         vibrateAlert();
@@ -619,7 +640,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (permission === 'granted') dispatch({ type: 'setting', key: 'browser', value: true });
   }, []);
   const setActiveMatch = useCallback((id: string | null) => dispatch({ type: 'active', id }), []);
-  const pushNotices = useCallback((items: InboxItem[]) => dispatch({ type: 'notices', items }), []);
+  const pushNotices = useCallback((items: InboxItem[]) => dispatch({ type: 'notices', items, now: Date.now() }), []);
 
   const value = useMemo<Store>(() => {
     const findMatch = (id: string) => {
