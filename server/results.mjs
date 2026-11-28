@@ -607,8 +607,7 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
       }
       markets.set(pick.market, row);
     }
-    const codes = Object.values(record.codes)
-      .filter((code) => code.day === chosen)
+    const codes = latestBookings(Object.values(record.codes).filter((code) => code.day === chosen))
       .sort((a, b) => String(a.slipId).localeCompare(String(b.slipId)) || a.bookedAt.localeCompare(b.bookedAt) || a.desk.localeCompare(b.desk))
       .map((code) => {
         const legs = (code.legs || []).map((key) => record.picks[key]).filter(Boolean);
@@ -642,4 +641,29 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
   }
 
   return { ingest, settle, view, days, recordBanker, file, get record() { return record; } };
+}
+
+/**
+ * The engine re-books every slip each cycle, so one day held thousands of
+ * code rows (460 "parts" of one master slip, a 17 MB response). The record
+ * shows each slip's last booking on each desk; older bookings are counted.
+ */
+export function latestBookings(codes) {
+  const last = new Map();
+  for (const code of codes) {
+    const key = `${code.slipId}|${code.desk}`;
+    const at = String(code.bookedAt || '');
+    if (!last.has(key) || at > last.get(key)) last.set(key, at);
+  }
+  const dropped = new Map();
+  const kept = [];
+  for (const code of codes) {
+    const key = `${code.slipId}|${code.desk}`;
+    if (String(code.bookedAt || '') === last.get(key)) kept.push(code);
+    else dropped.set(key, (dropped.get(key) || 0) + 1);
+  }
+  return kept.map((code) => {
+    const earlier = dropped.get(`${code.slipId}|${code.desk}`) || 0;
+    return earlier ? { ...code, earlierBookings: earlier } : code;
+  });
 }

@@ -3682,3 +3682,57 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 /* Toast dismiss: full 44px tap target. */
 .toast { padding-right: 44px; }
 .toast-x { width: 44px; }
+
+/* ===== Design pass 0.4.43: one rhythm on every screen =====
+   Two button heights (44 regular, 40 compact), one card radius (16),
+   one-line titles, columns that start on the same edge. */
+@media (max-width: 959px) {
+  /* main is the scroller here, so a league head sticks at its top edge, not a topbar height below it */
+  .comp-head { top: 0; }
+}
+/* league names start on one line whatever the country badge holds (flag + code or INT) */
+.comp-head > :first-child { flex: none; min-width: 54px; display: inline-flex; align-items: center; justify-content: center; }
+.top-title h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* buttons */
+.btn-tiny, .slips-page .slip-trend .code-pair .btn-tiny { min-height: 40px; padding: 8px 14px; }
+.slip-bell-small { min-height: 40px; }
+.agree-more, .back-today, .team-lists-tabs button { min-height: 44px; }
+.back-today { display: inline-flex; align-items: center; }
+.slip-monitor-head a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 2px; }
+.slip-monitor-head span { margin-left: auto; }
+.slip-monitor-add .rec-codes-link {
+  display: flex; justify-content: center; align-items: center; width: 100%; min-height: 44px; margin-top: 8px;
+  border: 1px solid var(--line-strong); border-radius: 999px; color: var(--gold);
+}
+
+/* cards share one corner */
+.fixture-card, .scoreboard, .match-fact, .slip-trend, .master-hero, .pick, .ring-card, .code-card, .code-part, .code-rules, .code-legs { border-radius: 16px; }
+
+/* match: dash sits on the middle of the digits; follow buttons in a tidy grid */
+.big-score { display: inline-flex; align-items: center; justify-content: center; gap: 0.08em; }
+.big-dash { font-size: 0.55em; line-height: 1; padding: 0 0.06em; }
+.scoreboard .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.scoreboard .actions > :first-child { grid-column: 1 / -1; }
+.scoreboard .actions .btn { width: 100%; min-width: 0; padding-left: 10px; padding-right: 10px; }
+.pitch-goal.is-start { transform: translateX(0); }
+.pitch-goal.is-end { transform: translateX(-100%); }
+
+/* Today: long club names get a third line before the clamp, like the match header */
+.fixture-side strong { -webkit-line-clamp: 3; }
+
+/* Trends slip bar: with large text the buttons drop under the totals instead of covering them */
+.pack-bar { flex-wrap: wrap; }
+.pack-bar > div { flex: 1 1 130px; }
+.pack-bar > button { flex: none; }
+
+/* Slips: bookmaker chips in even columns, not a ragged 3 + 2 */
+.slips-page .book-switch { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
+.slips-page .book-switch .book-chip { justify-content: center; width: 100%; }
+.scoreboard .actions .btn-quiet { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 26px; }
+.slip-monitor-head a { min-width: 44px; justify-content: flex-end; }
+/* Codes legs: one time column so every crest and name starts on the same line */
+.code-leg { grid-template-columns: 3.3em minmax(0, 1fr) minmax(0, max-content); }
+.code-leg time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* a single word longer than the column ends in an ellipsis instead of being cut */
+.fixture-side strong { text-overflow: ellipsis; }

@@ -102,6 +102,20 @@ async function tinySelfTest() {
 }
 forceLiveMode();
 const crests = crestStore();
+/** Fill the past week's archive soon after start, so the first tap on an older day is quick. */
+async function warmPastWeek() {
+  const dayMs = 86_400_000;
+  const start = Date.parse(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Accra' }).format(new Date())}T00:00:00.000Z`);
+  for (let back = 1; back <= 7; back++) {
+    const fromMs = start - back * dayMs;
+    try {
+      await pastFixtures.fixturesForRange({ fromMs, toMs: fromMs + dayMs - 1, known: [], resultsView: (day) => results.view(day) });
+    } catch (error) {
+      console.error(`[fixtures] Past-week warm failed: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+}
+if (!process.env.NODE_TEST_CONTEXT) scheduleNightly(() => warmPastWeek(), { bootDelayMs: 20_000, hour: 0 });
 scheduleNightly(async () => {
   try {
     crests.prewarm(await loadUpcomingEvents(), { days: 7 });
@@ -728,7 +742,8 @@ async function handleApi(req, res, url) {
       const past = isPastRange(fromMs, toMs);
       let catalogue = [];
       try {
-        catalogue = await loadUpcomingEvents();
+        // A past day never needs a fresh catalogue: use what is already in memory.
+        catalogue = past ? getCachedEvents() : await loadUpcomingEvents();
       } catch (error) {
         const saved = getCachedEvents();
         if (saved.length) {
@@ -745,7 +760,7 @@ async function handleApi(req, res, url) {
       });
       const seen = new Set(filtered.map((event) => event.eventId));
       try {
-        const live = flattenPrematch(await loadInPlay());
+        const live = past ? [] : flattenPrematch(await loadInPlay());
         pastFixtures.rememberEvents(live);
         for (const event of live) {
           const kick = new Date(event.kickoff).getTime();
@@ -928,6 +943,9 @@ function serveStatic(req, res, url) {
   streamFile(res, file, requested);
 }
 
+/** Settles once the saved engine is back in memory after a restart. */
+let bootReady = Promise.resolve();
+
 async function onRequest(req, res) {
   const url = new URL(req.url || '/', 'http://localhost');
   try {
@@ -936,6 +954,7 @@ async function onRequest(req, res) {
       return;
     }
     if (url.pathname.startsWith('/api/')) {
+      if (url.pathname !== '/api/health') await bootReady;
       await handleApi(req, res, url);
       return;
     }
@@ -955,7 +974,12 @@ export function createBetspapaServer() {
 const invoked = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (invoked) {
   const server = createBetspapaServer();
-  restoreEngine().finally(() => {
+  // Open the port first. Render keeps the API dark from the old instance
+  // stopping until this port answers (the data disk allows one instance at a
+  // time), and restoring the saved engine took ~8 s. API calls that arrive
+  // meanwhile wait for the restore instead of getting a 502.
+  server.listen(port, '0.0.0.0', () => console.log(`[boot] Port ${port} open, restoring the saved engine.`));
+  bootReady = restoreEngine().finally(() => {
   try {
     results.ingest(getEngineRaw());
   } catch (error) {
@@ -976,7 +1000,7 @@ if (invoked) {
   }, 60 * 1000);
   codeTimer.unref?.();
   void publishCodes(false);
-  server.listen(port, '0.0.0.0', () => {
+  (() => {
     console.log(`Betspapa listening on http://0.0.0.0:${port} (fixtures: live catalogue)`);
     loadUpcomingEvents()
       .then((events) => console.log(`[fixtures] Warm cache: ${events.length} real fixtures.`))
@@ -990,6 +1014,6 @@ if (invoked) {
     });
   }, 60_000);
   promoTimer.unref?.();
-});
+})();
   });
 }
