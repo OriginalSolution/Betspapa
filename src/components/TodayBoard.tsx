@@ -176,10 +176,12 @@ function Side({ team, followed }: { team: Match['home']; followed: boolean }) {
 
 function Center({ match, showScore }: { match: Match; showScore: boolean }) {
   if (!showScore) {
+    // Kicked off over 3 hours ago and still no score: say so rather than show it as still to come.
+    const stale = match.status === 'scheduled' && Date.parse(match.utcDate) < Date.now() - 3 * 3_600_000;
     return (
       <span className="fixture-mid">
         <span className="fixture-kick">{match.status === 'postponed' ? 'PP' : formatTime(match.utcDate)}</span>
-        <span className="fixture-sub">{match.status === 'postponed' ? 'Postponed' : match.venue ? `Kick-off · ${match.venue}` : 'Kick-off'}</span>
+        <span className="fixture-sub">{match.status === 'postponed' ? 'Postponed' : stale ? 'No result' : match.venue ? `Kick-off · ${match.venue}` : 'Kick-off'}</span>
       </span>
     );
   }

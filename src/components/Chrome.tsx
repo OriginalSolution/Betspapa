@@ -179,11 +179,15 @@ const filters: Array<{ id: BoardFilter; label: string }> = [
 ];
 
 export function FilterChips({ value, onChange }: { value: BoardFilter; onChange: (filter: BoardFilter) => void }) {
-  const { matches } = useStore();
+  const { matches, date, today } = useStore();
+  const past = date < today;
   return (
     <div className="chips" role="tablist" aria-label="Filter fixtures">
       {filters.map((filter) => {
         const count = applyFilter(matches, filter.id).length;
+        // An older day has nothing live or still to come: unplayed rows are results that never arrived.
+        if (past && filter.id === 'live' && count === 0 && value !== 'live') return null;
+        const label = past && filter.id === 'upcoming' ? 'No result' : filter.label;
         return (
           <button
             key={filter.id}
@@ -193,7 +197,7 @@ export function FilterChips({ value, onChange }: { value: BoardFilter; onChange:
             className={cx('chip', value === filter.id && 'is-on')}
             onClick={() => onChange(filter.id)}
           >
-            {filter.label}
+            {label}
             <span>{count}</span>
           </button>
         );

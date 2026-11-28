@@ -3729,3 +3729,10 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 /* Slips: bookmaker chips in even columns, not a ragged 3 + 2 */
 .slips-page .book-switch { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
 .slips-page .book-switch .book-chip { justify-content: center; width: 100%; }
+.scoreboard .actions .btn-quiet { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 26px; }
+.slip-monitor-head a { min-width: 44px; justify-content: flex-end; }
+/* Codes legs: one time column so every crest and name starts on the same line */
+.code-leg { grid-template-columns: 3.3em minmax(0, 1fr) minmax(0, max-content); }
+.code-leg time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* a single word longer than the column ends in an ellipsis instead of being cut */
+.fixture-side strong { text-overflow: ellipsis; }
