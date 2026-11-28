@@ -943,6 +943,9 @@ function serveStatic(req, res, url) {
   streamFile(res, file, requested);
 }
 
+/** Settles once the saved engine is back in memory after a restart. */
+let bootReady = Promise.resolve();
+
 async function onRequest(req, res) {
   const url = new URL(req.url || '/', 'http://localhost');
   try {
@@ -951,6 +954,7 @@ async function onRequest(req, res) {
       return;
     }
     if (url.pathname.startsWith('/api/')) {
+      if (url.pathname !== '/api/health') await bootReady;
       await handleApi(req, res, url);
       return;
     }
@@ -970,7 +974,12 @@ export function createBetspapaServer() {
 const invoked = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (invoked) {
   const server = createBetspapaServer();
-  restoreEngine().finally(() => {
+  // Open the port first. Render keeps the API dark from the old instance
+  // stopping until this port answers (the data disk allows one instance at a
+  // time), and restoring the saved engine took ~8 s. API calls that arrive
+  // meanwhile wait for the restore instead of getting a 502.
+  server.listen(port, '0.0.0.0', () => console.log(`[boot] Port ${port} open, restoring the saved engine.`));
+  bootReady = restoreEngine().finally(() => {
   try {
     results.ingest(getEngineRaw());
   } catch (error) {
@@ -991,7 +1000,7 @@ if (invoked) {
   }, 60 * 1000);
   codeTimer.unref?.();
   void publishCodes(false);
-  server.listen(port, '0.0.0.0', () => {
+  (() => {
     console.log(`Betspapa listening on http://0.0.0.0:${port} (fixtures: live catalogue)`);
     loadUpcomingEvents()
       .then((events) => console.log(`[fixtures] Warm cache: ${events.length} real fixtures.`))
@@ -1005,6 +1014,6 @@ if (invoked) {
     });
   }, 60_000);
   promoTimer.unref?.();
-});
+})();
   });
 }
