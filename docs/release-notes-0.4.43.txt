@@ -1,5 +1,0 @@
-- Record: new Home vs away block with hit rate, count and ROI for home and away, by market and by confidence
-- Codes record: each strategy split by home side, away side and the stronger side
-- Match page: Home & away form, with the home team at home and the away team away, last 5 or last 10
-- Picks: over 1.5, under 3.5 and away team to score now also need home and away form to agree
-- 2UP legs that end in a one-goal win now count as won, matching the bookmaker

@@ -14,8 +14,8 @@ android {
         applicationId "com.betspapa.scores"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 66
-        versionName "0.4.43" // Home vs away: record split, venue form on the match page, venue gate on over 1.5, under 3.5 and away to score, 2UP full-time win grading
+        versionCode 65
+        versionName "0.4.42" // Layout fixes on top of the higher-table side and no double chance 12. The both-teams board retries a missed load. Play copy stays tenth-based and bookmaker-free
         buildConfigField "boolean", "FCM_ENABLED", fcmEnabled ? "true" : "false"
         buildConfigField "boolean", "PLAY_STORE", System.getenv("STORE_BUILD") == "play" ? "true" : "false"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
