@@ -1,4 +1,5 @@
 import { ApiError, apiJson, apiUrl } from './apiJson';
+import type { HomeAwayTable } from './homeAway';
 /** Client for GET /api/codes. The server is the only place a code is booked. */
 
 export type CodeLeg = {
@@ -82,7 +83,7 @@ export type CodesView = {
   dailies: Record<string, Record<string, CodeSlot>>;
   record: {
     since: string;
-    strategies: Array<{ id: string; won: number; lost: number; void: number; open: number; mismatch: number }>;
+    strategies: Array<{ id: string; won: number; lost: number; void: number; open: number; mismatch: number; split?: HomeAwayTable }>;
   };
   notices: CodeNotice[];
 };

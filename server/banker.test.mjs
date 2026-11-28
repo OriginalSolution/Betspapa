@@ -234,14 +234,28 @@ test('Shield needs six venue games and conceded goals at or below the league ave
   assert.match(rulesFor('shield').join(' '), /under 1\.60/);
 });
 
-test('2UP uses the goal timeline and an AH −1 one-goal win is void', () => {
+test('2UP uses the goal timeline, a full-time win settles as won, and an AH −1 one-goal win is void', () => {
   const ft = { home: 2, away: 1 };
   const timeline = [
     { type: 'goal', result: { home: 0, away: 1 } },
     { type: 'goal', result: { home: 1, away: 1 } },
     { type: 'goal', result: { home: 2, away: 1 } },
   ];
-  assert.equal(gradeBanker('2up-home', ft, timeline), 'lost');
+  // SportyBet settles 2UP as a normal win when the side never led by two.
+  assert.equal(gradeBanker('2up-home', ft, timeline), 'won');
+  const drawn = [
+    { type: 'goal', result: { home: 1, away: 0 } },
+    { type: 'goal', result: { home: 1, away: 1 } },
+  ];
+  assert.equal(gradeBanker('2up-home', { home: 1, away: 1 }, drawn), 'lost');
+  assert.equal(gradeBanker('1up-home', { home: 1, away: 1 }, drawn), 'won');
+  const twoUpThenDraw = [
+    { type: 'goal', result: { home: 1, away: 0 } },
+    { type: 'goal', result: { home: 2, away: 0 } },
+    { type: 'goal', result: { home: 2, away: 1 } },
+    { type: 'goal', result: { home: 2, away: 2 } },
+  ];
+  assert.equal(gradeBanker('2up-home', { home: 2, away: 2 }, twoUpThenDraw), 'won');
   assert.equal(gradeBanker('1up-home', ft, timeline), 'won');
   assert.equal(gradeBanker('2up-away', ft, timeline), 'lost');
   assert.equal(gradeBanker('ah-1-home', { home: 1, away: 0 }, null), 'void');
@@ -249,7 +263,8 @@ test('2UP uses the goal timeline and an AH −1 one-goal win is void', () => {
   assert.equal(gradeBanker('over25', { home: 2, away: 0 }, null), 'lost');
   assert.equal(gradeBanker('over15', { home: 1, away: 0 }, null), 'lost');
   assert.equal(gradeBanker('over15', { home: 2, away: 0 }, null), 'won');
-  assert.equal(gradeBanker('2up-home', ft, [{ type: 'goal', result: { home: 1, away: 0 } }]), 'open');
+  assert.equal(gradeBanker('2up-home', ft, [{ type: 'goal', result: { home: 1, away: 0 } }]), 'won');
+  assert.equal(gradeBanker('2up-home', { home: 1, away: 1 }, [{ type: 'goal', result: { home: 1, away: 0 } }]), 'open');
   assert.equal(mismatchNote('won', 'lost'), 'Sportradar says won. The share readback says lost.');
   assert.equal(mismatchNote('lost', 'lost'), '');
 });

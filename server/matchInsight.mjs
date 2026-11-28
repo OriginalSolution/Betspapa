@@ -34,7 +34,7 @@ const MARKETS = [
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export function emptyInsight() {
-  return { h2h: null, last10: null, table: null, stats: null };
+  return { h2h: null, last10: null, venueForm: null, table: null, stats: null };
 }
 
 function numericId(value) {
@@ -93,7 +93,7 @@ export function parseH2H(payload, currentId) {
   return rows.length ? rows.slice(0, 5) : null;
 }
 
-export function finishedRows(payload, teamUid) {
+export function finishedRows(payload, teamUid, limit = 10) {
   const want = uidKey(teamUid);
   const matches = payload?.doc?.[0]?.data?.matches;
   if (!Array.isArray(matches) || want == null) return [];
@@ -126,6 +126,8 @@ export function finishedRows(payload, teamUid) {
     }
     rows.push({
       uts: Number(match?.time?.uts) || 0,
+      atHome: teamIsHome,
+      neutral: Boolean(match?.neutralground),
       scored,
       conceded,
       first,
@@ -133,7 +135,42 @@ export function finishedRows(payload, teamUid) {
     });
   }
   rows.sort((a, b) => b.uts - a.uts);
-  return rows.slice(0, 10);
+  return rows.slice(0, limit);
+}
+
+function formBlock(rows) {
+  if (!rows.length) return null;
+  const marks = rows.map((row) => (row.scored > row.conceded ? 'W' : row.scored < row.conceded ? 'L' : 'D'));
+  const count = (test) => rows.filter(test).length;
+  return {
+    n: rows.length,
+    marks,
+    w: marks.filter((mark) => mark === 'W').length,
+    d: marks.filter((mark) => mark === 'D').length,
+    l: marks.filter((mark) => mark === 'L').length,
+    gf: rows.reduce((sum, row) => sum + row.scored, 0),
+    ga: rows.reduce((sum, row) => sum + row.conceded, 0),
+    over15: count((row) => row.scored + row.conceded >= 2),
+    over25: count((row) => row.scored + row.conceded >= 3),
+    btts: count((row) => row.scored >= 1 && row.conceded >= 1),
+    cleanSheets: count((row) => row.conceded === 0),
+    failedToScore: count((row) => row.scored === 0),
+  };
+}
+
+/**
+ * The home side's games at home and the away side's games away, newest first.
+ * Last 5 and last 10 at that venue, from the same Sportradar last-X feed.
+ * Neutral-ground games are left out. A short sample is returned as it is.
+ */
+function venuePair(home, away) {
+  return home || away ? { home, away } : null;
+}
+
+export function venueFormSide(payload, teamUid, venue) {
+  const rows = finishedRows(payload, teamUid, 60).filter((row) => !row.neutral && (venue === 'home' ? row.atHome : !row.atHome));
+  if (!rows.length) return null;
+  return { venue, last5: formBlock(rows.slice(0, 5)), last10: formBlock(rows.slice(0, 10)) };
 }
 
 export function last10Side(payload, teamUid, fallbackName) {
@@ -280,8 +317,8 @@ export async function loadMatchInsight(matchId, fetchImpl = fetch) {
   const season = match._seasonid;
   const [h2h, homeLast, awayLast, table, stats] = await Promise.all([
     homeUid != null && awayUid != null ? gismo(`stats_team_versus/${homeUid}/${awayUid}`, fetchImpl) : null,
-    homeUid != null ? gismo(`stats_team_lastx/${homeUid}/10`, fetchImpl) : null,
-    awayUid != null ? gismo(`stats_team_lastx/${awayUid}/10`, fetchImpl) : null,
+    homeUid != null ? gismo(`stats_team_lastx/${homeUid}/30`, fetchImpl) : null,
+    awayUid != null ? gismo(`stats_team_lastx/${awayUid}/30`, fetchImpl) : null,
     season ? gismo(`stats_season_tables/${season}`, fetchImpl) : null,
     gismo(`match_detailsextended/${id}`, fetchImpl),
   ]);
@@ -290,6 +327,7 @@ export async function loadMatchInsight(matchId, fetchImpl = fetch) {
   return {
     h2h: parseH2H(h2h, id),
     last10: stampAgreement(home, away),
+    venueForm: venuePair(venueFormSide(homeLast, homeUid, 'home'), venueFormSide(awayLast, awayUid, 'away')),
     table: parseTable(table, homeUid, awayUid),
     stats: parseLiveStats(stats, match.status),
   };

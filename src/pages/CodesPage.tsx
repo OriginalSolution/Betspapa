@@ -26,6 +26,7 @@ import {
 import { playCodeLabel, playShotTier } from '../lib/pickCodes';
 import { isPlayStoreBuild } from '../lib/storeBuild';
 import { recordingSince } from '../lib/results';
+import { StrategySplit } from '../components/HomeAwayRecord';
 import { cx } from '../lib/format';
 import { canSeeCode } from '../lib/proAccess';
 import { useStore } from '../state/store';
@@ -416,7 +417,7 @@ export function CodesPage() {
 
       {segment === 'record' && data && (
         <div className="code-list">
-          <p className="code-when">{recordingSince(data.record.since)}. Graded from Sportradar, cross-checked with the share readback. A mismatch is flagged and does not change the result.</p>
+          <p className="code-when">{recordingSince(data.record.since)}. Graded from Sportradar, cross-checked with the share readback. A mismatch is flagged and does not change the result. Each strategy is split by the side its legs back; goal lines by the side stronger on home and away form.</p>
           {data.record.strategies.map((row) => {
             const name = data.strategies.find((item) => item.id === row.id);
             const graded = row.won + row.lost;
@@ -426,6 +427,7 @@ export function CodesPage() {
                   <strong>{playCodeLabel(name?.name || '')}</strong>
                   <span>{graded ? `${row.won} of ${graded} won` : 'No graded legs yet'} · {row.void} void · {row.open} open{row.mismatch ? ` · ${row.mismatch} mismatch` : ''}</span>
                 </div>
+                <StrategySplit split={row.split} />
               </article>
             );
           })}

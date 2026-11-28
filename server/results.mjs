@@ -11,6 +11,8 @@ import { safeWriteFile } from './safeWrite.mjs';
 import { join } from 'node:path';
 import { priceInRange } from './oddsRange.mjs';
 import { bankerNeedsTimeline, gradeBanker, mismatchNote, timelineEvents } from './bankerGrade.mjs';
+import { homeAwaySummary } from './homeAway.mjs';
+import { applyFormFavBackfill, regradeUpLegs } from './recordRepair.mjs';
 
 const INFO_URL = (id) => `https://stats.fn.sportradar.com/common/en/Europe:Berlin/gismo/match_info/${id}`;
 const TIMELINE_URL = (id) => `https://stats.fn.sportradar.com/common/en/Europe:Berlin/gismo/match_timeline/${id}`;
@@ -188,6 +190,14 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
   const file = join(dir || join(process.cwd(), 'data', 'engine'), 'results', 'record.json');
   let record = readRecord(file, now());
   let busy = false;
+  {
+    const filled = applyFormFavBackfill(record);
+    const regraded = regradeUpLegs(record);
+    if (filled || regraded) {
+      log.log?.(`[results] Home/away repair: ${filled} form favourite(s) filled, ${regraded} 2UP/1UP leg(s) regraded.`);
+      save();
+    }
+  }
 
   function save() {
     try {
@@ -226,6 +236,10 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
       const event = events.get(String(leg.eventId)) || {};
       const prior = record.picks[key];
       if (prior) {
+        if (!prior.formFav && leg.formFav) {
+          prior.formFav = leg.formFav;
+          dirty = true;
+        }
         const slips = new Set([...(prior.slips || []), ...shown.slipIds]);
         if (slips.size !== (prior.slips || []).length) {
           prior.slips = [...slips];
@@ -272,6 +286,7 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
         day: dayKey(leg.kickoff),
         tournament: leg.tournament || event.tournament || '',
         country: leg.country || event.country || '',
+        formFav: leg.formFav || null,
         firstSeen: new Date(clock).toISOString(),
         status: 'open',
         ft: null,
@@ -322,6 +337,18 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
             bookedAt: slip.bookedAt || new Date(clock).toISOString(),
             status: 'open',
           };
+          dirty = true;
+        }
+      }
+    }
+    const favByEvent = new Map();
+    for (const leg of state.legs || []) if (leg?.formFav && leg.eventId) favByEvent.set(String(leg.eventId), leg.formFav);
+    if (favByEvent.size) {
+      for (const pick of Object.values(record.picks)) {
+        if (pick.formFav) continue;
+        const fav = favByEvent.get(String(pick.eventId));
+        if (fav) {
+          pick.formFav = fav;
           dirty = true;
         }
       }
@@ -608,6 +635,7 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
         rate: won + lost ? won / (won + lost) : null,
       },
       markets: [...markets.values()].sort((a, b) => b.graded - a.graded || a.market.localeCompare(b.market)),
+      homeAway: homeAwaySummary(Object.values(record.picks)),
       picks,
       codes,
     };

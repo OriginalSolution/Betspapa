@@ -1,4 +1,4 @@
-/** 2UP / 1UP from the goal timeline. AH −1 by exactly one goal is a void. */
+/** 2UP / 1UP from the goal timeline, or a full-time win. AH −1 by exactly one goal is a void. */
 
 export function bankerNeedsTimeline(market) {
   return String(market || '').startsWith('2up') || String(market || '').startsWith('1up');
@@ -35,8 +35,12 @@ export function gradeBanker(market, ft, timeline) {
   const key = String(market || '');
   if (!ft || !Number.isFinite(ft.home) || !Number.isFinite(ft.away)) return 'open';
   if (key.startsWith('2up') || key.startsWith('1up')) {
-    if (!Array.isArray(timeline)) return 'open';
     const side = key.endsWith('away') ? 'A' : 'H';
+    // Early payout: a lead of 2 (or 1) at any point wins. Otherwise the leg settles
+    // as a normal win, so a full-time win is always won (SportyBet settles 2-1 as won).
+    const margin = side === 'A' ? ft.away - ft.home : ft.home - ft.away;
+    if (margin >= 1) return 'won';
+    if (!Array.isArray(timeline)) return 'open';
     const leads = goalLeads(timeline, side);
     if (leads.goals < ft.home + ft.away) return 'open';
     return key.startsWith('2up') ? (leads.by2 ? 'won' : 'lost') : leads.by1 ? 'won' : 'lost';

@@ -74,6 +74,7 @@ function slimLeg(leg) {
     awaySample: leg.awaySample || null,
     leagueRisk: leg.leagueRisk === 'penalise' ? 'penalise' : null,
     agreement: leg.agreement || null,
+    formFav: leg.formFav || null,
     reasons: Array.isArray(leg.reasons) ? leg.reasons.slice(0, 8) : [],
   };
 }
