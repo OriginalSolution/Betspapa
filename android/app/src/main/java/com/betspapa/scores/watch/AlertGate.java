@@ -62,11 +62,26 @@ public final class AlertGate {
         if ("goal".equals(kind) || "var".equals(kind) || "red".equals(kind) || "penalty".equals(kind)) return 15L * 60_000L;
         if ("kickoff".equals(kind) || "ht".equals(kind)) return 15L * 60_000L;
         if ("ft".equals(kind)) return 30L * 60_000L;
-        if ("win".equals(kind) || "bust".equals(kind) || "slip".equals(kind) || "lineup".equals(kind) || "code".equals(kind)) return 6L * 60L * 60_000L;
+        // A settled result that is over 90 minutes late is news to the inbox, not a new card on the shade.
+        if ("win".equals(kind) || "bust".equals(kind) || "slip".equals(kind)) return 90L * 60_000L;
+        if ("lineup".equals(kind) || "code".equals(kind)) return 6L * 60L * 60_000L;
         return Long.MAX_VALUE;
     }
 
     public static boolean stale(String kind, long ageMs) {
         return ageMs > maxAgeMs(kind);
+    }
+
+    /** Result cards in the shade ring for the first {@link #BURST_LOUD}; the rest of a burst arrive silent. */
+    public static final int BURST_LOUD = 2;
+    public static final long BURST_WINDOW_MS = 2L * 60_000L;
+
+    /** True when {@code recent} already holds {@link #BURST_LOUD} result posts inside the window. */
+    public static boolean burstSilent(long[] recent, long now) {
+        int inside = 0;
+        for (long at : recent) {
+            if (at > 0L && now - at <= BURST_WINDOW_MS && at <= now) inside += 1;
+        }
+        return inside >= BURST_LOUD;
     }
 }
