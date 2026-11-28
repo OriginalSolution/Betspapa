@@ -356,7 +356,7 @@ button.banner.banner-alert {
 .crest-empty svg { width: 68%; height: 68%; display: block; }
 img.crest { display: inline-block; padding: 1px; }
 /* Crest box: tinted initials paint at once, the badge fades in over them when it lands. */
-.crest-box { position: relative; background: var(--crest-tint, #232a37); color: #e8ebf2; }
+.crest-box { position: relative; background: var(--crest-tint, #232a37); color: #e8ebf2; font-size: max(8px, calc(var(--crest-size, 24px) * 0.4)); }
 .crest-box.is-real { background: #fff; }
 .crest-box > img {
   position: absolute;
