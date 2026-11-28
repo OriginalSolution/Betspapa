@@ -492,6 +492,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const datedLive = matchesOnDate(live, current.date);
       const base = matchesOnDate(upcomingRef.current.length ? upcomingRef.current : current.matches, current.date);
       const merged = applyCrests(mergeBoard(matchesOnDate(current.matches, current.date), base, datedLive, Date.now()), crestRef.current);
+      // Live scores land before a newly picked day's fixtures. An empty paint
+      // here would end the loading state and flash "No fixtures" for seconds.
+      if (current.loading && !merged.length) return;
       saveFixtureCache(current.date, merged);
       dispatch({ type: 'snapshot', matches: merged, now: Date.now(), date: current.date, usingDemo: false, feedNote: current.feedNote });
     };

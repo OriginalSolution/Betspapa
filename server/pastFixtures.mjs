@@ -437,14 +437,17 @@ export function createPastFixtures({ dir, fetchImpl = fetch, now = () => Date.no
       offsets.add(offset - 1);
       offsets.add(offset + 1);
     }
-    const lists = [];
-    for (const offset of [...offsets].sort((a, b) => a - b)) {
-      try {
-        lists.push(await loadOffset(offset, clock));
-      } catch (error) {
-        log.error?.(`[fixtures] Past-day feed ${offset} failed: ${error instanceof Error ? error.message : error}`);
-      }
-    }
+    // The day lists are independent, so fetch them together: a cold past day
+    // used to wait for three provider calls in a row (6-8 s on the first tap).
+    const settled = await Promise.all(
+      [...offsets].sort((a, b) => a - b).map((offset) =>
+        loadOffset(offset, clock).catch((error) => {
+          log.error?.(`[fixtures] Past-day feed ${offset} failed: ${error instanceof Error ? error.message : error}`);
+          return null;
+        }),
+      ),
+    );
+    const lists = settled.filter(Boolean);
     return mergeLists(lists).filter((event) => inKickRange(event, fromMs, toMs));
   }
 

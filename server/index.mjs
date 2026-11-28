@@ -102,6 +102,20 @@ async function tinySelfTest() {
 }
 forceLiveMode();
 const crests = crestStore();
+/** Fill the past week's archive soon after start, so the first tap on an older day is quick. */
+async function warmPastWeek() {
+  const dayMs = 86_400_000;
+  const start = Date.parse(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Accra' }).format(new Date())}T00:00:00.000Z`);
+  for (let back = 1; back <= 7; back++) {
+    const fromMs = start - back * dayMs;
+    try {
+      await pastFixtures.fixturesForRange({ fromMs, toMs: fromMs + dayMs - 1, known: [], resultsView: (day) => results.view(day) });
+    } catch (error) {
+      console.error(`[fixtures] Past-week warm failed: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+}
+if (!process.env.NODE_TEST_CONTEXT) scheduleNightly(() => warmPastWeek(), { bootDelayMs: 20_000, hour: 0 });
 scheduleNightly(async () => {
   try {
     crests.prewarm(await loadUpcomingEvents(), { days: 7 });
@@ -728,7 +742,8 @@ async function handleApi(req, res, url) {
       const past = isPastRange(fromMs, toMs);
       let catalogue = [];
       try {
-        catalogue = await loadUpcomingEvents();
+        // A past day never needs a fresh catalogue: use what is already in memory.
+        catalogue = past ? getCachedEvents() : await loadUpcomingEvents();
       } catch (error) {
         const saved = getCachedEvents();
         if (saved.length) {
@@ -745,7 +760,7 @@ async function handleApi(req, res, url) {
       });
       const seen = new Set(filtered.map((event) => event.eventId));
       try {
-        const live = flattenPrematch(await loadInPlay());
+        const live = past ? [] : flattenPrematch(await loadInPlay());
         pastFixtures.rememberEvents(live);
         for (const event of live) {
           const kick = new Date(event.kickoff).getTime();
