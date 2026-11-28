@@ -92,7 +92,8 @@ export function Crest({
       data-crest={ready && real ? 'real' : real ? 'wait' : 'none'}
       aria-hidden="true"
     >
-      {!(ready && real) && <span className="crest-letters">{teamInitials(team.name)}</span>}
+      {/* A tiny badge holds one letter so large text cannot push two out of the circle. */}
+      {!(ready && real) && <span className="crest-letters">{size < 26 ? teamInitials(team.name).slice(0, 1) : teamInitials(team.name)}</span>}
       {real && (
         <img
           src={crestSrc(url, attempt)}
