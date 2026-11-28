@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { NavLink, useLocation, useSearchParams } from 'react-router-dom';
 import { addDays } from '../lib/dates';
 import { ago, cx, dayWord, formatDay, longDay } from '../lib/format';
 import { applyFilter, isLiveStatus, type BoardFilter } from '../lib/group';
 import { useStore } from '../state/store';
+import { alertTarget } from '../lib/alerts';
+import { BANNER_MS, DIGEST_MS, maxVisible } from '../lib/alertBanners';
 import { playCodeLabel, playTierPhrase } from '../lib/pickCodes';
 import { isPlayStoreBuild } from '../lib/storeBuild';
 import { IconBell, IconCodes, IconLive, IconPicks, IconRank, IconRecord, IconRefresh, IconSettings, IconSlip, IconStar, IconToday, IconTrends, Mark } from './Icons';
@@ -265,15 +267,67 @@ export function Rail() {
 
 export function Toasts() {
   const { toasts, dismissToast } = useStore();
-  if (!toasts.length) return null;
+  const [width, setWidth] = useState(() => (typeof window === 'undefined' ? 390 : window.innerWidth));
+  useEffect(() => {
+    const onResize = () => setWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const visible = toasts.slice(0, maxVisible(width));
+  const key = visible.map((toast) => toast.id).join('|');
+  // Each banner leaves by itself. The next one in line takes its place.
+  useEffect(() => {
+    const timers = visible.map((toast) => window.setTimeout(() => dismissToast(toast.id), toast.digest ? DIGEST_MS : BANNER_MS));
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, dismissToast]);
+  const start = useRef<{ id: string; x: number; y: number } | null>(null);
+  const swiped = useRef(false);
+  if (!visible.length) return null;
+  const waiting = toasts.length - visible.length;
   return (
-    <div className="toasts" aria-live="polite">
-      {toasts.map((toast) => (
-        <NavLink key={toast.id} to={`/match/${toast.matchId}`} className={cx('toast', `toast-${toast.kind}`)} onClick={() => dismissToast(toast.id)}>
-          <strong>{toast.title}</strong>
-          <span>{toast.body}</span>
-        </NavLink>
-      ))}
+    <div className="toasts" aria-live="polite" data-toasts={visible.length}>
+      {visible.map((toast) => {
+        const body = (
+          <>
+            <strong>{toast.title}</strong>
+            <span>{toast.body}</span>
+          </>
+        );
+        const swipe = {
+          onPointerDown: (event: PointerEvent<HTMLElement>) => {
+            start.current = { id: toast.id, x: event.clientX, y: event.clientY };
+          },
+          onPointerUp: (event: PointerEvent<HTMLElement>) => {
+            const from = start.current;
+            start.current = null;
+            if (!from || from.id !== toast.id) return;
+            if (Math.abs(event.clientX - from.x) > 40 || event.clientY - from.y > 30) {
+              swiped.current = true;
+              window.setTimeout(() => { swiped.current = false; }, 80);
+              dismissToast(toast.id);
+            }
+          },
+        };
+        const cls = cx('toast', toast.digest ? 'toast-digest' : `toast-${toast.kind}`);
+        const close = (
+          <button type="button" className="toast-x" aria-label="Dismiss" onClick={(event) => { event.preventDefault(); event.stopPropagation(); dismissToast(toast.id); }}>
+            ×
+          </button>
+        );
+        return (
+          <div key={toast.id} className="toast-wrap" data-toast={toast.digest ? 'digest' : 'item'} {...swipe}>
+            <NavLink to={toast.digest ? '/inbox' : alertTarget(toast)} className={cls} onClick={(event) => {
+                if (swiped.current) event.preventDefault();
+                else dismissToast(toast.id);
+              }}>
+              {body}
+            </NavLink>
+            {close}
+          </div>
+        );
+      })}
+      {waiting > 0 && <span className="toast-more" aria-hidden="true">{`+${waiting}`}</span>}
     </div>
   );
 }

@@ -50,6 +50,47 @@ public class AlertGateTest {
     }
 
     @Test
+    public void lateResultsStayInTheInboxAndABurstRingsOnlyTwice() {
+        assertTrue(AlertGate.stale("win", 2L * 60L * 60_000L));
+        assertTrue(AlertGate.stale("bust", 100L * 60_000L));
+        assertFalse(AlertGate.stale("bust", 60L * 60_000L));
+        long now = 1_000_000L;
+        assertFalse(AlertGate.burstSilent(new long[] {}, now));
+        assertFalse(AlertGate.burstSilent(new long[] {now - 5_000L}, now));
+        assertTrue(AlertGate.burstSilent(new long[] {now - 20_000L, now - 5_000L}, now));
+        assertFalse(AlertGate.burstSilent(new long[] {now - 600_000L, now - 590_000L}, now));
+    }
+
+    @Test
+    public void tenSettledResultsStackInOneGroupWithOneSummaryAndOnlyTwoRing() {
+        Application app = RuntimeEnvironment.getApplication();
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
+        WatchFiles.file(app).delete();
+        app.getSharedPreferences(WatchScheduler.PREFS, Context.MODE_PRIVATE).edit().clear().commit();
+        NotificationManager manager = app.getSystemService(NotificationManager.class);
+        for (int i = 0; i < 10; i++) {
+            WatchNote note = new WatchNote("settle:sr:match:" + i + ":over15:won", "sr:match:" + i, i % 3 == 0 ? "bust" : "win", (i % 3 == 0 ? "Bust" : "Won") + " \u00b7 Over 1.5 goals", "Home " + i + " vs Away " + i);
+            assertTrue(AlertPoster.post(app, note, "crowd"));
+        }
+        int children = 0;
+        int summaries = 0;
+        int silent = 0;
+        for (android.service.notification.StatusBarNotification active : shadowOf(manager).getActiveNotifications()) {
+            android.app.Notification card = active.getNotification();
+            assertEquals(AlertPoster.RESULTS_GROUP, card.getGroup());
+            if ((card.flags & android.app.Notification.FLAG_GROUP_SUMMARY) != 0) {
+                summaries += 1;
+            } else {
+                children += 1;
+                if (AlertPoster.GOAL_OFF.equals(card.getChannelId())) silent += 1;
+            }
+        }
+        assertEquals(10, children);
+        assertEquals(1, summaries);
+        assertEquals(8, silent);
+    }
+
+    @Test
     public void disallowedCardReplacesTheGoalCard() {
         Application app = RuntimeEnvironment.getApplication();
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);

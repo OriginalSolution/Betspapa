@@ -130,7 +130,7 @@ export function rememberAlerted(ids: string[]) {
     changed = true;
   }
   if (!changed) return;
-  write(KEYS.alerted, [...next].slice(-400));
+  write(KEYS.alerted, [...next].slice(-1500));
 }
 
 export function loadDemoStart(): number {
