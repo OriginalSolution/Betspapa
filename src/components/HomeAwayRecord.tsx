@@ -21,15 +21,15 @@ function Cell({ group, cell }: { group: HomeAwayGroup; cell: HomeAwayCell }) {
   const small = cell.graded < SMALL_SAMPLE;
   const good = cell.rate != null && cell.rate >= 0.7;
   return (
-    <span className={cx('ha-cell', `is-${group}`)}>
-      <small>{groupLabel(group)}</small>
-      <b className={cell.rate == null ? '' : good ? 'is-good' : 'is-bad'}>{pct(cell.rate)}</b>
-      <span>
+    <div className={cx('ha-cell', `is-${group}`)}>
+      <div className="ha-cell-label">{groupLabel(group)}</div>
+      <div className={cx('ha-cell-rate', cell.rate == null ? '' : good ? 'is-good' : 'is-bad')}>{pct(cell.rate)}</div>
+      <div className="ha-cell-count">
         {cell.won}/{cell.graded}
         {cell.graded ? ` · ${roiText(cell.roi)}` : ''}
-      </span>
-      {small && cell.graded > 0 && <em>small sample</em>}
-    </span>
+      </div>
+      {small && cell.graded > 0 && <div className="ha-cell-small">small sample</div>}
+    </div>
   );
 }
 
