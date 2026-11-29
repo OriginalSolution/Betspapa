@@ -3752,3 +3752,8 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 /* when the slip bar wraps, Book + track takes the whole second row */
 .pack-bar > div { flex: 999 1 130px; }
 .pack-bar > .pack-book { flex: 1 0 auto; }
+
+/* Keep this after later QA grid rules so the pick cannot cover long names. */
+.code-leg { grid-template-columns: 3.3em minmax(0, 1fr); align-items: start; }
+.code-leg-pick { max-width: none; text-align: left; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 8px; }
+.code-leg-pick b, .code-leg-pick span, .code-leg-pick em { display: inline; }
