@@ -193,12 +193,14 @@ function drop(leg, reason) {
   return { eventId: leg.eventId, market: leg.market || null, match: leg.match || '', reason };
 }
 
-function splitByRange(legs) {
+function splitByRange(legs, ignoreRange = false) {
   const priced = [];
   const dropped = [];
   for (const leg of legs) {
-    if (priceInRange(leg.market, leg.odds, leg)) priced.push(leg);
-    else dropped.push(drop(leg, rangeReason(leg.market, leg.odds)));
+    const odds = Number(leg.odds);
+    const offered = Number.isFinite(odds) && odds > 1;
+    if (ignoreRange ? offered : priceInRange(leg.market, leg.odds, leg)) priced.push(leg);
+    else dropped.push(drop(leg, ignoreRange ? 'No SportyBet price for this selection.' : rangeReason(leg.market, leg.odds)));
   }
   return { priced, dropped };
 }
@@ -211,8 +213,8 @@ function selKey(leg) {
   return legKey(leg.eventId, leg.marketId, leg.specifier, leg.outcomeId);
 }
 
-async function sportyTry(legs, request) {
-  const { priced, dropped } = splitByRange(legs);
+async function sportyTry(legs, request, opts = {}) {
+  const { priced, dropped } = splitByRange(legs, opts.ignoreRange);
   const pack = (group, booked) =>
     booked?.code && booked.status === 'ok'
       ? {
@@ -234,9 +236,9 @@ async function sportyTry(legs, request) {
   return { booked, dropped: booked ? dropped : priced.map((leg) => drop(leg, 'SportyBet refused the slip.')) };
 }
 
-async function footballTry(legs, request) {
+async function footballTry(legs, request, opts = {}) {
   const post = (group) => request('POST', FOOTBALL_SHARE, { body: sportyBody(group) });
-  const ranged = splitByRange(legs.filter((leg) => leg.marketId && leg.outcomeId));
+  const ranged = splitByRange(legs.filter((leg) => leg.marketId && leg.outcomeId), opts.ignoreRange);
   const dropped = [...ranged.dropped, ...legs.filter((leg) => !leg.marketId || !leg.outcomeId).map((leg) => drop(leg, 'Market not supported on Football.com.'))];
   let group = ranged.priced;
   if (!group.length) return { booked: null, dropped };
@@ -680,8 +682,8 @@ export async function bookAll(legs, request, onBook, only, opts = {}) {
   const open = mapped.filter((leg) => stillOffered(index, leg));
   const closed = mapped.filter((leg) => !stillOffered(index, leg)).map((leg) => drop(leg, 'Closed or suspended in the latest price scan.'));
   const runners = [
-    ['sportybet', (group) => chunked(group, (chunk) => sportyTry(chunk, request), DESK_MAX.sportybet)],
-    ['footballcom', (group) => chunked(group, (chunk) => footballTry(chunk, request), DESK_MAX.footballcom)],
+    ['sportybet', (group) => chunked(group, (chunk) => sportyTry(chunk, request, opts), DESK_MAX.sportybet)],
+    ['footballcom', (group) => chunked(group, (chunk) => footballTry(chunk, request, opts), DESK_MAX.footballcom)],
     ['msport', (group) => chunked(group, (chunk) => msportTry(chunk, request), DESK_MAX.msport)],
     ['betika', (group) => chunked(group, (chunk) => betikaTry(chunk, request), DESK_MAX.betika)],
     ['betpawa', (group) => chunked(group, (chunk) => betpawaTry(chunk, request), DESK_MAX.betpawa)],
