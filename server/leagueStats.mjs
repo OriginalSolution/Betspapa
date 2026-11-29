@@ -664,7 +664,10 @@ export function statsLegKey(leg) {
 
 export function freshStatsLegs(legs, bookedKeys) {
   const seen = bookedKeys instanceof Set ? bookedKeys : new Set(bookedKeys || []);
-  return (Array.isArray(legs) ? legs : []).filter((leg) => !seen.has(statsLegKey(leg)));
+  return (Array.isArray(legs) ? legs : []).filter((leg) => {
+    const id = leg?.eventId || '';
+    return !seen.has(statsLegKey(leg)) && !seen.has(id);
+  });
 }
 
 export function packStatsParts(legs, size = STATS_PART) {

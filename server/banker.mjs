@@ -88,10 +88,30 @@ function emptyState(now) {
   };
 }
 
+function uniqueCodes(list) {
+  const out = [];
+  const seen = new Set();
+  for (const code of list || []) {
+    const id = String(code || '');
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+function tidyOrders(state) {
+  for (const [key, list] of Object.entries(state.order || {})) {
+    const next = uniqueCodes(list);
+    if (next.length !== (list || []).length) state.order[key] = next;
+  }
+  return state;
+}
+
 function readState(file, now) {
   try {
     const parsed = JSON.parse(readFileSync(file, 'utf8'));
-    if (parsed?.codes && parsed?.order) return { ...emptyState(now), ...parsed };
+    if (parsed?.codes && parsed?.order) return tidyOrders({ ...emptyState(now), ...parsed });
   } catch {
     /* first run */
   }
@@ -273,7 +293,17 @@ export function createBanker(options = {}) {
     const previous = new Map((row.legs || []).map((leg) => [`${leg.eventId}|${leg.marketId}`, leg]));
     row.legs = read.sporty.legs.map((leg) => {
       const prior = previous.get(`${leg.eventId}|${leg.marketId}`);
-      return { ...leg, gradeStatus: prior?.gradeStatus || '', ft: prior?.ft || '', mismatch: prior?.mismatch || false };
+      return {
+        ...leg,
+        gradeStatus: prior?.gradeStatus || '',
+        ft: prior?.ft || '',
+        mismatch: prior?.mismatch || false,
+        reason: prior?.reason || leg.reason || '',
+        league: prior?.league || leg.league || '',
+        confidence: prior?.confidence ?? leg.confidence,
+        grade: prior?.grade || leg.grade,
+        label: prior?.label || leg.label,
+      };
     });
     row.totalOdds = productOdds(row.legs);
     row.football = Boolean(read.football?.ok);
@@ -337,7 +367,7 @@ export function createBanker(options = {}) {
   }
 
   function shown(key) {
-    return (state.order[key] || []).map((code) => state.codes[code]).filter((row) => row?.readOk);
+    return uniqueCodes(state.order[key] || []).map((code) => state.codes[code]).filter((row) => row?.readOk);
   }
 
   function partOf(row) {
@@ -1139,7 +1169,10 @@ export function createBanker(options = {}) {
     const bookedKeys = new Set();
     for (const row of Object.values(state.codes)) {
       if (row.strategy !== STATS_STRATEGY || !row.readOk || row.superseded) continue;
-      for (const leg of row.legs || []) bookedKeys.add(statsLegKey({ eventId: leg.eventId, market: leg.grade || leg.market }));
+      for (const leg of row.legs || []) {
+        bookedKeys.add(statsLegKey({ eventId: leg.eventId, market: leg.grade || leg.market }));
+        if (leg.eventId) bookedKeys.add(leg.eventId);
+      }
     }
     const fresh = freshStatsLegs(open, bookedKeys);
     const key = slotKey(STATS_STRATEGY, 'daily', id);
@@ -1178,9 +1211,11 @@ export function createBanker(options = {}) {
       return;
     }
     const weekId = weekMonday(parseDay(id));
-    const existing = state.order[key] || [];
+    const existing = uniqueCodes(state.order[key] || []);
+    const newcomers = placedAll.filter((row) => row?.code && !existing.includes(row.code));
+    if (!newcomers.length) return;
     const startPart = existing.length;
-    for (const [index, placed] of placedAll.entries()) {
+    for (const [index, placed] of newcomers.entries()) {
       state.codes[placed.code] = {
         code: placed.code,
         strategy: STATS_STRATEGY,
@@ -1202,7 +1237,7 @@ export function createBanker(options = {}) {
       };
       rememberNotice(state.codes[placed.code], 'booked');
     }
-    state.order[key] = [...existing, ...placedAll.map((row) => row.code)];
+    state.order[key] = uniqueCodes([...existing, ...newcomers.map((row) => row.code)]);
     delete state.empty[key];
     save();
   }
