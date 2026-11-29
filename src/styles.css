@@ -2774,6 +2774,7 @@ button.banner.banner-alert { font-size: 13px; line-height: 1.35; }
 .code-leg-pick span { font-family: var(--score); font-size: 18px; }
 .code-leg-pick em { display: block; font-style: normal; color: var(--muted); font-size: 11px; }
 .code-leg-pick em.is-lost { color: var(--red-2); }
+.code-leg-reason { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
 .code-alert { display: grid; gap: 4px; text-align: left; width: 100%; border: 0; border-radius: 16px; padding: 12px; background: #1a0c10; color: #fff; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
 .code-alert-kicker, .code-alert em { color: #ff8b95; font-size: 11px; font-style: normal; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
 .code-alert strong { font-size: 16px; }
