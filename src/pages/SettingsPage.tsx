@@ -587,6 +587,7 @@ const BANKER = [
   { id: 'under45', label: 'Under 4.5 Goals' },
   { id: 'under45plus', label: 'Under 4.5 Goals 1.29+' },
   { id: 'outsidebox', label: 'Shots Outside Box' },
+  { id: 'bothagree', label: 'Both teams agree' },
 ];
 
 function BankerSettings() {

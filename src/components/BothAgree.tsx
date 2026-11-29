@@ -5,7 +5,7 @@ import { CodeActions } from './CodeActions';
 import { Crest } from './Crest';
 import { SlipBell } from './SlipBell';
 import { catalogCrest, type CrestCatalog } from '../lib/crestCatalog';
-import { agreeAside, agreeCopyText, agreeQuote, loadAgreeRows, rateName, readAgreeBoard, sampleText, visibleAgree, type AgreeFixture } from '../lib/bothAgree';
+import { agreeAside, agreeCopyText, agreeQuote, loadAgreeRows, rateName, readAgreePayload, sampleText, visibleAgree, type AgreeCodePart, type AgreeFixture } from '../lib/bothAgree';
 import { apiUrl } from '../lib/apiJson';
 import { bookGroups, type BookedGroup } from '../lib/bookFollow';
 import { copyText, openBookmaker } from '../lib/bookmakerLink';
@@ -22,17 +22,18 @@ import type { Match, Team } from '../types';
 
 const PREVIEW = 6;
 
-async function loadBoard(): Promise<AgreeFixture[]> {
+async function loadBoard(): Promise<{ fixtures: AgreeFixture[]; codes: AgreeCodePart[] }> {
+  const empty = { fixtures: [] as AgreeFixture[], codes: [] as AgreeCodePart[] };
   const path = '/api/both-agree';
   const url = apiUrl(path);
   if (isNativeApp()) {
     const result = await CapacitorHttp.request(nativeRequestOptions('GET', url, { connectMs: 12_000, readMs: 20_000 }));
-    if (result.status < 200 || result.status >= 300) return [];
-    return readAgreeBoard(readJsonBody(result.data));
+    if (result.status < 200 || result.status >= 300) return empty;
+    return readAgreePayload(readJsonBody(result.data));
   }
   const response = await fetch(url);
-  if (!response.ok) return [];
-  return readAgreeBoard(await response.json());
+  if (!response.ok) return empty;
+  return readAgreePayload(await response.json());
 }
 
 function teamOf(name: string, id: string, crest: string | undefined, color: string, catalog: CrestCatalog): Team {
@@ -44,13 +45,34 @@ function teamOf(name: string, id: string, crest: string | undefined, color: stri
 
 export function BothAgree({ lists, matches, catalog, desk }: { lists: ListItem[]; matches: Match[]; catalog: CrestCatalog; desk: DeskId }) {
   const [rows, setRows] = useState<AgreeFixture[] | null>(null);
+  const [codes, setCodes] = useState<AgreeCodePart[]>([]);
   const [open, setOpen] = useState(false);
   const play = isPlayStoreBuild();
   useEffect(() => {
     let stop = false;
-    void loadAgreeRows(loadBoard).then((body) => {
-      if (!stop) setRows(body);
-    });
+    const load = async () => {
+      let latestCodes: AgreeCodePart[] = [];
+      const first = await loadAgreeRows(async () => {
+        const payload = await loadBoard();
+        latestCodes = payload.codes;
+        return payload.fixtures;
+      });
+      if (stop) return;
+      setRows(first);
+      if (latestCodes.length) setCodes(latestCodes);
+      if (latestCodes.length) return;
+      for (const wait of [2000, 4000, 6000]) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        if (stop) return;
+        const payload = await loadBoard().catch(() => ({ fixtures: [] as AgreeFixture[], codes: [] as AgreeCodePart[] }));
+        if (payload.fixtures.length) setRows(payload.fixtures);
+        if (payload.codes.length) {
+          setCodes(payload.codes);
+          return;
+        }
+      }
+    };
+    void load();
     return () => {
       stop = true;
     };
@@ -82,6 +104,8 @@ export function BothAgree({ lists, matches, catalog, desk }: { lists: ListItem[]
         <strong>Both teams agree</strong>
         <small>last 10</small>
       </header>
+      {!codes.length && shown.some((row) => agreeQuote(row)) && <p className="agree-status">No code yet</p>}
+      <AgreeCodePanel parts={codes} desk={desk} />
       {preview.map((row) => {
         const live = matches.find((match) => match.id === row.id);
         const home = teamOf(row.home, row.homeId, live?.home.crest || row.homeCrest, live?.home.color || '#e11d2e', catalog);
@@ -235,6 +259,46 @@ function AgreeActions({ row, desk }: { row: AgreeFixture; desk: DeskId }) {
       )}
       <SlipBell on={bellOn} count={1} onToggle={toggleBell} className="slip-bell-small" />
       {status && <p className="agree-status">{status}</p>}
+    </div>
+  );
+}
+
+function AgreeCodePanel({ parts, desk }: { parts: AgreeCodePart[]; desk: DeskId }) {
+  const play = isPlayStoreBuild();
+  const bells = useSlipBells();
+  if (!parts.length) return null;
+  return (
+    <div className="agree-codes" aria-label="Both teams agree codes">
+      {parts.map((part) => {
+        const football = !play && desk === 'footballcom' && part.footballCode;
+        const code = football ? part.footballCode! : part.code;
+        const link = football ? (part.footballLink || '') : part.link;
+        const bellId = `agree-board:${part.code}`;
+        const bellOn = Boolean(bells[bellId]?.on);
+        const toggleBell = () => {
+          const legs = part.selections.map((row) => ({
+            key: `${row.eventId}|${row.market || ''}`,
+            eventId: row.eventId,
+            market: row.market || '',
+            label: row.label,
+            odds: row.odds,
+            kickoff: row.kickoff,
+            home: row.home,
+            away: row.away,
+          }));
+          setBell(bellId, !bellOn, { label: `Both teams agree · part ${part.index}/${part.total}`, legs });
+        };
+        return (
+          <div key={part.code} className="agree-code-part">
+            <div className="agree-code-meta">
+              {part.total > 1 && <span>Part {part.index}/{part.total}</span>}
+              <span>{part.legs} {part.legs === 1 ? 'leg' : 'legs'}</span>
+            </div>
+            <CodeActions code={code} desk={play ? null : desk} link={play ? '' : link} />
+            <SlipBell on={bellOn} count={part.legs} onToggle={toggleBell} className="slip-bell-small" />
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agreeActionLabels, agreeAside, agreeCopyText, agreeQuote, loadAgreeRows, rateName, readAgreeBoard, visibleAgree, type AgreeFixture } from './bothAgree';
+import { agreeActionLabels, agreeAside, agreeCopyText, agreeQuote, loadAgreeRows, rateName, readAgreeBoard, readAgreeCodes, readAgreePayload, visibleAgree, type AgreeFixture } from './bothAgree';
 
 const fixture: AgreeFixture = {
   id: 'sr:match:1',
@@ -80,5 +80,23 @@ describe('both teams agree copy', () => {
   it('drops a fixture that is not a real agreement payload', () => {
     expect(readAgreeBoard({ fixtures: [{ id: 'x', home: 'A', away: 'B', market: { id: 'over15', label: 'Over 1.5', tier: '70', home: { hit: 7, n: 10 }, away: { hit: 7, n: 10 } } }] })).toEqual([]);
     expect(readAgreeBoard({ fixtures: [fixture] })).toHaveLength(1);
+  });
+
+  it('reads board booking codes packed into slips of 25', () => {
+    const payload = readAgreePayload({
+      fixtures: [fixture],
+      codes: [
+        { code: 'AGREE25', link: 'https://www.sportybet.com/gh/?shareCode=AGREE25', legs: 25, selections: [{ eventId: 'sr:match:1', home: 'A', away: 'B', market: 'over15', label: 'Over 1.5', odds: 1.25, kickoff: '2026-11-29T10:00:00.000Z' }], odds: 12, index: 1, total: 2, bookedAt: '2026-11-29T06:00:00.000Z' },
+        { code: 'AGREE01', link: '', legs: 1, selections: [], odds: 1.25, index: 2, total: 2, bookedAt: '' },
+        { code: '', legs: 3 },
+      ],
+    });
+    expect(payload.fixtures).toHaveLength(1);
+    expect(payload.codes.map((part) => [part.code, part.legs, part.index, part.total])).toEqual([
+      ['AGREE25', 25, 1, 2],
+      ['AGREE01', 1, 2, 2],
+    ]);
+    expect(payload.codes[0].selections[0].eventId).toBe('sr:match:1');
+    expect(readAgreeCodes({})).toEqual([]);
   });
 });

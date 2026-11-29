@@ -2548,6 +2548,11 @@ button.banner.banner-alert { font-size: 13px; line-height: 1.35; }
 .agree-rate b { display: block; color: var(--text); font-size: 14px; }
 .agree-meta { margin: 6px 0 0; color: var(--faint); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
 .agree-more { width: 100%; border: 0; background: transparent; color: var(--muted); font-weight: 750; padding: 6px 0 2px; }
+.agree-codes { display: grid; gap: 8px; margin: 0 0 10px; min-width: 0; }
+.agree-code-part { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); min-width: 0; }
+.agree-code-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; color: var(--muted); font-size: 12px; font-weight: 700; min-width: 0; }
+.agree-code-part .code-pair { flex: 1 1 160px; justify-content: flex-start; min-width: 0; }
+.agree-code-part .slip-bell { flex: none; margin-left: auto; }
 @media (max-width: 380px) {
   .agree-row { gap: 8px; }
   .agree-tier { padding: 3px 6px; font-size: 11px; }
@@ -3625,6 +3630,7 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 .pro-limits p { margin: 0; }
 .agree-actions .slip-bell { width: max-content; max-width: 100%; }
 .agree-actions .slip-bell-text { display: inline !important; }
+.agree-code-part .slip-bell { width: max-content; max-width: 100%; }
 
 /* Home vs away record (0.4.43) */
 .ha-block { display: grid; gap: 10px; min-width: 0; }
