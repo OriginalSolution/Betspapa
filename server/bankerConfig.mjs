@@ -261,7 +261,7 @@ export function rulesFor(id) {
       STANDING_RULE,
       'League Stats first finds each league’s banker markets from settled results: 1X2, double chance, over/under 0.5–3.5, BTTS, home or away to score, and second-half over 0.5. A banker needs at least 30 matches and an 80% hit rate, counted only from games that had already finished.',
       'Some leagues have a favourite that often fails to win but rarely loses. In those leagues the booked market is double chance to the stronger side, from the league table or, if there is no table, from season-to-date form.',
-      'Today’s fixtures are weighed against those bankers using each team’s own home and away record and the gap in strength. The best-fitting priced market is booked, with a short reason on the leg, for example “Ligue 2: DC 1X hits 86% when stronger at home”. Youth, reserve, women and SRL matches are skipped.',
+      'Today’s fixtures are weighed against those bankers using each team’s own home and away record and the gap in strength. The best-fitting priced market is booked, with a short reason on the leg, for example “Ligue 2: DC 1X hits 86% when stronger at home”. A selection under 1.18 is skipped so a 1.02 Over 0.5 does not crowd out a real banker. Youth, reserve, women and SRL matches are skipped.',
       'Dailies only. Selections that SportyBet Ghana prices are packed into slips of 25 tips, with no match repeated on a slip, and the last slip holds the remainder. Already booked legs keep their code; new tips start a new part. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
     ];
   }

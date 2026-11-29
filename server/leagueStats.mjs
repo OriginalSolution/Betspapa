@@ -23,6 +23,7 @@ export const STRONG_LEAGUE_RATE = 0.85;
 export const STRONG_LEAGUE_SAMPLE = 40;
 export const WIN_CAP_FOR_DC_PATTERN = 0.7;
 export const HISTORY_DAYS = 45;
+export const STATS_MIN_ODDS = 1.18;
 
 /** Markets this strategy can book and grade from a full-time (and half) score. */
 export const STATS_MARKET_IDS = [
@@ -470,11 +471,11 @@ function teamRateForFixture(matches, teamId, market, venue, beforeMs) {
   return rateOfMatches(prior, market);
 }
 
-function priceOf(event, market) {
+function priceOf(event, market, floor = STATS_MIN_ODDS) {
   const key = oddsKeyFor(market);
   const odds = event?.odds || {};
   const value = Number(key && odds[key]);
-  return Number.isFinite(value) && value > 1 ? value : 0;
+  return Number.isFinite(value) && value >= floor - 1e-12 ? value : 0;
 }
 
 function pct(rate) {

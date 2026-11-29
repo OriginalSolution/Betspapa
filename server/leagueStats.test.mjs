@@ -396,3 +396,25 @@ test('reason text names the league, the market, and the hit rate', () => {
   });
   assert.equal(text, 'Ligue 2: DC 1X hits 86% when stronger at home, and the stronger side wins only 52%.');
 });
+
+test('a price under 1.18 is not booked even when it is a league banker', () => {
+  const history = ligue2History();
+  const cut = START + 40 * DAY;
+  const pack = bankersForLeague(history, cut);
+  const event = {
+    eventId: 'sr:match:9003',
+    home: 'Guingamp',
+    away: 'Pau',
+    homeId: 'sr:competitor:300',
+    awayId: 'sr:competitor:400',
+    tournament: 'Ligue 2',
+    country: 'France',
+    kickoff: new Date(cut + DAY).toISOString(),
+    hpos: 6,
+    apos: 14,
+    tableN: 18,
+    odds: { 'over-05': 1.05, 'over-15': 1.10 },
+  };
+  const picked = assessMatch(event, history, pack.bankers, cut + DAY);
+  assert.equal(picked, null);
+});

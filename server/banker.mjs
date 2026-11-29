@@ -1068,7 +1068,9 @@ export function createBanker(options = {}) {
     } catch (error) {
       log.error?.(`[codes] leaguestats archive: ${error instanceof Error ? error.message : error}`);
     }
-    if (events.length < 80 && typeof options.loadPast === 'function') {
+    // Always merge the past-day feed. A thin archive can already have 80
+    // mixed events without giving any one league the 30-match banker sample.
+    if (typeof options.loadPast === 'function') {
       try {
         const extra = (await options.loadPast(fromMs, toMs)) || [];
         events = [...events, ...extra];
@@ -1127,10 +1129,16 @@ export function createBanker(options = {}) {
     const fresh = freshStatsLegs(open, bookedKeys);
     const key = slotKey(STATS_STRATEGY, 'daily', id);
     if (!fresh.length) {
-      if (!Object.prototype.hasOwnProperty.call(state.order, key)) {
+      if (!(state.order[key] || []).length) {
         state.order[key] = [];
         if (!open.length) {
-          const why = picked.notes?.length ? picked.notes[0] : 'no fixtures fit a league banker with a SportyBet price';
+          const counts = {};
+          for (const row of picked.skipped || []) {
+            const reason = row.reason || 'skipped';
+            counts[reason] = (counts[reason] || 0) + 1;
+          }
+          const skip = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([reason, n]) => `${n} ${reason}`).slice(0, 3).join('; ');
+          const why = skip || picked.notes?.[0] || 'no fixtures fit a league banker with a SportyBet price';
           state.empty[key] = { closest: { match: 'League Stats', reason: why }, at: new Date(now()).toISOString() };
         }
         save();
