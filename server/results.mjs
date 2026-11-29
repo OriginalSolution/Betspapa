@@ -97,6 +97,7 @@ export function gradePick(market, ft, ht) {
     case 'fh-away': return hasHt ? yes(ht.away > ht.home) : 'open';
     case 'fh-draw': return hasHt ? yes(ht.home === ht.away) : 'open';
     case 'sh-over05': return hasHt ? yes(g - fh >= 1) : 'open';
+    case 'sh-over15': return hasHt ? yes(g - fh >= 2) : 'open';
     default: return 'open';
   }
 }

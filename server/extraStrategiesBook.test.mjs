@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { createBanker } from './banker.mjs';
+import { collectMatches } from './leagueStats.mjs';
+import { hasDuplicateEvents } from './packSlips.mjs';
+import { rulesFor, STRATEGIES } from './bankerConfig.mjs';
+
+const START = Date.parse('2026-09-01T15:00:00.000Z');
+const DAY = 86_400_000;
+const now = Date.parse('2026-11-29T06:00:00.000Z');
+
+test('S11–S14 are registered daily Codes strategies with rules', () => {
+  const ids = STRATEGIES.map((row) => row.id);
+  assert.deepEqual(ids.slice(-4), ['fortress', 'lategoals', 'youth', 'safety']);
+  assert.equal(STRATEGIES.find((row) => row.id === 'fortress').code, 'S11');
+  assert.equal(STRATEGIES.find((row) => row.id === 'safety').code, 'S14');
+  for (const id of ['fortress', 'lategoals', 'youth', 'safety']) {
+    const rules = rulesFor(id);
+    assert.ok(rules.some((line) => /standing rule|bottom-3/i.test(line)));
+    assert.ok(rules.length >= 2);
+  }
+});
+
+function historyRows() {
+  const events = [];
+  // Enough 2nd-half goals in one league for late goals, and a fortress home run.
+  for (let i = 0; i < 40; i += 1) {
+    const kick = START + i * DAY;
+    events.push({
+      eventId: `sr:match:${2000 + i}`,
+      kickoff: new Date(kick).toISOString(),
+      status: 'finished',
+      home: 'H',
+      away: 'A',
+      homeId: `sr:competitor:${10 + (i % 8)}`,
+      awayId: `sr:competitor:${20 + (i % 8)}`,
+      homeScore: 1,
+      awayScore: 1,
+      htHome: 0,
+      htAway: 0,
+      tournament: 'Primeira Liga',
+      country: 'Portugal',
+    });
+  }
+  for (let i = 0; i < 10; i += 1) {
+    events.push({
+      eventId: `sr:match:${3000 + i}`,
+      kickoff: new Date(START + (20 + i) * DAY).toISOString(),
+      status: 'finished',
+      home: 'Porto',
+      away: `Opp ${i}`,
+      homeId: 'sr:competitor:1',
+      awayId: `sr:competitor:${80 + i}`,
+      homeScore: 2,
+      awayScore: 0,
+      htHome: 1,
+      htAway: 0,
+      tournament: 'Primeira Liga',
+      country: 'Portugal',
+    });
+    events.push({
+      eventId: `sr:match:${3100 + i}`,
+      kickoff: new Date(START + (20 + i) * DAY + 3600_000).toISOString(),
+      status: 'finished',
+      home: `Host ${i}`,
+      away: 'Visitor',
+      homeId: `sr:competitor:${90 + i}`,
+      awayId: 'sr:competitor:2',
+      homeScore: 1,
+      awayScore: 0,
+      htHome: 0,
+      htAway: 0,
+      tournament: 'Primeira Liga',
+      country: 'Portugal',
+    });
+  }
+  return collectMatches({ events, now });
+}
+
+function board() {
+  return [
+    {
+      eventId: 'sr:match:9001',
+      home: 'Porto',
+      away: 'Visitor',
+      homeId: 'sr:competitor:1',
+      awayId: 'sr:competitor:2',
+      tournament: 'Primeira Liga',
+      country: 'Portugal',
+      kickoff: '2026-11-29T16:00:00.000Z',
+      hpos: 6,
+      apos: 14,
+      tableN: 18,
+      odds: { 'dc-1x': 1.25, home: 1.7, 'sh-over-05': 1.22, 'sh-over-15': 1.9 },
+    },
+  ];
+}
+
+test('extra strategies book priced legs with no duplicate event on a slip', async () => {
+  const booked = [];
+  const engine = createBanker({
+    dir: mkdtempSync(join(tmpdir(), 'extra-book-')),
+    now: () => now,
+    book: true,
+    request: async () => ({}),
+    extraBoard: async () => board(),
+    statsHistory: async () => historyRows(),
+    bookAgree: async (group) => {
+      booked.push(group);
+      assert.equal(hasDuplicateEvents(group), false);
+      return [{ code: `X${booked.length}CODE`, football: false, footballCode: '', legs: group }];
+    },
+  });
+  await engine.ensureExtraStrategies('2026-11-29');
+  const view = engine.view();
+  const fortress = view.strategies.find((row) => row.id === 'fortress');
+  const late = view.strategies.find((row) => row.id === 'lategoals');
+  assert.ok(fortress, 'fortress strategy present');
+  assert.ok(late, 'late goals strategy present');
+  const fortressParts = fortress.today.parts;
+  const lateParts = late.today.parts;
+  assert.ok(fortressParts.length + lateParts.length >= 1, 'expected at least one booked extra code');
+  for (const part of [...fortressParts, ...lateParts]) {
+    assert.ok(part.code);
+    assert.equal(hasDuplicateEvents(part.legs), false);
+    assert.ok(part.legs.every((leg) => leg.reason || leg.label));
+  }
+});

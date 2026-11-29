@@ -74,6 +74,9 @@ test('grades the 90-minute score and waits for half-time on half markets', () =>
   assert.equal(gradePick('dc-12', { home: 0, away: 0 }, null), 'lost');
   assert.equal(gradePick('sh-over05', { home: 2, away: 0 }, null), 'open');
   assert.equal(gradePick('sh-over05', { home: 2, away: 0 }, { home: 1, away: 0 }), 'won');
+  assert.equal(gradePick('sh-over15', { home: 2, away: 1 }, { home: 0, away: 0 }), 'won');
+  assert.equal(gradePick('sh-over15', { home: 1, away: 1 }, { home: 0, away: 1 }), 'lost');
+  assert.equal(gradePick('sh-over15', { home: 2, away: 1 }, null), 'open');
   assert.equal(gradePick('fh-over05', { home: 0, away: 0 }, { home: 0, away: 0 }), 'lost');
   assert.equal(gradeRecorded({ banker: true, market: '2up-home' }, { home: 2, away: 0 }, null, []), 'won');
   assert.equal(gradeRecorded({ banker: true, market: 'home-score' }, { home: 1, away: 0 }, null, null), 'won');

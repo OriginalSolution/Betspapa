@@ -35,6 +35,7 @@ export const SELECTIONS = {
   'fh-over05': { marketId: '68', outcomeId: '12', specifier: 'total=0.5' },
   'fh-over15': { marketId: '68', outcomeId: '12', specifier: 'total=1.5' },
   'sh-over05': { marketId: '90', outcomeId: '12', specifier: 'total=0.5' },
+  'sh-over15': { marketId: '90', outcomeId: '12', specifier: 'total=1.5' },
   'corners-over75': { marketId: '166', outcomeId: '12', specifier: 'total=7.5' },
   'corners-over85': { marketId: '166', outcomeId: '12', specifier: 'total=8.5' },
   'corners-over95': { marketId: '166', outcomeId: '12', specifier: 'total=9.5' },
