@@ -253,3 +253,27 @@ test('a slow price scan does not hold up Book + track', async () => {
   assert.equal(result.sportybet.parts[0].code, 'FAST');
   resetBookerCache();
 });
+
+test('ignoreRange keeps an offered price that is outside the published band', async () => {
+  resetBookerCache();
+  const request = async (method, url, opts = {}) => {
+    if (url.includes('pcUpcomingEvents')) return {};
+    if (url.includes('sportybet.com') || url.includes('football.com')) {
+      return {
+        bizCode: 10000,
+        data: { shareCode: 'WIDE1', outcomes: (opts.body?.selections || []).map(() => ({ matchStatus: 'Not start' })) },
+      };
+    }
+    return {};
+  };
+  const legs = [{ eventId: 'sr:match:99', market: 'over15', odds: 1.11, match: 'Alpha vs Beta' }];
+  const blocked = await bookAll(legs, request, undefined, ['sportybet', 'footballcom']);
+  assert.equal(blocked.sportybet.parts.length, 0);
+  assert.match(blocked.sportybet.dropped[0].reason || blocked.sportybet.error || '', /1\.11|range|1\.20|band|under/i);
+  resetBookerCache();
+  const kept = await bookAll(legs, request, undefined, ['sportybet', 'footballcom'], { ignoreRange: true });
+  assert.equal(kept.sportybet.parts[0].code, 'WIDE1');
+  assert.equal(kept.sportybet.parts[0].legs, 1);
+  assert.equal(kept.footballcom.parts[0].code, 'WIDE1');
+  assert.equal(kept.footballcom.parts[0].legs, 1);
+});

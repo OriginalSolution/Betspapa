@@ -936,7 +936,7 @@ export function createBanker(options = {}) {
       return Array.isArray(placed) ? placed : placed ? [placed] : [];
     }
     const { bookAll } = await import('./bookers.mjs');
-    const books = await bookAll(group, request, undefined, ['sportybet', 'footballcom']);
+    const books = await bookAll(group, request, undefined, ['sportybet', 'footballcom'], { ignoreRange: true });
     const sportyParts = (books?.sportybet?.parts || []).filter((part) => part?.code);
     const footballParts = (books?.footballcom?.parts || []).filter((part) => part?.code);
     const footballByMatches = new Map(footballParts.map((part) => [(part.matches || []).slice().sort().join(','), part]));
