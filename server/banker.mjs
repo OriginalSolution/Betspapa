@@ -61,6 +61,7 @@ import {
   buildSafetySlip,
   buildIndexes,
 } from './extraStrategies.mjs';
+import { loadDaySnapshots } from './oddsSnapshots.mjs';
 import { teamUid } from './occurrence.mjs';
 import { hasDuplicateEvents, packCleanParts } from './packSlips.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
@@ -424,6 +425,22 @@ export function createBanker(options = {}) {
     return new Date(next).toISOString();
   }
 
+  function tallyLegs(legs) {
+    const list = Array.isArray(legs) ? legs : [];
+    const won = list.filter((leg) => leg.gradeStatus === 'won').length;
+    const lost = list.filter((leg) => leg.gradeStatus === 'lost').length;
+    const voided = list.filter((leg) => leg.gradeStatus === 'void').length;
+    const decided = won + lost;
+    return {
+      won,
+      lost,
+      void: voided,
+      open: list.length - won - lost - voided,
+      mismatch: list.filter((leg) => leg.mismatch).length,
+      rate: decided ? won / decided : null,
+    };
+  }
+
   function view() {
     const clock = now();
     const monday = weekMonday(clock);
@@ -444,17 +461,17 @@ export function createBanker(options = {}) {
     }
     const record = { since: state.since, strategies: [] };
     for (const strategy of STRATEGIES) {
-      const keys = [slotKey(strategy.id, 'week', monday), ...days.map((day) => slotKey(strategy.id, 'daily', day))];
-      const legs = keys.flatMap((key) => shown(key)).flatMap((row) => row.legs || []);
-      const graded = legs.filter((leg) => leg.gradeStatus === 'won' || leg.gradeStatus === 'lost' || leg.gradeStatus === 'void');
+      const weekLegs = [slotKey(strategy.id, 'week', monday), ...days.map((day) => slotKey(strategy.id, 'daily', day))]
+        .flatMap((key) => shown(key)).flatMap((row) => row.legs || []);
+      const todayLegs = shown(slotKey(strategy.id, 'daily', today)).flatMap((row) => row.legs || []);
+      const weekTally = tallyLegs(weekLegs);
       record.strategies.push({
         id: strategy.id,
-        won: graded.filter((leg) => leg.gradeStatus === 'won').length,
-        lost: graded.filter((leg) => leg.gradeStatus === 'lost').length,
-        void: graded.filter((leg) => leg.gradeStatus === 'void').length,
-        open: legs.length - graded.length,
-        mismatch: legs.filter((leg) => leg.mismatch).length,
-        split: strategySplit(legs),
+        ...weekTally,
+        week: { id: monday, label: weekLabel(monday), ...weekTally },
+        today: { id: today, ...tallyLegs(todayLegs) },
+        days: days.map((day) => ({ id: day, ...tallyLegs(shown(slotKey(strategy.id, 'daily', day)).flatMap((row) => row.legs || [])) })),
+        split: strategySplit(weekLegs),
       });
     }
     return {
@@ -1354,7 +1371,9 @@ export function createBanker(options = {}) {
       if (row.id === 'safety') continue;
       let picked;
       try {
-        picked = pickStrategy(row.id, fixtures, indexes, { now: clock, requireOdds: true, priceOf, keepSkipped: true });
+        picked = pickStrategy(row.id, fixtures, indexes, {
+          now: clock, requireOdds: true, priceOf, keepSkipped: true, snapshots: loadDaySnapshots(options.dir, id),
+        });
       } catch (error) {
         log.error?.(`[codes] ${row.id}: ${error instanceof Error ? error.message : error}`);
         continue;

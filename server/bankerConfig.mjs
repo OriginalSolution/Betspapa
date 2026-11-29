@@ -129,6 +129,12 @@ export const STRATEGIES = [
   { id: 'lategoals', code: 'S12', name: 'Late goals', week: false },
   { id: 'youth', code: 'S13', name: 'Women’s & youth', week: false },
   { id: 'safety', code: 'S14', name: 'Safety slip', week: false },
+  { id: 'bounce', code: 'S15', name: 'Bounce-back', week: false },
+  { id: 'congestion', code: 'S16', name: 'Fixture congestion', week: false },
+  { id: 'sleepers', code: 'S17', name: 'Defensive sleepers', week: false },
+  { id: 'dnb', code: 'S18', name: 'Draw no bet', week: false },
+  { id: 'h2h', code: 'S19', name: 'Head to head', week: false },
+  { id: 'movers', code: 'S20', name: 'Market movers', week: false },
 ];
 
 export function strategyById(id) {

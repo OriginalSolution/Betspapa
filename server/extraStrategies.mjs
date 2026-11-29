@@ -17,27 +17,35 @@ export const BASELINE_RATE = 0.74;
 export const EXTRA_STRATEGIES = [
   { id: 'fortress', code: 'S11', name: 'Fortress home', week: false },
   { id: 'lategoals', code: 'S12', name: 'Late goals', week: false },
-  { id: 'sleepers', code: 'S13', name: 'Defensive sleepers', week: false },
-  { id: 'dnb', code: 'S14', name: 'Draw no bet', week: false },
+  { id: 'youth', code: 'S13', name: 'Women’s & youth', week: false },
+  { id: 'safety', code: 'S14', name: 'Safety slip', week: false },
   { id: 'bounce', code: 'S15', name: 'Bounce-back', week: false },
   { id: 'congestion', code: 'S16', name: 'Fixture congestion', week: false },
-  { id: 'movers', code: 'S17', name: 'Market movers', week: false },
-  { id: 'h2h', code: 'S18', name: 'Head to head', week: false },
-  { id: 'youth', code: 'S19', name: 'Women’s & youth', week: false },
-  { id: 'safety', code: 'S20', name: 'Safety slip', week: false },
+  { id: 'sleepers', code: 'S17', name: 'Defensive sleepers', week: false },
+  { id: 'dnb', code: 'S18', name: 'Draw no bet', week: false },
+  { id: 'h2h', code: 'S19', name: 'Head to head', week: false },
+  { id: 'movers', code: 'S20', name: 'Market movers', week: false },
 ];
 
 export const EXTRA_BY_ID = new Map(EXTRA_STRATEGIES.map((row) => [row.id, row]));
 
-/** Live Codes slots for the strategies that beat the 74% baseline. */
+/** Live Codes slots. Safety (S14) is built only from Fortress home, Late goals, and Women’s & youth. */
 export const SHIPPED_EXTRA = [
   { id: 'fortress', code: 'S11', name: 'Fortress home', week: false },
   { id: 'lategoals', code: 'S12', name: 'Late goals', week: false },
   { id: 'youth', code: 'S13', name: 'Women’s & youth', week: false },
   { id: 'safety', code: 'S14', name: 'Safety slip', week: false },
+  { id: 'bounce', code: 'S15', name: 'Bounce-back', week: false },
+  { id: 'congestion', code: 'S16', name: 'Fixture congestion', week: false },
+  { id: 'sleepers', code: 'S17', name: 'Defensive sleepers', week: false },
+  { id: 'dnb', code: 'S18', name: 'Draw no bet', week: false },
+  { id: 'h2h', code: 'S19', name: 'Head to head', week: false },
+  { id: 'movers', code: 'S20', name: 'Market movers', week: false },
 ];
 export const SHIPPED_EXTRA_IDS = SHIPPED_EXTRA.map((row) => row.id);
+export const SAFETY_PARENTS = ['fortress', 'lategoals', 'youth'];
 export const EXTRA_MIN_ODDS = 1.18;
+export const MOVERS_MIN_DROP = 0.1;
 
 export function isExtraStrategy(id) {
   return SHIPPED_EXTRA_IDS.includes(id);
@@ -589,9 +597,46 @@ export function pickCongestion(event, indexes, cutMs) {
   });
 }
 
-/** Needs morning→kickoff odds snapshots. Not selectable until that series exists. */
-export function pickMovers() {
+function firstSnapshotOdds(snapshots, eventId) {
+  const id = String(eventId || '');
+  if (!id) return null;
+  for (const snap of snapshots || []) {
+    const row = (snap.events || []).find((item) => item.eventId === id);
+    if (row?.odds && typeof row.odds === 'object') return { at: snap.at, tag: snap.tag, odds: row.odds };
+  }
   return null;
+}
+
+const MOVERS_MARKETS = [
+  'home', 'away', 'dc-1x', 'dc-x2', 'dnb-home', 'dnb-away',
+  'over15', 'over25', 'under25', 'under35', 'btts', 'home-score', 'away-score',
+  'sh-over05', 'sh-over15',
+];
+
+/** Book the SportyBet market whose price dropped at least 10% from the first snapshot of the day. */
+export function pickMovers(event, _indexes, _cutMs, priceOf, snapshots) {
+  const first = firstSnapshotOdds(snapshots, event?.eventId);
+  if (!first) return null;
+  const current = event?.odds || {};
+  let best = null;
+  for (const market of MOVERS_MARKETS) {
+    const key = extraOddsKey(market);
+    const open = Number(first.odds[key]);
+    const now = Number((key && current[key]) || (typeof priceOf === 'function' ? priceOf(event, market) : 0));
+    if (!(open > 1) || !(now > 1)) continue;
+    const drop = (open - now) / open;
+    if (drop + 1e-12 < MOVERS_MIN_DROP) continue;
+    if (!best || drop > best.drop) best = { market, open, now, drop };
+  }
+  if (!best) return null;
+  const pct = Math.round(best.drop * 100);
+  return pickShape(event, best.market, {
+    strategy: 'movers',
+    confidence: Math.min(0.99, 0.7 + best.drop),
+    sample: 1,
+    hits: null,
+    reason: `SportyBet ${extraMarketLabel(best.market)} dropped ${pct}% from ${best.open.toFixed(2)} to ${best.now.toFixed(2)} since the first snapshot of the day.`,
+  });
 }
 
 function h2hRate(meetings, market, currentHomeId) {
@@ -710,17 +755,7 @@ function withEventId(event) {
  * results and the standing rule is applied. `requireOdds` is reserved for
  * live booking (SportyBet prices); the backtest can leave it off.
  */
-export function pickStrategy(strategy, events, indexes, { now = 0, requireOdds = false, priceOf, keepSkipped = true } = {}) {
-  if (strategy === 'movers') {
-    return {
-      picks: [],
-      skipped: [],
-      dropped: [],
-      missing: [],
-      notes: ['Market movers needs morning-to-kickoff SportyBet odds snapshots. None are stored yet, so this strategy is not booked.'],
-      disabled: true,
-    };
-  }
+export function pickStrategy(strategy, events, indexes, { now = 0, requireOdds = false, priceOf, keepSkipped = true, snapshots = [] } = {}) {
   if (strategy === 'safety') {
     return { picks: [], skipped: [], dropped: [], missing: [], notes: ['Safety slip is built from the other strategies’ 90%+ legs.'] };
   }
@@ -737,7 +772,16 @@ export function pickStrategy(strategy, events, indexes, { now = 0, requireOdds =
       continue;
     }
     const cut = kickMsOf(event);
-    const pick = picker(event, indexes, cut, priceOf);
+    const pick = strategy === 'movers'
+      ? pickMovers(event, indexes, cut, priceOf, snapshots)
+      : picker(event, indexes, cut, priceOf);
+    if (strategy === 'movers' && !pick) {
+      if (keepSkipped) {
+        const first = firstSnapshotOdds(snapshots, event.eventId);
+        skipped.push({ event, reason: first ? 'no 10%+ SportyBet odds drop' : 'no first snapshot' });
+      }
+      continue;
+    }
     if (!pick) {
       if (keepSkipped) skipped.push({ event, reason: 'did not fit' });
       continue;
@@ -764,11 +808,11 @@ export function pickStrategy(strategy, events, indexes, { now = 0, requireOdds =
 }
 
 /** Daily top 10 legs at 90%+ confidence, one match per slip, no duplicate events. */
-export function buildSafetySlip(picks, { minConfidence = SAFETY_MIN_CONF, size = SAFETY_SIZE } = {}) {
+export function buildSafetySlip(picks, { minConfidence = SAFETY_MIN_CONF, size = SAFETY_SIZE, parents = SAFETY_PARENTS } = {}) {
   const seen = new Set();
   const chosen = [];
   const ranked = [...(picks || [])]
-    .filter((row) => Number(row.confidence) >= minConfidence && row.strategy !== 'safety')
+    .filter((row) => Number(row.confidence) >= minConfidence && parents.includes(row.strategy))
     .sort((a, b) => b.confidence - a.confidence || a.kickMs - b.kickMs || String(a.eventId).localeCompare(String(b.eventId)));
   for (const pick of ranked) {
     const eventId = String(pick.eventId || '');
@@ -843,6 +887,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       'Defensive sleepers: the league’s under 3.5 has hit at least 80% over 30 earlier games, both teams’ last 10 also fit, and both have conceded at most 1.1 goals a game. Under 2.5 is booked when that line also hits the same bars.',
+      'On 36 days of past results this hit 86.7% (13 of 15).',
       pack,
     ];
   }
@@ -851,6 +896,7 @@ export function rulesForExtra(id) {
       standing,
       'Draw no bet is used in leagues where a clear favourite often draws. The favourite is the higher team on the reconstructed table by 3 or more places, or, with no table, the side with at least 0.5 more points per game over its last 10.',
       'The league must show a favourite-draw rate of 28% or more, and the favourite’s DNB hit rate (excluding draws) must be at least 78% from 30 earlier favourite matches.',
+      'On 36 days of past results this had 2 decided picks (1 won, 1 lost).',
       pack,
     ];
   }
@@ -858,6 +904,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       'Bounce-back: a side in the top half of the reconstructed table, coming off a loss, against a side at least 3 places below. The booked market is the win at home when the gap is 5 or more places; otherwise that side to score.',
+      'On 36 days of past results this hit 69.5% (299 of 430).',
       pack,
     ];
   }
@@ -865,19 +912,22 @@ export function rulesForExtra(id) {
     return [
       standing,
       'Fixture congestion: a side on its third game in 7 days. If only the away side is congested, the fresher home side is booked as DC 1X. If the home side is congested, or both are, the booked market is under 3.5.',
+      'On 36 days of past results this hit 61.7% (325 of 527).',
       pack,
     ];
   }
   if (id === 'movers') {
     return [
       standing,
-      'Market movers uses a big SportyBet odds drop from morning to kick-off as a confidence boost on other strategies. Morning snapshots are being recorded; this is not a standalone Codes slip until that series can be backtested.',
+      'Market movers books the SportyBet Ghana market whose price has dropped 10% or more from the first snapshot of the day, and is still 1.18 or more. The first snapshot is kept in the morning when one exists, otherwise the first later snapshot that day. There was no historical series to score before this went live.',
+      pack,
     ];
   }
   if (id === 'h2h') {
     return [
       standing,
       'Head to head: a market that has hit in at least 80% of 6 or more previous meetings between these two sides, counted only from matches that had already finished. Side markets are taken from the current home side’s point of view. The strongest qualifying market is booked.',
+      'On 36 days of past results this hit 80.0% (12 of 15).',
       pack,
     ];
   }
@@ -891,7 +941,7 @@ export function rulesForExtra(id) {
   if (id === 'safety') {
     return [
       standing,
-      'Safety slip: each day the top 10 legs from the other extra strategies at 90% or higher confidence, one match per slip, packed as one short code.',
+      'Safety slip: each day the top 10 legs from Fortress home, Late goals, or Women’s & youth at 90% or higher confidence, one match per slip, packed as one short code.',
       'Dailies only. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
     ];
   }

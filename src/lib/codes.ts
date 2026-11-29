@@ -71,6 +71,33 @@ export type CodeNotice = {
   awayCrest: string;
 };
 
+export type CodeRecordTally = {
+  won: number;
+  lost: number;
+  void: number;
+  open: number;
+  mismatch?: number;
+  rate?: number | null;
+};
+
+/** “4 of 5 won (80%) · 0 void · 2 open”, or “No graded legs yet” when nothing has settled. */
+export function recordLine(tally: Partial<CodeRecordTally> | null | undefined, extra = ''): string {
+  const won = Number(tally?.won) || 0;
+  const lost = Number(tally?.lost) || 0;
+  const voided = Number(tally?.void) || 0;
+  const open = Number(tally?.open) || 0;
+  const decided = won + lost;
+  const pct = decided ? Math.round((won / decided) * 100) : null;
+  const hit = decided ? `${won} of ${decided} won (${pct}%)` : 'No graded legs yet';
+  const mismatch = Number(tally?.mismatch) || 0;
+  return `${hit} · ${voided} void · ${open} open${mismatch ? ` · ${mismatch} mismatch` : ''}${extra}`;
+}
+
+export function recordHasLegs(tally: Partial<CodeRecordTally> | null | undefined): boolean {
+  if (!tally) return false;
+  return (Number(tally.won) || 0) + (Number(tally.lost) || 0) + (Number(tally.void) || 0) + (Number(tally.open) || 0) > 0;
+}
+
 export type CodesView = {
   oddsLabel: string;
   warning: string;
@@ -85,7 +112,13 @@ export type CodesView = {
   dailies: Record<string, Record<string, CodeSlot>>;
   record: {
     since: string;
-    strategies: Array<{ id: string; won: number; lost: number; void: number; open: number; mismatch: number; split?: HomeAwayTable }>;
+    strategies: Array<CodeRecordTally & {
+      id: string;
+      split?: HomeAwayTable;
+      week?: CodeRecordTally & { id: string; label?: string };
+      today?: CodeRecordTally & { id: string };
+      days?: Array<CodeRecordTally & { id: string }>;
+    }>;
   };
   notices: CodeNotice[];
 };
