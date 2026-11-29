@@ -40,8 +40,7 @@ import { collectCandidates, collectUnder45, coverageFromEvents, mapPool } from '
 import { collectOutsideBox } from './outsideBoxFeed.mjs';
 import { OUTSIDE_PART } from './outsideBox.mjs';
 import { AGREE_STRATEGY, agreeBookableLegs, agreeLegKey, freshAgreeLegs, packAgreeParts } from './agreeCodes.mjs';
-import { cachedBothAgree } from './bothAgree.mjs';
-import { bookAll } from './bookers.mjs';
+import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
 import { bookShare, readCode, readDesk, sameSelections } from './bankerRead.mjs';
 import { assemble, priceStillOk, productOdds } from './bankerRules.mjs';
@@ -881,6 +880,7 @@ export function createBanker(options = {}) {
       const placed = await options.bookAgree(group);
       return Array.isArray(placed) ? placed : placed ? [placed] : [];
     }
+    const { bookAll } = await import('./bookers.mjs');
     const books = await bookAll(group, request, undefined, ['sportybet', 'footballcom']);
     const sportyParts = (books?.sportybet?.parts || []).filter((part) => part?.code);
     const footballParts = (books?.footballcom?.parts || []).filter((part) => part?.code);
@@ -907,8 +907,13 @@ export function createBanker(options = {}) {
         fixtures = (await options.agreeBoard())?.fixtures || [];
       } else {
         const events = typeof options.coverage === 'function' ? options.coverage() || [] : [];
-        const body = await cachedBothAgree({ events, fetchImpl, now: now() });
-        fixtures = body?.fixtures || [];
+        if (events.length) {
+          const { cachedBothAgree } = await import('./bothAgree.mjs');
+          const body = await cachedBothAgree({ events, fetchImpl, now: now() });
+          fixtures = body?.fixtures || [];
+        } else {
+          fixtures = peekAgreeBoard()?.fixtures || [];
+        }
       }
     } catch (error) {
       log.error?.(`[codes] bothagree: ${error instanceof Error ? error.message : error}`);

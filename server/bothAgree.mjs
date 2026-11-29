@@ -131,3 +131,7 @@ export function clearAgreeCache() {
   boardCache.body = null;
   boardCache.pending = null;
 }
+
+export function peekAgreeBoard() {
+  return boardCache.body;
+}
