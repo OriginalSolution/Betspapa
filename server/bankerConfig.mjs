@@ -245,9 +245,9 @@ export function rulesFor(id) {
   }
   if (id === 'bothagree') {
     return [
-      'Both teams’ last 10 competitive games agree on the same priced line, at 80% or better from a sample of at least 8.',
-      'The lead market on the card is the one booked, and only when its price is inside that market’s odds band. A green light does not waive the band.',
-      'Dailies only. The current board is packed into slips of 25 tips, and the last slip holds the remainder. Already booked legs keep their code; new priced tips start a new part.',
+      'Both teams’ last 10 competitive games agree on the same line, at 80% or better from a sample of at least 8.',
+      'Every tip on the board is booked. The lead market is used when SportyBet offers that selection; otherwise the next agreeing market on the card (for example Over 1.5, 2nd half over 0.5, or to score). There is no odds-band filter on this board.',
+      'Dailies only. The current board is packed into slips of 25 tips, with no match repeated on a slip, and the last slip holds the remainder. Already booked legs keep their code; new tips start a new part.',
       'SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
     ];
   }

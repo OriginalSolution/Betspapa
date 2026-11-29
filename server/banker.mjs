@@ -40,6 +40,7 @@ import { collectCandidates, collectUnder45, coverageFromEvents, mapPool } from '
 import { collectOutsideBox } from './outsideBoxFeed.mjs';
 import { OUTSIDE_PART } from './outsideBox.mjs';
 import { AGREE_STRATEGY, agreeBookableLegs, agreeLegKey, freshAgreeLegs, packAgreeParts } from './agreeCodes.mjs';
+import { hasDuplicateEvents, packCleanParts } from './packSlips.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
 import { bookShare, readCode, readDesk, sameSelections } from './bankerRead.mjs';
@@ -492,6 +493,11 @@ export function createBanker(options = {}) {
     return counts;
   }
 
+  function packBankerParts(strategy, legs, size) {
+    const width = Number.isFinite(Number(size)) && Number(size) > 0 ? Number(size) : (isUnder45Strategy(strategy) ? U45_PART : Math.max(legs.length, 1));
+    return packCleanParts(legs, width);
+  }
+
   async function bookSlot(strategy, slot, id, fromMs, toMs) {
     if (!bookEnabled || !request) return;
     if (strategy === 'outsidebox') return bookOutsideBox(slot, id, fromMs, toMs);
@@ -516,9 +522,7 @@ export function createBanker(options = {}) {
       save();
       return;
     }
-    const size = isUnder45Strategy(strategy) ? U45_PART : built.legs.length;
-    const groups = [];
-    for (let index = 0; index < built.legs.length; index += size) groups.push(built.legs.slice(index, index + size));
+    const groups = packBankerParts(strategy, built.legs, isUnder45Strategy(strategy) ? U45_PART : built.legs.length);
     const placedAll = [];
     for (const group of groups) {
       const placed = await place(strategy, group, null);
@@ -633,9 +637,7 @@ export function createBanker(options = {}) {
       }
       const built = assemble(row.strategy, candidates, { slot: row.slot, cap: row.cap, counts: eventCounts(row.strategy, row.week, current) });
       if (!built.legs.length) continue;
-      const size = isUnder45Strategy(row.strategy) ? U45_PART : built.legs.length;
-      const groups = [];
-      for (let index = 0; index < built.legs.length; index += size) groups.push(built.legs.slice(index, index + size));
+      const groups = packBankerParts(row.strategy, built.legs, isUnder45Strategy(row.strategy) ? U45_PART : built.legs.length);
       const placedAll = [];
       for (const group of groups) {
         const placed = await place(row.strategy, group, row.cap);
@@ -676,6 +678,60 @@ export function createBanker(options = {}) {
           readAt: new Date(now()).toISOString(),
           firstKick: Math.min(...placed.legs.map((leg) => leg.kickMs).filter(Boolean)),
           lastKick: Math.max(...placed.legs.map((leg) => leg.kickMs).filter(Boolean)),
+        };
+        rememberNotice(state.codes[placed.code], 'rebooked');
+      }
+    }
+  }
+
+  async function rebookDuplicateEvents() {
+    if (!bookEnabled) return;
+    for (const row of Object.values(state.codes)) {
+      if (!row.readOk || row.frozen || row.seed || row.superseded) continue;
+      if (!hasDuplicateEvents(row.legs)) continue;
+      if (row.firstKick && row.firstKick <= now()) {
+        row.frozen = true;
+        continue;
+      }
+      const size = isUnder45Strategy(row.strategy) ? U45_PART : (row.strategy === 'outsidebox' ? OUTSIDE_PART : (row.strategy === AGREE_STRATEGY ? 25 : row.legs.length));
+      const groups = packCleanParts(row.legs, size);
+      if (groups.length <= 1 && !hasDuplicateEvents(groups[0] || [])) continue;
+      const placedAll = [];
+      for (const group of groups) {
+        const placed = row.strategy === AGREE_STRATEGY ? await placeAgree(group) : await place(row.strategy, group, row.cap);
+        const rows = Array.isArray(placed) ? placed : placed ? [placed] : [];
+        placedAll.push(...rows);
+      }
+      if (!placedAll.length) {
+        row.needsReview = true;
+        continue;
+      }
+      const key = slotKey(row.strategy, row.slot, row.slot === 'week' ? row.week : row.day);
+      const order = state.order[key] || [];
+      const at = order.indexOf(row.code);
+      row.superseded = true;
+      row.readOk = false;
+      const codes = placedAll.map((item) => item.code);
+      state.order[key] = at >= 0 ? [...order.slice(0, at), ...codes, ...order.slice(at + 1)] : [...order, ...codes];
+      for (const [index, placed] of placedAll.entries()) {
+        const legs = placed.legs || [];
+        state.codes[placed.code] = {
+          ...row,
+          code: placed.code,
+          part: (row.part || 1) + index,
+          superseded: false,
+          needsReview: false,
+          readOk: true,
+          frozen: false,
+          seed: false,
+          replaced: row.code,
+          legs,
+          football: placed.football,
+          footballCode: placed.footballCode,
+          totalOdds: productOdds(legs),
+          readAt: new Date(now()).toISOString(),
+          firstKick: Math.min(...legs.map((leg) => leg.kickMs).filter(Boolean)),
+          lastKick: Math.max(...legs.map((leg) => leg.kickMs).filter(Boolean)),
         };
         rememberNotice(state.codes[placed.code], 'rebooked');
       }
@@ -752,7 +808,7 @@ export function createBanker(options = {}) {
     const groups = [];
     for (const tier of ['100', '90', '80']) {
       const tierLegs = legs.filter((leg) => leg.tier === tier);
-      for (let index = 0; index < tierLegs.length; index += OUTSIDE_PART) groups.push({ tier, legs: tierLegs.slice(index, index + OUTSIDE_PART) });
+      for (const part of packCleanParts(tierLegs, OUTSIDE_PART)) groups.push({ tier, legs: part });
     }
     const placedAll = [];
     for (const group of groups) {
@@ -811,8 +867,7 @@ export function createBanker(options = {}) {
     }
     const built = assemble(id, candidates, { slot: 'week', counts: eventCounts(id, monday, new Set(currentCodes)) });
     if (!built.legs.length) return;
-    const groups = [];
-    for (let index = 0; index < built.legs.length; index += U45_PART) groups.push(built.legs.slice(index, index + U45_PART));
+    const groups = packBankerParts(id, built.legs, U45_PART);
     const placedAll = [];
     for (const group of groups) {
       const placed = await place(id, group, null);
@@ -932,7 +987,7 @@ export function createBanker(options = {}) {
       if (!Object.prototype.hasOwnProperty.call(state.order, key)) {
         state.order[key] = [];
         if (!open.length) {
-          state.empty[key] = { closest: { match: 'Both teams agree', reason: 'no priced legs inside the odds band' }, at: new Date(now()).toISOString() };
+          state.empty[key] = { closest: { match: 'Both teams agree', reason: 'no bookable legs on the board' }, at: new Date(now()).toISOString() };
         }
         save();
       }
@@ -1023,6 +1078,7 @@ export function createBanker(options = {}) {
       }
       await queuedBothAgree(isoDay(clock));
       await rebookDrifted();
+      await rebookDuplicateEvents();
       if (options.results?.settle) await options.results.settle();
       pullGrades();
       syncResults();

@@ -86,6 +86,27 @@ test('a fixture is listed from real last-10 samples and a short sample does not 
   );
   assert.equal(secondHalf.market.id, '2h05');
   assert.deepEqual(secondHalf.quote, { market: 'sh-over05', odds: 1.22 });
+  const wide = agreeFixture(
+    { ...event('sr:match:11', 'sr:competitor:9', 'sr:competitor:8', '2026-11-28T10:00:00.000Z'), odds: { 'over-15': 1.08 } },
+    home,
+    away,
+  );
+  assert.deepEqual(wide.quote, { market: 'over15', odds: 1.08 });
+  const fallback = agreeFixture(
+    { ...event('sr:match:12', 'sr:competitor:9', 'sr:competitor:8', '2026-11-28T10:00:00.000Z'), odds: { 'over-15': 1.22, 'sh-over-05': 1.19 } },
+    side('Home', [
+      { id: 'conceded', label: 'Conceded', hit: 10, n: 10 },
+      { id: 'over15', label: 'Over 1.5', hit: 9, n: 10 },
+      { id: '2h05', label: '2nd half over 0.5', hit: 8, n: 10 },
+    ]),
+    side('Away', [
+      { id: 'conceded', label: 'Conceded', hit: 10, n: 10 },
+      { id: 'over15', label: 'Over 1.5', hit: 9, n: 10 },
+      { id: '2h05', label: '2nd half over 0.5', hit: 8, n: 10 },
+    ]),
+  );
+  assert.equal(fallback.market.id, 'conceded');
+  assert.deepEqual(fallback.quote, { market: 'over15', odds: 1.22 });
 });
 
 test('an expired board is served at once while a fresh one builds', async () => {

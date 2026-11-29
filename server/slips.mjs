@@ -9,6 +9,7 @@ import { assertBookingRanges, legOpen, priceInRange, projectSlip, rangeViolation
 import { inspectBooks } from './quality.mjs';
 import { selectionKey } from './selection.mjs';
 import { meetsConfidence } from './thresholds.mjs';
+import { hasDuplicateEvents, packCleanParts } from './packSlips.mjs';
 
 export { MIN_ODDS } from './oddsRange.mjs';
 const MAX_ATTEMPTS = 3;
@@ -36,6 +37,7 @@ function cacheFresh(entry, legs) {
     for (const part of book?.parts || []) {
       const matches = part?.matches || [];
       if (matches.some((id) => !ids.has(id))) return false;
+      if (hasDuplicateEvents(matches.map((eventId) => ({ eventId })))) return false;
       const count = Number(part?.legs);
       if (Number.isFinite(count) && count > legs.length) return false;
     }
@@ -78,13 +80,9 @@ export function orderForTier(legs, tier) {
   return [...priority, ...higher];
 }
 
-/** Blocks of 50. Only the last block is shorter, when fewer than 50 legs remain. */
+/** Blocks of `size`, with no match repeated on a slip. The last slip holds the remainder. */
 export function packGroups(legs, size = PART_SIZE) {
-  const groups = [];
-  const rows = Array.isArray(legs) ? legs : [];
-  const width = Math.max(1, size);
-  for (let index = 0; index < rows.length; index += width) groups.push(rows.slice(index, index + width));
-  return groups;
+  return packCleanParts(legs, Math.max(1, size));
 }
 
 /** Every in-range leg on a tier, in that tier's order, packed into bookable codes. */
@@ -100,7 +98,7 @@ export function codeGroups(legs, tier) {
 export function bookingGroups(slip, open) {
   if (slip?.tier) return codeGroups(open, slip.tier);
   if (slip?.id === 'master') return packGroups(open);
-  return [codeLegs(open)];
+  return packCleanParts(codeLegs(open), CODE_LIMIT);
 }
 
 export function legRate(leg) {

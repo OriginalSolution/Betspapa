@@ -82,3 +82,16 @@ test('codesFromView reads the both-agree daily parts', () => {
   assert.equal(codes[1].legs, 6);
   assert.equal(codesFromView({}).length, 0);
 });
+
+test('a second market for the same match is packed onto the next agree slip', () => {
+  const legs = [
+    { eventId: 'sr:match:1', market: 'over15' },
+    { eventId: 'sr:match:1', market: 'home-score' },
+    ...Array.from({ length: 24 }, (_, index) => ({ eventId: `sr:match:${index + 2}`, market: 'over15' })),
+  ];
+  const parts = packAgreeParts(legs);
+  assert.deepEqual(parts.map((part) => part.length), [25, 1]);
+  assert.equal(parts[0].some((leg) => leg.eventId === 'sr:match:1' && leg.market === 'over15'), true);
+  assert.equal(parts[0].some((leg) => leg.eventId === 'sr:match:1' && leg.market === 'home-score'), false);
+  assert.deepEqual(parts[1][0], { eventId: 'sr:match:1', market: 'home-score' });
+});

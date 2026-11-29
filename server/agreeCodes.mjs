@@ -2,6 +2,9 @@
  * Booking packs for the both-teams-agree board. Each slip holds 25 tips;
  * the last slip holds the remainder.
  */
+import { packCleanParts } from './packSlips.mjs';
+import { agreeEngineId } from './agreeMarkets.mjs';
+
 export const AGREE_PART = 25;
 export const AGREE_STRATEGY = 'bothagree';
 
@@ -9,7 +12,7 @@ export function agreeLegKey(leg) {
   return `${leg?.eventId || ''}|${leg?.market || leg?.grade || ''}`;
 }
 
-/** Open, priced agree rows, in board order, ready to book. */
+/** Open board rows that SportyBet offers a selection for, in board order. */
 export function agreeBookableLegs(fixtures, now = Date.now()) {
   const clock = now instanceof Date ? now.getTime() : Number(now);
   const legs = [];
@@ -33,20 +36,24 @@ export function agreeBookableLegs(fixtures, now = Date.now()) {
       homeId: String(row.homeId || ''),
       awayId: String(row.awayId || ''),
       match: `${row.home || ''} vs ${row.away || ''}`.replace(/\s+/g, ' ').trim(),
-      label: String(row.market?.label || market),
+      label: labelForBooked(row, market),
       tier: row.market?.tier || '',
     });
   }
   return legs;
 }
 
-/** Blocks of 25. Only the last block is shorter, when fewer than 25 tips remain. */
+/** Blocks of 25, with no match repeated on a slip. The last slip holds the remainder. */
 export function packAgreeParts(legs, size = AGREE_PART) {
-  const width = Math.max(1, Number(size) || AGREE_PART);
-  const rows = Array.isArray(legs) ? legs : [];
-  const groups = [];
-  for (let index = 0; index < rows.length; index += width) groups.push(rows.slice(index, index + width));
-  return groups;
+  return packCleanParts(legs, Math.max(1, Number(size) || AGREE_PART));
+}
+
+function labelForBooked(row, market) {
+  const wanted = String(market || '');
+  for (const item of [row?.market, ...(Array.isArray(row?.also) ? row.also : [])]) {
+    if (item?.label && (agreeEngineId(item) === wanted || item.id === wanted)) return String(item.label);
+  }
+  return String(row?.market?.label || market);
 }
 
 export function freshAgreeLegs(legs, bookedKeys) {
