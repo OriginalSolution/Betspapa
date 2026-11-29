@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingLine, dailyCards, hasCode, ladderDays, nextBookingAt, weekCards, type CodePart, type CodeSlot, type CodeStrategy, type CodesView } from './codes';
+import { bookingLine, dailyCards, detailSlot, hasCode, ladderDays, nextBookingAt, weekCards, type CodePart, type CodeSlot, type CodeStrategy, type CodesView } from './codes';
 
 function part(code: string, status = 'open'): CodePart {
   return {
@@ -109,3 +109,34 @@ describe('codes on the board', () => {
     expect(codesIn(null)).toEqual([]);
   });
 });
+
+describe('strategy detail slot', () => {
+  it('keeps a week code on Classic', () => {
+    const gold = strategy('gold', slot('GOLDWK'), empty);
+    const data = view({ '2026-11-23': { gold: slot('GOLDDL') } }, [gold]);
+    expect(detailSlot(data, gold).parts.map((item) => item.code)).toEqual(['GOLDWK']);
+  });
+
+  it('shows this week\'s dailies when there is no week code', () => {
+    const late = strategy('lategoals', { parts: [], empty: 'Late goals has dailies only. There is no week code.' }, slot('9AW06J'));
+    const data = view({
+      '2026-11-23': { lategoals: empty },
+      '2026-11-29': { lategoals: slot('9AW06J') },
+    }, [late]);
+    const slotView = detailSlot(data, late);
+    expect(slotView.parts.map((item) => item.code)).toEqual(['9AW06J']);
+    expect(slotView.empty).toBe('');
+  });
+
+  it('prefers today\'s empty reason over the week-only line', () => {
+    const home = strategy(
+      'fortress',
+      { parts: [], empty: 'Fortress home has dailies only. There is no week code.' },
+      { parts: [], empty: '0 qualified. Closest miss: Fortress home, 40 did not fit.' },
+    );
+    const data = view({ '2026-11-29': { fortress: home.today } }, [home]);
+    expect(detailSlot(data, home).empty).toBe('0 qualified. Closest miss: Fortress home, 40 did not fit.');
+    expect(detailSlot(data, home).parts).toEqual([]);
+  });
+});
+

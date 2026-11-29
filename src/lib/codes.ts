@@ -219,6 +219,14 @@ export function ladderDays(view: CodesView): Array<{ iso: string; slot: CodeSlot
     .filter((row): row is { iso: string; slot: CodeSlot } => hasCode(row.slot));
 }
 
+/** Strategy page: the week code, or every daily this week when the strategy has no week code. */
+export function detailSlot(view: CodesView, strategy: CodeStrategy): CodeSlot {
+  if (strategy.id !== 'ladder' && hasCode(strategy.week)) return strategy.week;
+  const parts = view.days.flatMap((iso) => view.dailies[iso]?.[strategy.id]?.parts || []);
+  const empty = parts.length > 0 ? '' : (strategy.today.empty || strategy.week.empty);
+  return { parts, empty };
+}
+
 /** Every share code on the board, as SportyBet codes (Football.com codes ride along), for spotting new ones after Read back. */
 export function codesIn(view: CodesView | null | undefined): Array<{ code: string; desk: 'sportybet' | 'footballcom'; link?: string }> {
   if (!view) return [];
