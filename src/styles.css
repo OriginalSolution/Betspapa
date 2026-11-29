@@ -3531,6 +3531,12 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .code-leg > div { min-width: 0; }
 .code-leg p span { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; word-break: normal; }
 .code-leg-pick { max-width: min(7.5rem, 36%); overflow-wrap: break-word; }
+
+/* Pick sits under the teams so a long name cannot cover the odds. */
+.code-leg { grid-template-columns: 3.3em minmax(0, 1fr); align-items: start; }
+.code-leg-pick { max-width: none; text-align: left; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 8px; }
+.code-leg-pick b, .code-leg-pick span, .code-leg-pick em { display: inline; }
+
 .code-part header { flex-wrap: wrap; row-gap: 6px; }
 
 /* Match cards: full team names on up to three lines, never cut mid-letter. */
