@@ -144,3 +144,63 @@ test('League Stats books slips of 25, keeps a reason on each leg, and does not r
   assert.equal(calls(), 2);
   assert.equal(engine.view().strategies.find((row) => row.id === 'leaguestats').today.parts.length, 2);
 });
+
+
+test('League Stats does not list the same share code twice after a later book of the same slip', async () => {
+  const board = Array.from({ length: 8 }, (_, index) => fixture(index));
+  const { engine, calls } = banker(board, (group) => [{
+    code: 'F416ZS',
+    football: true,
+    footballCode: 'F416ZS',
+    legs: group.map((leg) => ({
+      eventId: leg.eventId,
+      home: leg.home,
+      away: leg.away,
+      marketId: '18',
+      specifier: 'total=1.5',
+      label: leg.label,
+      grade: 'home-over15',
+      odds: leg.odds,
+      kickMs: leg.kickMs,
+      reason: leg.reason,
+    })),
+  }]);
+  await engine.ensureLeagueStats('2026-11-29');
+  await engine.ensureLeagueStats('2026-11-29');
+  assert.equal(calls(), 1);
+  const parts = engine.view().strategies.find((row) => row.id === 'leaguestats').today.parts;
+  assert.deepEqual(parts.map((part) => part.code), ['F416ZS']);
+});
+
+test('League Stats keeps one card when a readback changes the grade key, and it keeps the reason', async () => {
+  const board = [fixture(0, { 'home-over-05': 1.3 })];
+  const { engine, calls } = banker(board, (group) => [{
+    code: 'F416ZS',
+    football: true,
+    footballCode: 'F416ZS',
+    legs: group.map((leg) => ({
+      eventId: leg.eventId,
+      home: leg.home,
+      away: leg.away,
+      marketId: '19',
+      specifier: 'total=0.5',
+      label: leg.label,
+      grade: leg.market,
+      odds: leg.odds,
+      kickMs: leg.kickMs,
+      reason: leg.reason,
+    })),
+  }]);
+  await engine.ensureLeagueStats('2026-11-29');
+  const row = Object.values(engine.state.codes).find((item) => item.code === 'F416ZS');
+  assert.ok(row);
+  const reason = row.legs[0].reason;
+  assert.match(reason, /Home team to score hits/);
+  for (const leg of row.legs) leg.grade = 'home-over15';
+  await engine.ensureLeagueStats('2026-11-29');
+  assert.equal(calls(), 1);
+  const parts = engine.view().strategies.find((row) => row.id === 'leaguestats').today.parts;
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].code, 'F416ZS');
+  assert.match(parts[0].legs[0].reason, /Home team to score hits/);
+});
