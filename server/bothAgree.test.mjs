@@ -79,6 +79,13 @@ test('a fixture is listed from real last-10 samples and a short sample does not 
     away,
   );
   assert.deepEqual(priced.quote, { market: 'over15', odds: 1.25 });
+  const secondHalf = agreeFixture(
+    { ...event('sr:match:10', 'sr:competitor:9', 'sr:competitor:8', '2026-11-28T10:00:00.000Z'), odds: { 'sh-over-05': 1.22 } },
+    side('Home', [{ id: '2h05', label: '2nd half over 0.5', hit: 10, n: 10 }]),
+    side('Away', [{ id: '2h05', label: '2nd half over 0.5', hit: 9, n: 10 }]),
+  );
+  assert.equal(secondHalf.market.id, '2h05');
+  assert.deepEqual(secondHalf.quote, { market: 'sh-over05', odds: 1.22 });
 });
 
 test('an expired board is served at once while a fresh one builds', async () => {

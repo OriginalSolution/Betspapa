@@ -41,6 +41,8 @@ test('green light does not book a price outside the band or a different market',
   assert.equal(quoteFor('over15', { 'over-15': 1.05 }), null);
   assert.deepEqual(quoteFor('over15', { 'over-15': 1.25 }), { market: 'over15', odds: 1.25 });
   assert.equal(quoteFor('dc12', { 'dc-12': 1.2 }), null);
+  assert.deepEqual(quoteFor('2h05', { 'sh-over-05': 1.22 }), { market: 'sh-over05', odds: 1.22 });
+  assert.equal(quoteFor('2h05', { 'sh-over-05': 1.4 }), null);
   assert.equal(bookableAgreed({ marketId: 'over15', odds: 1.25 }), true);
   assert.equal(bookableAgreed({ marketId: '1h05', odds: 1.2 }), true);
   assert.equal(bookableAgreed({ marketId: '1h15', odds: 1.8 }), false);

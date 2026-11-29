@@ -1,6 +1,6 @@
 /**
- * Fixtures where both teams' real last 10 agree. Nothing here is invented, and
- * nothing here is added to a slip or a code.
+ * Fixtures where both teams' real last 10 agree. Nothing here is invented.
+ * Priced rows are packed into booking codes of 25 tips each.
  */
 import { agreedRows, nearestMiss, quoteFor, quotePriced } from './agreeMarkets.mjs';
 import { withoutDc12 } from './dc12.mjs';
