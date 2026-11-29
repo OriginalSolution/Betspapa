@@ -7,6 +7,7 @@ import {
   bookingLine,
   codesIn,
   dailyCards,
+  detailSlot,
   dayChip,
   cachedCodes,
   fetchCodes,
@@ -234,12 +235,7 @@ export function CodesPage() {
   }
 
   if (strategy && data) {
-    const week = strategy.week.parts.length
-      ? strategy.week
-      : {
-          parts: data.days.flatMap((iso) => data.dailies[iso]?.[strategy.id]?.parts || []),
-          empty: strategy.week.empty || strategy.today.empty,
-        };
+    const week = detailSlot(data, strategy);
     return (
       <div className="codes">
         <p className="code-family">{strategy.code} · {data.week.label}</p>
