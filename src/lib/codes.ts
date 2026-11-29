@@ -19,6 +19,8 @@ export type CodeLeg = {
   score: string;
   status: 'open' | 'won' | 'lost' | 'void' | string;
   mismatch: boolean;
+  reason?: string;
+  confidence?: number;
 };
 
 export type CodePart = {

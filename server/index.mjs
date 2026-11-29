@@ -29,6 +29,7 @@ import { createLineups, lineupNote, lineupWanted } from './lineups.mjs';
 import { bankerNote, bankerWanted, createBanker } from './banker.mjs';
 import { flattenPrematch, loadUpcomingEvents } from './upcoming.mjs';
 import { createPastFixtures, fixturesCacheControl, isPastRange } from './pastFixtures.mjs';
+import { loadHistories } from './history.mjs';
 import { loadMarketRules } from './marketRules.mjs';
 import { installDiskGuard } from './safeWrite.mjs';
 import { cachedMatchInsight } from './matchInsight.mjs';
@@ -240,6 +241,9 @@ const banker = createBanker({
   results,
   coverage: () => getCachedEvents(),
   crestFor: (id, name) => crests.crestFor(id, name) || '',
+  pastMatches: (fromMs, toMs) => pastFixtures.archivedInRange(fromMs, toMs),
+  loadPast: (fromMs, toMs) => pastFixtures.fixturesForRange({ fromMs, toMs }),
+  loadHistories: (ids, opts = {}) => loadHistories(ids, { fetchImpl: opts.fetchImpl || fetch, now: opts.now }),
 });
 async function publishCodes(forceRead = false) {
   try {
@@ -544,7 +548,10 @@ async function handleApi(req, res, url) {
   // Codes read back with POST, so the route sits above the GET-only guard.
   if (url.pathname === '/api/codes') {
     if (req.method === 'GET') {
-      send(req, res, 200, banker.view(), 'public, max-age=30');
+      const view = banker.view();
+      send(req, res, 200, view, 'public, max-age=30');
+      const stats = view.strategies?.find((row) => row.id === 'leaguestats');
+      if (!stats?.today?.parts?.length) void banker.ensureLeagueStats();
       return;
     }
     if (req.method === 'POST') {

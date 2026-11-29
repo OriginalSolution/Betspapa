@@ -40,6 +40,17 @@ import { collectCandidates, collectUnder45, coverageFromEvents, mapPool } from '
 import { collectOutsideBox } from './outsideBoxFeed.mjs';
 import { OUTSIDE_PART } from './outsideBox.mjs';
 import { AGREE_STRATEGY, agreeBookableLegs, agreeLegKey, freshAgreeLegs, packAgreeParts } from './agreeCodes.mjs';
+import {
+  HISTORY_DAYS,
+  STATS_STRATEGY,
+  collectMatches,
+  freshStatsLegs,
+  packStatsParts,
+  pickFixtures,
+  statsLegKey,
+  todayEvents,
+} from './leagueStats.mjs';
+import { teamUid } from './occurrence.mjs';
 import { hasDuplicateEvents, packCleanParts } from './packSlips.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
@@ -140,6 +151,8 @@ function publicLeg(leg, crestFor) {
     market: leg.grade || '',
     label: leg.label,
     odds: leg.odds,
+    reason: leg.reason || '',
+    confidence: Number.isFinite(Number(leg.confidence)) ? Number(leg.confidence) : undefined,
     kickoff: leg.kickMs ? new Date(leg.kickMs).toISOString() : '',
     score: leg.score || leg.ft || '',
     status,
@@ -347,8 +360,8 @@ export function createBanker(options = {}) {
     const key = slotKey(strategy.id, slot, id);
     const parts = shown(key).map(partOf);
     if (parts.length) return { parts, empty: '' };
-    if ((strategy.id === 'ladder' || strategy.id === AGREE_STRATEGY) && slot === 'week') {
-      const name = strategy.id === AGREE_STRATEGY ? 'Both teams agree' : 'Ladder';
+    if ((strategy.id === 'ladder' || strategy.id === AGREE_STRATEGY || strategy.id === STATS_STRATEGY) && slot === 'week') {
+      const name = strategy.id === AGREE_STRATEGY ? 'Both teams agree' : strategy.id === STATS_STRATEGY ? 'League Stats' : 'Ladder';
       return { parts: [], empty: `${name} has dailies only. There is no week code.` };
     }
     if (state.empty[key]?.closest) return { parts: [], empty: `0 qualified. Closest miss: ${state.empty[key].closest.match}, ${state.empty[key].closest.reason}.` };
@@ -501,7 +514,7 @@ export function createBanker(options = {}) {
   async function bookSlot(strategy, slot, id, fromMs, toMs) {
     if (!bookEnabled || !request) return;
     if (strategy === 'outsidebox') return bookOutsideBox(slot, id, fromMs, toMs);
-    if (strategy === AGREE_STRATEGY) return;
+    if (strategy === AGREE_STRATEGY || strategy === STATS_STRATEGY) return;
     if (strategy === 'ladder' && slot === 'week') return;
     const key = slotKey(strategy, slot, id);
     if (Object.prototype.hasOwnProperty.call(state.order, key)) return;
@@ -614,7 +627,7 @@ export function createBanker(options = {}) {
     const seen = new Set();
     for (const row of Object.values(state.codes)) {
       if (!row.readOk || row.frozen || row.seed || row.superseded) continue;
-      if (row.strategy === 'outsidebox' || row.strategy === AGREE_STRATEGY) continue;
+      if (row.strategy === 'outsidebox' || row.strategy === AGREE_STRATEGY || row.strategy === STATS_STRATEGY) continue;
       if (row.firstKick && row.firstKick <= now()) {
         row.frozen = true;
         continue;
@@ -693,12 +706,12 @@ export function createBanker(options = {}) {
         row.frozen = true;
         continue;
       }
-      const size = isUnder45Strategy(row.strategy) ? U45_PART : (row.strategy === 'outsidebox' ? OUTSIDE_PART : (row.strategy === AGREE_STRATEGY ? 25 : row.legs.length));
+      const size = isUnder45Strategy(row.strategy) ? U45_PART : (row.strategy === 'outsidebox' ? OUTSIDE_PART : (row.strategy === AGREE_STRATEGY || row.strategy === STATS_STRATEGY ? 25 : row.legs.length));
       const groups = packCleanParts(row.legs, size);
       if (groups.length <= 1 && !hasDuplicateEvents(groups[0] || [])) continue;
       const placedAll = [];
       for (const group of groups) {
-        const placed = row.strategy === AGREE_STRATEGY ? await placeAgree(group) : await place(row.strategy, group, row.cap);
+        const placed = (row.strategy === AGREE_STRATEGY || row.strategy === STATS_STRATEGY) ? await placeAgree(group) : await place(row.strategy, group, row.cap);
         const rows = Array.isArray(placed) ? placed : placed ? [placed] : [];
         placedAll.push(...rows);
       }
@@ -925,6 +938,9 @@ export function createBanker(options = {}) {
       label: leg.label || leg.market,
       grade: leg.market,
       odds: leg.odds,
+      reason: leg.reason || '',
+      league: leg.league || '',
+      confidence: Number.isFinite(Number(leg.confidence)) ? Number(leg.confidence) : null,
       kickMs: leg.kickMs || Date.parse(leg.kickoff || '') || 0,
       open: true,
     };
@@ -1040,6 +1056,134 @@ export function createBanker(options = {}) {
     save();
   }
 
+
+  async function loadStatsHistory(clock) {
+    const fromMs = clock - HISTORY_DAYS * 86400000;
+    const toMs = clock - 1;
+    let events = [];
+    try {
+      if (typeof options.pastMatches === 'function') {
+        events = (await options.pastMatches(fromMs, toMs)) || [];
+      }
+    } catch (error) {
+      log.error?.(`[codes] leaguestats archive: ${error instanceof Error ? error.message : error}`);
+    }
+    if (events.length < 80 && typeof options.loadPast === 'function') {
+      try {
+        const extra = (await options.loadPast(fromMs, toMs)) || [];
+        events = [...events, ...extra];
+      } catch (error) {
+        log.error?.(`[codes] leaguestats past feed: ${error instanceof Error ? error.message : error}`);
+      }
+    }
+    let histories = null;
+    try {
+      const upcoming = typeof options.coverage === 'function' ? options.coverage() || [] : [];
+      const ids = [...new Set(upcoming.flatMap((event) => [teamUid(event.homeId), teamUid(event.awayId)]).filter((id) => Number.isFinite(id)))];
+      if (typeof options.loadHistories === 'function' && ids.length) {
+        const loaded = await options.loadHistories(ids, { now: clock, fetchImpl });
+        histories = loaded?.histories || loaded || null;
+      }
+    } catch (error) {
+      log.error?.(`[codes] leaguestats history: ${error instanceof Error ? error.message : error}`);
+    }
+    return collectMatches({ events, histories, now: clock });
+  }
+
+  async function ensureLeagueStats(day) {
+    if (!bookEnabled || !request) return;
+    const id = day || isoDay(now());
+    const clock = now();
+    let fixtures = [];
+    try {
+      if (typeof options.statsBoard === 'function') {
+        fixtures = (await options.statsBoard()) || [];
+      } else if (typeof options.coverage === 'function') {
+        fixtures = todayEvents(options.coverage() || [], clock);
+      }
+    } catch (error) {
+      log.error?.(`[codes] leaguestats: ${error instanceof Error ? error.message : error}`);
+      return;
+    }
+    let history = [];
+    try {
+      if (typeof options.statsHistory === 'function') {
+        history = (await options.statsHistory(clock)) || [];
+      } else {
+        history = await loadStatsHistory(clock);
+      }
+    } catch (error) {
+      log.error?.(`[codes] leaguestats history: ${error instanceof Error ? error.message : error}`);
+      return;
+    }
+    state.ready = true;
+    const picked = pickFixtures(fixtures, history, { now: clock, requireOdds: true });
+    const open = picked.picks || [];
+    const bookedKeys = new Set();
+    for (const row of Object.values(state.codes)) {
+      if (row.strategy !== STATS_STRATEGY || !row.readOk || row.superseded) continue;
+      for (const leg of row.legs || []) bookedKeys.add(statsLegKey({ eventId: leg.eventId, market: leg.grade || leg.market }));
+    }
+    const fresh = freshStatsLegs(open, bookedKeys);
+    const key = slotKey(STATS_STRATEGY, 'daily', id);
+    if (!fresh.length) {
+      if (!Object.prototype.hasOwnProperty.call(state.order, key)) {
+        state.order[key] = [];
+        if (!open.length) {
+          const why = picked.notes?.length ? picked.notes[0] : 'no fixtures fit a league banker with a SportyBet price';
+          state.empty[key] = { closest: { match: 'League Stats', reason: why }, at: new Date(now()).toISOString() };
+        }
+        save();
+      }
+      return;
+    }
+    const placedAll = [];
+    for (const group of packStatsParts(fresh)) {
+      try {
+        const placed = await placeAgree(group);
+        placedAll.push(...placed);
+      } catch (error) {
+        log.error?.(`[codes] leaguestats book: ${error instanceof Error ? error.message : error}`);
+      }
+    }
+    if (!placedAll.length) {
+      if (!state.order[key]?.length) {
+        state.order[key] = [];
+        state.empty[key] = { closest: { match: 'League Stats', reason: 'the share booking did not return a code' }, at: new Date(now()).toISOString() };
+        save();
+      }
+      return;
+    }
+    const weekId = weekMonday(parseDay(id));
+    const existing = state.order[key] || [];
+    const startPart = existing.length;
+    for (const [index, placed] of placedAll.entries()) {
+      state.codes[placed.code] = {
+        code: placed.code,
+        strategy: STATS_STRATEGY,
+        slot: 'daily',
+        week: weekId,
+        day: id,
+        cap: null,
+        part: startPart + index + 1,
+        frozen: false,
+        seed: false,
+        readOk: true,
+        football: placed.football,
+        footballCode: placed.footballCode,
+        legs: placed.legs,
+        totalOdds: productOdds(placed.legs),
+        readAt: new Date(now()).toISOString(),
+        firstKick: Math.min(...placed.legs.map((leg) => leg.kickMs).filter(Boolean)),
+        lastKick: Math.max(...placed.legs.map((leg) => leg.kickMs).filter(Boolean)),
+      };
+      rememberNotice(state.codes[placed.code], 'booked');
+    }
+    state.order[key] = [...existing, ...placedAll.map((row) => row.code)];
+    delete state.empty[key];
+    save();
+  }
+
   async function tick() {
     if (busy || !request) return view();
     busy = true;
@@ -1077,6 +1221,7 @@ export function createBanker(options = {}) {
         await bookOutsideBox('week', openMonday, clock, openWeekEnd);
       }
       await queuedBothAgree(isoDay(clock));
+      await queuedLeagueStats(isoDay(clock));
       await rebookDrifted();
       await rebookDuplicateEvents();
       if (options.results?.settle) await options.results.settle();
@@ -1105,6 +1250,12 @@ export function createBanker(options = {}) {
     agreeLock = run.then(() => {}, () => {});
     return run;
   }
+  let statsLock = Promise.resolve();
+  function queuedLeagueStats(day) {
+    const run = statsLock.then(() => ensureLeagueStats(day), () => ensureLeagueStats(day));
+    statsLock = run.then(() => {}, () => {});
+    return run;
+  }
 
-  return { view, refresh, tick, ensureBothAgree: queuedBothAgree, drain, file, get state() { return state; } };
+  return { view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, drain, file, get state() { return state; } };
 }

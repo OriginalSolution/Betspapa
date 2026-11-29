@@ -234,12 +234,12 @@ export function CodesPage() {
   }
 
   if (strategy && data) {
-    const week = strategy.id === 'ladder'
-      ? {
-          parts: data.days.flatMap((iso) => data.dailies[iso]?.ladder?.parts || []),
-          empty: strategy.week.empty,
-        }
-      : strategy.week;
+    const week = strategy.week.parts.length
+      ? strategy.week
+      : {
+          parts: data.days.flatMap((iso) => data.dailies[iso]?.[strategy.id]?.parts || []),
+          empty: strategy.week.empty || strategy.today.empty,
+        };
     return (
       <div className="codes">
         <p className="code-family">{strategy.code} · {data.week.label}</p>
@@ -280,6 +280,7 @@ export function CodesPage() {
                   {leg.status !== 'open' && <em className={leg.status === 'lost' ? 'is-lost' : ''}>{leg.status}{leg.score ? ` ${leg.score}` : ''}</em>}
                   {leg.mismatch && <em className="is-lost">Mismatch</em>}
                 </div>
+                {leg.reason && <p className="code-leg-reason">{leg.reason}</p>}
               </div>
             ))}
           </section>
@@ -383,14 +384,14 @@ export function CodesPage() {
             const part = slot.parts[0];
             return (
               <article className="code-card" key={item.id}>
-                <div className="code-card-main">
+                <Link to={`/codes/${item.id}`} className="code-card-main">
                   <i>{item.code}</i>
                   <div>
                     <strong>{playCodeLabel(item.name)}</strong>
                     {part && <span>{codeText(part, part.status === 'lost' ? ` · lost (${part.settled} of ${part.legCount} settled)` : part.status === 'won' ? ' · won' : '')}</span>}
                     {part?.highRisk && <em>HIGH RISK</em>}
                   </div>
-                </div>
+                </Link>
                 {part && (canSeeCode(part.code, part.firstKick) ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />)}
                 {slot.parts.slice(1).map((extra, index) => (
                   <div className="code-today" key={extra.code}>
