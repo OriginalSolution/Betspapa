@@ -50,6 +50,17 @@ import {
   statsLegKey,
   todayEvents,
 } from './leagueStats.mjs';
+import {
+  SHIPPED_EXTRA,
+  extraLegKey,
+  extraPriceOf,
+  freshExtraLegs,
+  isExtraStrategy,
+  packExtraParts,
+  pickStrategy,
+  buildSafetySlip,
+  buildIndexes,
+} from './extraStrategies.mjs';
 import { teamUid } from './occurrence.mjs';
 import { hasDuplicateEvents, packCleanParts } from './packSlips.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
@@ -57,6 +68,10 @@ import { toSelection } from './selection.mjs';
 import { bookShare, readCode, readDesk, sameSelections } from './bankerRead.mjs';
 import { assemble, priceStillOk, productOdds } from './bankerRules.mjs';
 import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
+
+function isPackedDaily(id) {
+  return id === AGREE_STRATEGY || id === STATS_STRATEGY || isExtraStrategy(id);
+}
 
 function emptyState(now) {
   return {
@@ -360,8 +375,8 @@ export function createBanker(options = {}) {
     const key = slotKey(strategy.id, slot, id);
     const parts = shown(key).map(partOf);
     if (parts.length) return { parts, empty: '' };
-    if ((strategy.id === 'ladder' || strategy.id === AGREE_STRATEGY || strategy.id === STATS_STRATEGY) && slot === 'week') {
-      const name = strategy.id === AGREE_STRATEGY ? 'Both teams agree' : strategy.id === STATS_STRATEGY ? 'League Stats' : 'Ladder';
+    if ((strategy.id === 'ladder' || isPackedDaily(strategy.id)) && slot === 'week') {
+      const name = strategyById(strategy.id)?.name || strategy.id;
       return { parts: [], empty: `${name} has dailies only. There is no week code.` };
     }
     if (state.empty[key]?.closest) return { parts: [], empty: `0 qualified. Closest miss: ${state.empty[key].closest.match}, ${state.empty[key].closest.reason}.` };
@@ -514,7 +529,7 @@ export function createBanker(options = {}) {
   async function bookSlot(strategy, slot, id, fromMs, toMs) {
     if (!bookEnabled || !request) return;
     if (strategy === 'outsidebox') return bookOutsideBox(slot, id, fromMs, toMs);
-    if (strategy === AGREE_STRATEGY || strategy === STATS_STRATEGY) return;
+    if (isPackedDaily(strategy)) return;
     if (strategy === 'ladder' && slot === 'week') return;
     const key = slotKey(strategy, slot, id);
     if (Object.prototype.hasOwnProperty.call(state.order, key)) return;
@@ -627,7 +642,7 @@ export function createBanker(options = {}) {
     const seen = new Set();
     for (const row of Object.values(state.codes)) {
       if (!row.readOk || row.frozen || row.seed || row.superseded) continue;
-      if (row.strategy === 'outsidebox' || row.strategy === AGREE_STRATEGY || row.strategy === STATS_STRATEGY) continue;
+      if (row.strategy === 'outsidebox' || isPackedDaily(row.strategy)) continue;
       if (row.firstKick && row.firstKick <= now()) {
         row.frozen = true;
         continue;
@@ -706,12 +721,12 @@ export function createBanker(options = {}) {
         row.frozen = true;
         continue;
       }
-      const size = isUnder45Strategy(row.strategy) ? U45_PART : (row.strategy === 'outsidebox' ? OUTSIDE_PART : (row.strategy === AGREE_STRATEGY || row.strategy === STATS_STRATEGY ? 25 : row.legs.length));
+      const size = isUnder45Strategy(row.strategy) ? U45_PART : (row.strategy === 'outsidebox' ? OUTSIDE_PART : (isPackedDaily(row.strategy) ? 25 : row.legs.length));
       const groups = packCleanParts(row.legs, size);
       if (groups.length <= 1 && !hasDuplicateEvents(groups[0] || [])) continue;
       const placedAll = [];
       for (const group of groups) {
-        const placed = (row.strategy === AGREE_STRATEGY || row.strategy === STATS_STRATEGY) ? await placeAgree(group) : await place(row.strategy, group, row.cap);
+        const placed = isPackedDaily(row.strategy) ? await placeAgree(group) : await place(row.strategy, group, row.cap);
         const rows = Array.isArray(placed) ? placed : placed ? [placed] : [];
         placedAll.push(...rows);
       }
@@ -1192,6 +1207,130 @@ export function createBanker(options = {}) {
     save();
   }
 
+  function extraSkipWhy(picked, name) {
+    const counts = {};
+    for (const row of picked?.skipped || []) {
+      const reason = row.reason || 'skipped';
+      counts[reason] = (counts[reason] || 0) + 1;
+    }
+    const skip = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([reason, n]) => `${n} ${reason}`).slice(0, 3).join('; ');
+    return skip || picked?.notes?.[0] || `no fixtures fit ${name} with a SportyBet price`;
+  }
+
+  async function bookPackedDaily(strategyId, day, open, emptyWhy) {
+    const bookedKeys = new Set();
+    for (const row of Object.values(state.codes)) {
+      if (row.strategy !== strategyId || !row.readOk || row.superseded) continue;
+      for (const leg of row.legs || []) bookedKeys.add(extraLegKey({ eventId: leg.eventId, market: leg.grade || leg.market }));
+    }
+    const fresh = freshExtraLegs(open, bookedKeys);
+    const key = slotKey(strategyId, 'daily', day);
+    const name = strategyById(strategyId)?.name || strategyId;
+    if (!fresh.length) {
+      if (!(state.order[key] || []).length) {
+        state.order[key] = [];
+        if (!open.length && emptyWhy) {
+          state.empty[key] = { closest: { match: name, reason: emptyWhy }, at: new Date(now()).toISOString() };
+        }
+        save();
+      }
+      return [];
+    }
+    const placedAll = [];
+    for (const group of packExtraParts(fresh)) {
+      try {
+        placedAll.push(...await placeAgree(group));
+      } catch (error) {
+        log.error?.(`[codes] ${strategyId} book: ${error instanceof Error ? error.message : error}`);
+      }
+    }
+    if (!placedAll.length) {
+      if (!state.order[key]?.length) {
+        state.order[key] = [];
+        state.empty[key] = { closest: { match: name, reason: 'the share booking did not return a code' }, at: new Date(now()).toISOString() };
+        save();
+      }
+      return [];
+    }
+    const weekId = weekMonday(parseDay(day));
+    const existing = state.order[key] || [];
+    const startPart = existing.length;
+    for (const [index, placed] of placedAll.entries()) {
+      state.codes[placed.code] = {
+        code: placed.code,
+        strategy: strategyId,
+        slot: 'daily',
+        week: weekId,
+        day,
+        cap: null,
+        part: startPart + index + 1,
+        frozen: false,
+        seed: false,
+        readOk: true,
+        football: placed.football,
+        footballCode: placed.footballCode,
+        legs: placed.legs,
+        totalOdds: productOdds(placed.legs),
+        readAt: new Date(now()).toISOString(),
+        firstKick: Math.min(...placed.legs.map((leg) => leg.kickMs).filter(Boolean)),
+        lastKick: Math.max(...placed.legs.map((leg) => leg.kickMs).filter(Boolean)),
+      };
+      rememberNotice(state.codes[placed.code], 'booked');
+    }
+    state.order[key] = [...existing, ...placedAll.map((row) => row.code)];
+    delete state.empty[key];
+    save();
+    return placedAll;
+  }
+
+  async function ensureExtraStrategies(day) {
+    if (!bookEnabled || !request) return;
+    const id = day || isoDay(now());
+    const clock = now();
+    let fixtures = [];
+    try {
+      if (typeof options.extraBoard === 'function') {
+        fixtures = (await options.extraBoard()) || [];
+      } else if (typeof options.statsBoard === 'function') {
+        fixtures = (await options.statsBoard()) || [];
+      } else if (typeof options.coverage === 'function') {
+        fixtures = todayEvents(options.coverage() || [], clock);
+      }
+    } catch (error) {
+      log.error?.(`[codes] extra strategies: ${error instanceof Error ? error.message : error}`);
+      return;
+    }
+    let history = [];
+    try {
+      if (typeof options.statsHistory === 'function') {
+        history = (await options.statsHistory(clock)) || [];
+      } else {
+        history = await loadStatsHistory(clock);
+      }
+    } catch (error) {
+      log.error?.(`[codes] extra strategies history: ${error instanceof Error ? error.message : error}`);
+      return;
+    }
+    state.ready = true;
+    const indexes = buildIndexes(history);
+    const priceOf = (event, market) => extraPriceOf(event, market);
+    const combined = [];
+    for (const row of SHIPPED_EXTRA) {
+      if (row.id === 'safety') continue;
+      let picked;
+      try {
+        picked = pickStrategy(row.id, fixtures, indexes, { now: clock, requireOdds: true, priceOf, keepSkipped: true });
+      } catch (error) {
+        log.error?.(`[codes] ${row.id}: ${error instanceof Error ? error.message : error}`);
+        continue;
+      }
+      await bookPackedDaily(row.id, id, picked.picks || [], extraSkipWhy(picked, row.name));
+      combined.push(...(picked.picks || []));
+    }
+    const safety = buildSafetySlip(combined);
+    await bookPackedDaily('safety', id, safety, safety.length ? '' : 'no 90%+ legs from Fortress home, Late goals, or Women’s & youth');
+  }
+
   async function tick() {
     if (busy || !request) return view();
     busy = true;
@@ -1230,6 +1369,7 @@ export function createBanker(options = {}) {
       }
       await queuedBothAgree(isoDay(clock));
       await queuedLeagueStats(isoDay(clock));
+      await queuedExtraStrategies(isoDay(clock));
       await rebookDrifted();
       await rebookDuplicateEvents();
       if (options.results?.settle) await options.results.settle();
@@ -1264,6 +1404,12 @@ export function createBanker(options = {}) {
     statsLock = run.then(() => {}, () => {});
     return run;
   }
+  let extraLock = Promise.resolve();
+  function queuedExtraStrategies(day) {
+    const run = extraLock.then(() => ensureExtraStrategies(day), () => ensureExtraStrategies(day));
+    extraLock = run.then(() => {}, () => {});
+    return run;
+  }
 
-  return { view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, drain, file, get state() { return state; } };
+  return { view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, ensureExtraStrategies: queuedExtraStrategies, drain, file, get state() { return state; } };
 }

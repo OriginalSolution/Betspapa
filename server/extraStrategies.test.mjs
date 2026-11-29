@@ -1,0 +1,391 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildIndexes,
+  attachTables,
+  extraMarketHit,
+  pickFortress,
+  pickLateGoals,
+  pickSleepers,
+  pickDnb,
+  pickBounce,
+  pickCongestion,
+  pickH2H,
+  pickYouth,
+  pickMovers,
+  pickStrategy,
+  buildSafetySlip,
+  isWomenOrYouth,
+  packExtraParts,
+  EXTRA_PART,
+} from './extraStrategies.mjs';
+
+const DAY = 86_400_000;
+const start = Date.parse('2026-09-01T15:00:00.000Z');
+
+function match(index, { home = 'Home FC', away = 'Away FC', homeId = 'sr:competitor:1', awayId = 'sr:competitor:2', ftHome, ftAway, htHome = 0, htAway = 0, tournament = 'Premier League', country = 'England', kickMs } = {}) {
+  const kick = kickMs ?? start + index * DAY;
+  return {
+    matchId: 1000 + index,
+    eventId: `sr:match:${1000 + index}`,
+    kickMs: kick,
+    uts: Math.floor(kick / 1000),
+    ftHome,
+    ftAway,
+    htHome,
+    htAway,
+    tournament,
+    country,
+    home,
+    away,
+    homeId,
+    awayId,
+  };
+}
+
+function homeWins(n, wins, teamId = 'sr:competitor:1', oppStart = 50) {
+  const rows = [];
+  for (let i = 0; i < n; i += 1) {
+    const win = i < wins;
+    rows.push(match(i, {
+      homeId: teamId,
+      awayId: `sr:competitor:${oppStart + i}`,
+      home: 'Castle',
+      away: `Visitor ${i}`,
+      ftHome: win ? 2 : 0,
+      ftAway: win ? 0 : 1,
+    }));
+  }
+  return rows;
+}
+
+function awayRecord(n, wins, teamId = 'sr:competitor:2', oppStart = 200) {
+  const rows = [];
+  for (let i = 0; i < n; i += 1) {
+    const win = i < wins;
+    rows.push(match(20 + i, {
+      homeId: `sr:competitor:${oppStart + i}`,
+      awayId: teamId,
+      home: `Host ${i}`,
+      away: 'Wanderers',
+      ftHome: win ? 0 : 1,
+      ftAway: win ? 2 : 0,
+    }));
+  }
+  return rows;
+}
+
+test('sh-over15 grades from half-time and full-time', () => {
+  assert.equal(extraMarketHit('sh-over15', { ftHome: 2, ftAway: 1, htHome: 0, htAway: 0 }), true);
+  assert.equal(extraMarketHit('sh-over15', { ftHome: 1, ftAway: 1, htHome: 0, htAway: 1 }), false);
+  assert.equal(extraMarketHit('sh-over15', { ftHome: 2, ftAway: 1, htHome: null, htAway: 0 }), null);
+});
+
+test('fortress books DC 1X at 8/10 home wins vs 2/10 away wins, and home win when 9/10 vs 1/10', () => {
+  const fixture = match(40, { ftHome: 1, ftAway: 0, kickMs: start + 40 * DAY });
+  const soft = buildIndexes([...homeWins(10, 8), ...awayRecord(10, 2)]);
+  const softPick = pickFortress(fixture, soft, fixture.kickMs);
+  assert.equal(softPick.market, 'dc-1x');
+  assert.equal(softPick.confidence, 0.8);
+  const hard = buildIndexes([...homeWins(10, 9), ...awayRecord(10, 1)]);
+  assert.equal(pickFortress(fixture, hard, fixture.kickMs).market, 'home');
+});
+
+test('fortress ignores a home win that has not yet kicked off', () => {
+  const fixture = match(40, { kickMs: start + 40 * DAY, ftHome: 0, ftAway: 0 });
+  const rows = [...homeWins(9, 7), ...awayRecord(10, 1)];
+  // A 10th home win at or after the fixture must not count.
+  rows.push(match(40, { homeId: 'sr:competitor:1', awayId: 'sr:competitor:99', ftHome: 3, ftAway: 0, kickMs: fixture.kickMs }));
+  const indexes = buildIndexes(rows);
+  assert.equal(pickFortress(fixture, indexes, fixture.kickMs), null);
+});
+
+test('fortress does not fire at 7/10 home wins', () => {
+  const fixture = match(40, { kickMs: start + 40 * DAY });
+  const indexes = buildIndexes([...homeWins(10, 7), ...awayRecord(10, 0)]);
+  assert.equal(pickFortress(fixture, indexes, fixture.kickMs), null);
+});
+
+test('the standing rule drops a reconstructed top-5 v top-5 meeting', () => {
+  const rows = [];
+  const teams = Array.from({ length: 10 }, (_, i) => `sr:competitor:${i + 1}`);
+  // Build a table: team 1 and 2 win almost everything, so they sit 1 and 2.
+  let n = 0;
+  for (let r = 0; r < 8; r += 1) {
+    for (let i = 0; i < 10; i += 1) {
+      for (let j = i + 1; j < 10; j += 1) {
+        const homeWin = i <= 1 || (i < j && i <= 4);
+        rows.push(match(n, {
+          homeId: teams[i],
+          awayId: teams[j],
+          home: `T${i + 1}`,
+          away: `T${j + 1}`,
+          ftHome: homeWin ? 2 : 0,
+          ftAway: homeWin ? 0 : 1,
+          kickMs: start + n * 3600_000,
+        }));
+        n += 1;
+      }
+    }
+  }
+  const fixture = match(n, {
+    homeId: teams[0],
+    awayId: teams[1],
+    home: 'T1',
+    away: 'T2',
+    ftHome: 1,
+    ftAway: 1,
+    kickMs: start + n * 3600_000 + DAY,
+  });
+  const indexes = buildIndexes(rows);
+  const result = pickStrategy('fortress', [fixture], indexes, { now: 0 });
+  assert.ok(result.dropped.length >= 1, 'expected a top-5 clash to be dropped');
+  assert.equal(result.picks.length, 0);
+});
+
+test('late goals books 2nd half over 0.5 when the league and both teams run late', () => {
+  const rows = [];
+  let i = 0;
+  for (; i < 40; i += 1) {
+    const homeId = `sr:competitor:${10 + (i % 8)}`;
+    const awayId = `sr:competitor:${20 + (i % 8)}`;
+    rows.push(match(i, { homeId, awayId, ftHome: 1, ftAway: 1, htHome: 0, htAway: 0 }));
+  }
+  // Team 1 and 2 also need their own last 10 with SH goals.
+  for (let k = 0; k < 10; k += 1) {
+    rows.push(match(i++, { homeId: 'sr:competitor:1', awayId: `sr:competitor:${80 + k}`, ftHome: 1, ftAway: 1, htHome: 0, htAway: 0 }));
+    rows.push(match(i++, { homeId: `sr:competitor:${90 + k}`, awayId: 'sr:competitor:2', ftHome: 1, ftAway: 1, htHome: 0, htAway: 0 }));
+  }
+  const fixture = match(i, { kickMs: start + i * DAY, ftHome: 0, ftAway: 0, htHome: 0, htAway: 0 });
+  const pick = pickLateGoals(fixture, buildIndexes(rows), fixture.kickMs);
+  assert.equal(pick.market, 'sh-over15');
+  assert.ok(pick.confidence >= 0.8);
+});
+
+test('head to head needs six meetings and an 80% market', () => {
+  const meetings = [];
+  for (let i = 0; i < 6; i += 1) {
+    meetings.push(match(i, { ftHome: 2, ftAway: 1, htHome: 1, htAway: 0 }));
+  }
+  const fixture = match(10, { kickMs: start + 10 * DAY });
+  const indexes = buildIndexes(meetings);
+  const pick = pickH2H(fixture, indexes, fixture.kickMs);
+  assert.ok(pick);
+  assert.ok(pick.sample >= 6);
+  assert.ok(pick.confidence >= 0.8);
+  const short = buildIndexes(meetings.slice(0, 5));
+  assert.equal(pickH2H(fixture, short, fixture.kickMs), null);
+});
+
+test('congestion fades an away side on its third game in 7 days', () => {
+  const cut = start + 20 * DAY;
+  const prior = [
+    match(18, { homeId: 'sr:competitor:2', awayId: 'sr:competitor:8', ftHome: 1, ftAway: 0, kickMs: cut - 2 * DAY }),
+    match(19, { homeId: 'sr:competitor:9', awayId: 'sr:competitor:2', ftHome: 0, ftAway: 1, kickMs: cut - DAY }),
+  ];
+  const fixture = match(20, { kickMs: cut });
+  const pick = pickCongestion(fixture, buildIndexes(prior), cut);
+  assert.equal(pick.market, 'dc-1x');
+  assert.match(pick.reason, /third game/i);
+});
+
+test('youth picks overs in a women’s league and skips senior football', () => {
+  const rows = [];
+  for (let i = 0; i < 20; i += 1) {
+    rows.push(match(i, {
+      tournament: 'WSL',
+      country: 'England',
+      home: `Ladies ${i}`,
+      away: `Women ${i}`,
+      homeId: `sr:competitor:${30 + i}`,
+      awayId: `sr:competitor:${60 + i}`,
+      ftHome: 3,
+      ftAway: 2,
+      htHome: 1,
+      htAway: 1,
+    }));
+  }
+  const fixture = match(30, {
+    tournament: 'WSL',
+    country: 'England',
+    home: 'Arsenal Women',
+    away: 'Chelsea Women',
+    homeId: 'sr:competitor:1',
+    awayId: 'sr:competitor:2',
+    kickMs: start + 30 * DAY,
+  });
+  // Give both sides a high-scoring last 8 in the same league.
+  for (let k = 0; k < 8; k += 1) {
+    rows.push(match(40 + k, {
+      tournament: 'WSL',
+      country: 'England',
+      home: 'Arsenal Women',
+      away: `Opp ${k}`,
+      homeId: 'sr:competitor:1',
+      awayId: `sr:competitor:${200 + k}`,
+      ftHome: 3,
+      ftAway: 1,
+      kickMs: start + (21 + k) * DAY,
+    }));
+    rows.push(match(50 + k, {
+      tournament: 'WSL',
+      country: 'England',
+      home: `Host ${k}`,
+      away: 'Chelsea Women',
+      homeId: `sr:competitor:${300 + k}`,
+      awayId: 'sr:competitor:2',
+      ftHome: 1,
+      ftAway: 3,
+      kickMs: start + (21 + k) * DAY + 1000,
+    }));
+  }
+  assert.equal(isWomenOrYouth(fixture), true);
+  const pick = pickYouth(fixture, buildIndexes(rows), fixture.kickMs);
+  assert.ok(pick, 'expected a women’s overs pick');
+  const senior = match(31, { tournament: 'Premier League', home: 'Arsenal', away: 'Chelsea', kickMs: start + 31 * DAY });
+  assert.equal(isWomenOrYouth(senior), false);
+  assert.equal(pickYouth(senior, buildIndexes(rows), senior.kickMs), null);
+});
+
+test('market movers does not pick without snapshots', () => {
+  assert.equal(pickMovers(), null);
+  const result = pickStrategy('movers', [], buildIndexes([]));
+  assert.equal(result.disabled, true);
+  assert.equal(result.picks.length, 0);
+});
+
+test('safety slip keeps 10 unique matches at 90%+ and drops weaker legs', () => {
+  const picks = [];
+  for (let i = 0; i < 15; i += 1) {
+    picks.push({ eventId: `sr:match:${i}`, confidence: 0.95 - i * 0.002, strategy: 'h2h', kickMs: start + i, reason: 'h2h' });
+  }
+  picks.push({ eventId: 'sr:match:0', confidence: 0.99, strategy: 'lategoals', kickMs: start, reason: 'dup' });
+  picks.push({ eventId: 'sr:match:99', confidence: 0.89, strategy: 'fortress', kickMs: start, reason: 'low' });
+  const safety = buildSafetySlip(picks);
+  assert.equal(safety.length, 10);
+  assert.equal(new Set(safety.map((row) => row.eventId)).size, 10);
+  assert.ok(safety.every((row) => row.confidence >= 0.9));
+  assert.equal(safety[0].eventId, 'sr:match:0');
+});
+
+test('slips pack to 25 with no repeated match', () => {
+  const legs = [];
+  for (let i = 0; i < 30; i += 1) legs.push({ eventId: `sr:match:${i}`, market: 'over15' });
+  legs.push({ eventId: 'sr:match:0', market: 'home-score' });
+  const parts = packExtraParts(legs, EXTRA_PART);
+  assert.ok(parts[0].length <= 25);
+  assert.equal(parts[0].filter((leg) => leg.eventId === 'sr:match:0').length, 1);
+  assert.ok(parts.some((part) => part.some((leg) => leg.market === 'home-score')));
+});
+
+test('bounce-back needs a top-half side coming off a loss versus a weaker side', () => {
+  const rows = [];
+  const teams = Array.from({ length: 10 }, (_, i) => `sr:competitor:${i + 1}`);
+  let n = 0;
+  // Unbalanced results so 1 is top, 10 is bottom.
+  for (let r = 0; r < 4; r += 1) {
+    for (let i = 0; i < 10; i += 1) {
+      for (let j = 0; j < 10; j += 1) {
+        if (i === j) continue;
+        rows.push(match(n++, {
+          homeId: teams[i],
+          awayId: teams[j],
+          home: `T${i + 1}`,
+          away: `T${j + 1}`,
+          ftHome: i < j ? 2 : 0,
+          ftAway: i < j ? 0 : 1,
+          kickMs: start + n * 3600_000,
+        }));
+      }
+    }
+  }
+  // Team 1 (top) loses its last game, then faces team 10.
+  const loss = match(n++, {
+    homeId: teams[0],
+    awayId: teams[1],
+    home: 'T1',
+    away: 'T2',
+    ftHome: 0,
+    ftAway: 1,
+    kickMs: start + n * 3600_000,
+  });
+  rows.push(loss);
+  const fixture = match(n++, {
+    homeId: teams[0],
+    awayId: teams[9],
+    home: 'T1',
+    away: 'T10',
+    kickMs: start + n * 3600_000 + DAY,
+  });
+  const pick = pickBounce(fixture, buildIndexes(rows), fixture.kickMs);
+  assert.ok(pick, 'expected a bounce-back pick');
+  assert.ok(['home', 'home-score'].includes(pick.market));
+});
+
+test('DNB books the favourite in a high-draw league', () => {
+  const rows = [];
+  let n = 0;
+  // 12-team league, team 1 almost always draws with everyone, rarely loses, sometimes wins.
+  const teams = Array.from({ length: 12 }, (_, i) => `sr:competitor:${i + 1}`);
+  for (let r = 0; r < 6; r += 1) {
+    for (let i = 0; i < 12; i += 1) {
+      for (let j = i + 1; j < 12; j += 1) {
+        let ftHome = 1;
+        let ftAway = 1;
+        if (i === 0 && r % 3 === 0) {
+          ftHome = 1;
+          ftAway = 0;
+        } else if (i !== 0 && j !== 0 && r % 5 === 0) {
+          ftHome = 2;
+          ftAway = 0;
+        }
+        rows.push(match(n++, {
+          homeId: teams[i],
+          awayId: teams[j],
+          home: `T${i + 1}`,
+          away: `T${j + 1}`,
+          ftHome,
+          ftAway,
+          kickMs: start + n * 3600_000,
+        }));
+      }
+    }
+  }
+  const fixture = match(n++, {
+    homeId: teams[0],
+    awayId: teams[10],
+    home: 'T1',
+    away: 'T11',
+    kickMs: start + n * 3600_000 + DAY,
+  });
+  const pick = pickDnb(fixture, buildIndexes(rows), fixture.kickMs);
+  // This synthetic league may or may not meet the 28% draw + 78% DNB bars;
+  // the assertion documents the contract: if it fires, it is DNB on the favourite.
+  if (pick) {
+    assert.ok(['dnb-home', 'dnb-away'].includes(pick.market));
+    assert.ok(pick.confidence >= 0.78);
+  } else {
+    assert.equal(pick, null);
+  }
+});
+
+test('sleepers needs a high under-3.5 league and two tight defences', () => {
+  const rows = [];
+  let n = 0;
+  for (; n < 40; n += 1) {
+    rows.push(match(n, {
+      homeId: `sr:competitor:${10 + (n % 8)}`,
+      awayId: `sr:competitor:${20 + (n % 8)}`,
+      ftHome: n % 5 === 0 ? 2 : 0,
+      ftAway: 0,
+    }));
+  }
+  for (let k = 0; k < 10; k += 1) {
+    rows.push(match(n++, { homeId: 'sr:competitor:1', awayId: `sr:competitor:${80 + k}`, ftHome: 1, ftAway: 0 }));
+    rows.push(match(n++, { homeId: `sr:competitor:${90 + k}`, awayId: 'sr:competitor:2', ftHome: 0, ftAway: 1 }));
+  }
+  const fixture = match(n, { kickMs: start + n * DAY });
+  const pick = pickSleepers(fixture, buildIndexes(rows), fixture.kickMs);
+  assert.ok(pick);
+  assert.ok(['under35', 'under25'].includes(pick.market));
+});

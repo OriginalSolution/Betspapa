@@ -1,0 +1,901 @@
+/**
+ * Extra Codes strategies (S11+). Each picker uses only matches that kicked
+ * off before the fixture, so a backtest has no lookahead.
+ */
+import { isCupLeague, isSenior, dropReason } from './bankerFilters.mjs';
+import { marketHit as baseMarketHit, leagueKeyOf, displayLeague, matchesBefore, oddsKeyFor } from './leagueStats.mjs';
+import { excludeTableClashes, standingsNotes, MIN_TABLE_SIZE } from './standingsFilter.mjs';
+import { packCleanParts } from './packSlips.mjs';
+import { teamUid } from './occurrence.mjs';
+import { labelFor } from './occurrence.mjs';
+
+export const EXTRA_PART = 25;
+export const SAFETY_SIZE = 10;
+export const SAFETY_MIN_CONF = 0.9;
+export const BASELINE_RATE = 0.74;
+
+export const EXTRA_STRATEGIES = [
+  { id: 'fortress', code: 'S11', name: 'Fortress home', week: false },
+  { id: 'lategoals', code: 'S12', name: 'Late goals', week: false },
+  { id: 'sleepers', code: 'S13', name: 'Defensive sleepers', week: false },
+  { id: 'dnb', code: 'S14', name: 'Draw no bet', week: false },
+  { id: 'bounce', code: 'S15', name: 'Bounce-back', week: false },
+  { id: 'congestion', code: 'S16', name: 'Fixture congestion', week: false },
+  { id: 'movers', code: 'S17', name: 'Market movers', week: false },
+  { id: 'h2h', code: 'S18', name: 'Head to head', week: false },
+  { id: 'youth', code: 'S19', name: 'Women’s & youth', week: false },
+  { id: 'safety', code: 'S20', name: 'Safety slip', week: false },
+];
+
+export const EXTRA_BY_ID = new Map(EXTRA_STRATEGIES.map((row) => [row.id, row]));
+
+/** Live Codes slots for the strategies that beat the 74% baseline. */
+export const SHIPPED_EXTRA = [
+  { id: 'fortress', code: 'S11', name: 'Fortress home', week: false },
+  { id: 'lategoals', code: 'S12', name: 'Late goals', week: false },
+  { id: 'youth', code: 'S13', name: 'Women’s & youth', week: false },
+  { id: 'safety', code: 'S14', name: 'Safety slip', week: false },
+];
+export const SHIPPED_EXTRA_IDS = SHIPPED_EXTRA.map((row) => row.id);
+export const EXTRA_MIN_ODDS = 1.18;
+
+export function isExtraStrategy(id) {
+  return SHIPPED_EXTRA_IDS.includes(id);
+}
+
+export function extraOddsKey(market) {
+  if (market === 'sh-over15') return 'sh-over-15';
+  return oddsKeyFor(market);
+}
+
+export function extraPriceOf(event, market) {
+  const key = extraOddsKey(market);
+  const odds = event?.odds || {};
+  const value = Number(key && odds[key]);
+  return Number.isFinite(value) && value > 1 ? value : 0;
+}
+
+const JUNK_RE = /srl|simulated|esoccer|e-?football|virtual/i;
+const WEEK_MS = 7 * 86_400_000;
+
+const H2H_MARKETS = [
+  'over15', 'over25', 'under35', 'under25', 'btts', 'btts-no',
+  'over05', 'sh-over05', 'dc-12', 'home-score', 'away-score', 'dc-1x', 'dc-x2', 'home', 'away',
+];
+
+export function extraMarketHit(market, match) {
+  if (market === 'sh-over15') {
+    const h = Number(match?.ftHome);
+    const a = Number(match?.ftAway);
+    if (!Number.isFinite(h) || !Number.isFinite(a) || match?.htHome == null || match?.htAway == null) return null;
+    const htH = Number(match.htHome);
+    const htA = Number(match.htAway);
+    if (!Number.isFinite(htH) || !Number.isFinite(htA)) return null;
+    return h + a - (htH + htA) > 1.5;
+  }
+  return baseMarketHit(market, match);
+}
+
+export function extraMarketLabel(market) {
+  if (market === 'sh-over15') return '2nd half over 1.5';
+  if (market === 'sh-over05') return '2nd half over 0.5';
+  if (market === 'dnb-home') return 'Home DNB';
+  if (market === 'dnb-away') return 'Away DNB';
+  if (market === 'dc-1x') return 'DC 1X';
+  if (market === 'dc-x2') return 'DC X2';
+  return labelFor(market) || market;
+}
+
+export function uidKey(value) {
+  const id = teamUid(value);
+  return Number.isFinite(id) ? String(id) : '';
+}
+
+export function pairKey(left, right) {
+  const a = uidKey(left);
+  const b = uidKey(right);
+  if (!a || !b || a === b) return '';
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+function isJunk(event) {
+  const blob = `${event?.country || ''} ${event?.tournament || event?.league || ''} ${event?.home || ''} ${event?.away || ''}`;
+  return JUNK_RE.test(blob);
+}
+
+export function isWomenOrYouth(event) {
+  if (isJunk(event)) return false;
+  return Boolean(dropReason(event?.country, event?.tournament || event?.league, event?.home, event?.away));
+}
+
+function kickMsOf(row) {
+  if (Number.isFinite(row?.kickMs)) return row.kickMs;
+  const parsed = Date.parse(row?.kickoff || '');
+  if (Number.isFinite(parsed)) return parsed;
+  if (Number.isFinite(row?.uts) && row.uts > 0) return row.uts * 1000;
+  return 0;
+}
+
+function dayKey(ms) {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function startOfDay(ms) {
+  return Date.parse(`${dayKey(ms)}T00:00:00.000Z`);
+}
+
+function memoGet(indexes, key, fn) {
+  if (!indexes.memo) indexes.memo = new Map();
+  if (indexes.memo.has(key)) return indexes.memo.get(key);
+  const value = fn();
+  indexes.memo.set(key, value);
+  return value;
+}
+
+function cachedLeagueRate(indexes, event, cutMs, market, minSample) {
+  const cut = startOfDay(cutMs);
+  const key = `rate|${leagueKeyOf(event)}|${dayKey(cutMs)}|${market}|${minSample}`;
+  return memoGet(indexes, key, () => rateOf(before(indexes.byLeague.get(leagueKeyOf(event)) || [], cut), market, { minSample }));
+}
+
+function before(rows, cutMs) {
+  const cut = Number(cutMs);
+  if (!Number.isFinite(cut)) return [];
+  const list = rows || [];
+  // list is sorted ascending by kickMs
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid].kickMs < cut) lo = mid + 1;
+    else hi = mid;
+  }
+  return list.slice(0, lo);
+}
+
+function lastN(rows, n) {
+  return rows.length <= n ? rows : rows.slice(rows.length - n);
+}
+
+function pointsFor(match, teamId) {
+  const home = uidKey(match.homeId) === uidKey(teamId);
+  const scored = home ? match.ftHome : match.ftAway;
+  const conceded = home ? match.ftAway : match.ftHome;
+  if (!Number.isFinite(scored) || !Number.isFinite(conceded)) return null;
+  return scored > conceded ? 3 : scored === conceded ? 1 : 0;
+}
+
+function wonBy(match, teamId) {
+  const pts = pointsFor(match, teamId);
+  return pts === 3;
+}
+
+function lostBy(match, teamId) {
+  const pts = pointsFor(match, teamId);
+  return pts === 0;
+}
+
+function teamIsHome(match, teamId) {
+  return uidKey(match.homeId) === uidKey(teamId);
+}
+
+export function venueRows(rows, teamId, home) {
+  const want = uidKey(teamId);
+  return (rows || []).filter((row) => {
+    if (row?.neutral) return false;
+    const isHome = uidKey(row.homeId) === want;
+    if (uidKey(row.awayId) !== want && !isHome) return false;
+    return home ? isHome : !isHome;
+  });
+}
+
+export function formRecord(rows, teamId, n = 10) {
+  const sample = lastN(rows || [], n);
+  let wins = 0;
+  let draws = 0;
+  let losses = 0;
+  let gf = 0;
+  let ga = 0;
+  let pts = 0;
+  for (const row of sample) {
+    const home = teamIsHome(row, teamId);
+    const scored = home ? row.ftHome : row.ftAway;
+    const conceded = home ? row.ftAway : row.ftHome;
+    if (!Number.isFinite(scored) || !Number.isFinite(conceded)) continue;
+    gf += scored;
+    ga += conceded;
+    if (scored > conceded) {
+      wins += 1;
+      pts += 3;
+    } else if (scored === conceded) {
+      draws += 1;
+      pts += 1;
+    } else losses += 1;
+  }
+  const played = wins + draws + losses;
+  return {
+    played,
+    wins,
+    draws,
+    losses,
+    gf,
+    ga,
+    pts,
+    ppg: played ? pts / played : null,
+    winRate: played ? wins / played : null,
+  };
+}
+
+export function rateOf(rows, market, { minSample = 1 } = {}) {
+  let hits = 0;
+  let sample = 0;
+  for (const row of rows || []) {
+    const value = extraMarketHit(market, row);
+    if (value == null) continue;
+    sample += 1;
+    if (value) hits += 1;
+  }
+  if (sample < minSample) return null;
+  return { hits, sample, rate: hits / sample };
+}
+
+/** Running league tables from finished matches, no lookahead. */
+export function buildLeagueTables(matches) {
+  const byLeague = new Map();
+  for (const row of matches || []) {
+    const key = leagueKeyOf(row);
+    if (!key || isCupLeague(row.tournament || row.league || '')) continue;
+    const list = byLeague.get(key) || [];
+    list.push(row);
+    byLeague.set(key, list);
+  }
+  const cursors = new Map();
+  for (const [key, list] of byLeague) {
+    list.sort((a, b) => a.kickMs - b.kickMs || String(a.matchId).localeCompare(String(b.matchId)));
+    cursors.set(key, list);
+  }
+  return cursors;
+}
+
+function tableFromRows(rows, event, cutMs) {
+  const stats = new Map();
+  const bump = (id, scored, conceded) => {
+    if (!id) return;
+    const row = stats.get(id) || { p: 0, gf: 0, ga: 0, pts: 0 };
+    row.p += 1;
+    row.gf += scored;
+    row.ga += conceded;
+    row.pts += scored > conceded ? 3 : scored === conceded ? 1 : 0;
+    stats.set(id, row);
+  };
+  for (const match of rows) {
+    if (match.kickMs >= cutMs) break;
+    const home = uidKey(match.homeId);
+    const away = uidKey(match.awayId);
+    if (!home || !away || !Number.isFinite(match.ftHome) || !Number.isFinite(match.ftAway)) continue;
+    bump(home, match.ftHome, match.ftAway);
+    bump(away, match.ftAway, match.ftHome);
+  }
+  if (stats.size < MIN_TABLE_SIZE) return null;
+  const ranked = [...stats.entries()].map(([id, row]) => ({ id, ...row, gd: row.gf - row.ga }));
+  ranked.sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf || a.id.localeCompare(b.id));
+  const pos = new Map(ranked.map((row, index) => [row.id, index + 1]));
+  const home = pos.get(uidKey(event.homeId));
+  const away = pos.get(uidKey(event.awayId));
+  if (!home || !away) return null;
+  return { hpos: home, apos: away, tableN: ranked.length };
+}
+
+export function tableAt(cursors, event, cutMs) {
+  const key = leagueKeyOf(event);
+  const rows = cursors.get(key);
+  if (!rows?.length) return null;
+  const cut = Number(cutMs) || kickMsOf(event);
+  const cacheKey = `tbl|${key}|${cut}|${uidKey(event.homeId)}|${uidKey(event.awayId)}`;
+  // tableAt is also used while indexes.memo may not exist yet (during build).
+  if (cursors.memo?.has(cacheKey)) return cursors.memo.get(cacheKey);
+  const table = tableFromRows(rows, event, cut);
+  if (cursors.memo) cursors.memo.set(cacheKey, table);
+  return table;
+}
+
+export function attachTables(events, cursors) {
+  return (events || []).map((event) => {
+    if (event?.hpos && event?.apos && event?.tableN) return event;
+    const table = tableAt(cursors, event, kickMsOf(event));
+    if (!table) return event;
+    return { ...event, ...table };
+  });
+}
+
+export function buildIndexes(matches) {
+  const list = [...(matches || [])].sort((a, b) => a.kickMs - b.kickMs || String(a.matchId).localeCompare(String(b.matchId)));
+  const byLeague = new Map();
+  const byTeam = new Map();
+  const byPair = new Map();
+  const byId = new Map();
+  for (const row of list) {
+    if (row.matchId != null) byId.set(String(row.matchId), row);
+    if (row.eventId) byId.set(String(row.eventId), row);
+    const league = leagueKeyOf(row);
+    if (league) {
+      const rows = byLeague.get(league) || [];
+      rows.push(row);
+      byLeague.set(league, rows);
+    }
+    for (const id of [uidKey(row.homeId), uidKey(row.awayId)]) {
+      if (!id) continue;
+      const rows = byTeam.get(id) || [];
+      rows.push(row);
+      byTeam.set(id, rows);
+    }
+    const pair = pairKey(row.homeId, row.awayId);
+    if (pair) {
+      const rows = byPair.get(pair) || [];
+      rows.push(row);
+      byPair.set(pair, rows);
+    }
+  }
+  const tables = buildLeagueTables(list);
+  const indexes = { matches: list, byLeague, byTeam, byPair, byId, tables, memo: new Map() };
+  tables.memo = indexes.memo;
+  return indexes;
+}
+
+function teamRows(indexes, teamId, cutMs) {
+  return before(indexes.byTeam.get(uidKey(teamId)) || [], cutMs);
+}
+
+function leagueRows(indexes, event, cutMs) {
+  return before(indexes.byLeague.get(leagueKeyOf(event)) || [], cutMs);
+}
+
+export function meetingsBefore(indexes, homeId, awayId, cutMs) {
+  return before(indexes.byPair.get(pairKey(homeId, awayId)) || [], cutMs);
+}
+
+function pickShape(event, market, { confidence, reason, sample, hits, strategy }) {
+  const kick = kickMsOf(event);
+  return {
+    eventId: event.eventId || (Number.isFinite(event.matchId) ? `sr:match:${event.matchId}` : ''),
+    home: event.home || '',
+    away: event.away || '',
+    homeId: event.homeId || '',
+    awayId: event.awayId || '',
+    league: displayLeague(event),
+    country: event.country || '',
+    kickoff: kick ? new Date(kick).toISOString() : event.kickoff || '',
+    kickMs: kick,
+    market,
+    label: extraMarketLabel(market),
+    grade: market,
+    confidence,
+    sample: sample ?? null,
+    hits: hits ?? null,
+    reason,
+    strategy,
+    match: `${event.home || ''} vs ${event.away || ''}`.replace(/\s+/g, ' ').trim(),
+    hpos: event.hpos || null,
+    apos: event.apos || null,
+    tableN: event.tableN || null,
+  };
+}
+
+/** Home side with at least 8 wins in its last 10 home games, vs a poor away side. */
+export function pickFortress(event, indexes, cutMs, _priceOf) {
+  const homeGames = venueRows(teamRows(indexes, event.homeId, cutMs), event.homeId, true);
+  const awayGames = venueRows(teamRows(indexes, event.awayId, cutMs), event.awayId, false);
+  const home = formRecord(homeGames, event.homeId, 10);
+  const away = formRecord(awayGames, event.awayId, 10);
+  if (home.played < 10 || home.wins < 8) return null;
+  if (away.played < 10 || away.wins > 2) return null;
+  const strong = home.wins >= 9 && away.wins <= 1;
+  const market = strong ? 'home' : 'dc-1x';
+  return pickShape(event, market, {
+    strategy: 'fortress',
+    confidence: home.winRate,
+    sample: home.played,
+    hits: home.wins,
+    reason: `${event.home} won ${home.wins}/10 at home; ${event.away} won ${away.wins}/10 away. Booked ${extraMarketLabel(market)}.`,
+  });
+}
+
+/** Leagues and teams that often score or concede after half-time. 2nd half over 0.5 or 1.5. */
+export function pickLateGoals(event, indexes, cutMs, priceOf) {
+  const sh15 = cachedLeagueRate(indexes, event, cutMs, 'sh-over15', 30);
+  const sh05 = cachedLeagueRate(indexes, event, cutMs, 'sh-over05', 30);
+  if (!sh05 || sh05.rate < 0.8) return null;
+  const home = rateOf(lastN(teamRows(indexes, event.homeId, cutMs), 10), 'sh-over05', { minSample: 8 });
+  const away = rateOf(lastN(teamRows(indexes, event.awayId, cutMs), 10), 'sh-over05', { minSample: 8 });
+  if (!home || !away || home.rate < 0.7 || away.rate < 0.7) return null;
+  const home15 = rateOf(lastN(teamRows(indexes, event.homeId, cutMs), 10), 'sh-over15', { minSample: 8 });
+  const away15 = rateOf(lastN(teamRows(indexes, event.awayId, cutMs), 10), 'sh-over15', { minSample: 8 });
+  const use15 = sh15 && sh15.rate >= 0.8 && home15 && away15 && home15.rate >= 0.6 && away15.rate >= 0.6;
+  const candidates = [];
+  if (use15) candidates.push(['sh-over15', sh15]);
+  candidates.push(['sh-over05', sh05]);
+  for (const [market, leagueRate] of candidates) {
+    if (typeof priceOf === 'function' && !(priceOf(event, market) > 1)) continue;
+    const confidence = Math.min(leagueRate.rate, home.rate, away.rate);
+    return pickShape(event, market, {
+      strategy: 'lategoals',
+      confidence,
+      sample: leagueRate.sample,
+      hits: leagueRate.hits,
+      reason: `${displayLeague(event)} 2nd-half over ${market === 'sh-over15' ? '1.5' : '0.5'} hits ${leagueRate.hits}/${leagueRate.sample}. Both teams also run late goals in their last 10.`,
+    });
+  }
+  return null;
+}
+
+/** Low-scoring leagues plus two tight defences: under 3.5, or under 2.5 when both are very tight. */
+export function pickSleepers(event, indexes, cutMs) {
+  const under35 = cachedLeagueRate(indexes, event, cutMs, 'under35', 30);
+  if (!under35 || under35.rate < 0.8) return null;
+  const homeGames = lastN(teamRows(indexes, event.homeId, cutMs), 10);
+  const awayGames = lastN(teamRows(indexes, event.awayId, cutMs), 10);
+  const home = rateOf(homeGames, 'under35', { minSample: 8 });
+  const away = rateOf(awayGames, 'under35', { minSample: 8 });
+  if (!home || !away || home.rate < 0.75 || away.rate < 0.75) return null;
+  const homeForm = formRecord(homeGames, event.homeId, 10);
+  const awayForm = formRecord(awayGames, event.awayId, 10);
+  const tight = homeForm.played >= 8 && awayForm.played >= 8 && homeForm.ga / homeForm.played <= 1.1 && awayForm.ga / awayForm.played <= 1.1;
+  if (!tight) return null;
+  const under25 = cachedLeagueRate(indexes, event, cutMs, 'under25', 30);
+  const home25 = rateOf(homeGames, 'under25', { minSample: 8 });
+  const away25 = rateOf(awayGames, 'under25', { minSample: 8 });
+  const use25 = under25 && under25.rate >= 0.8 && home25 && away25 && home25.rate >= 0.7 && away25.rate >= 0.7;
+  const market = use25 ? 'under25' : 'under35';
+  const pack = use25 ? under25 : under35;
+  return pickShape(event, market, {
+    strategy: 'sleepers',
+    confidence: Math.min(pack.rate, home.rate, away.rate),
+    sample: pack.sample,
+    hits: pack.hits,
+    reason: `${displayLeague(event)} ${extraMarketLabel(market)} hits ${pack.hits}/${pack.sample}. Both defences are tight in their last 10.`,
+  });
+}
+
+function favouriteSide(event, indexes, cutMs) {
+  const cacheKey = `fav|${event.matchId || event.eventId || ''}|${cutMs}`;
+  if (indexes.memo?.has(cacheKey)) return indexes.memo.get(cacheKey);
+  let result = null;
+  const table = tableAt(indexes.tables, event, cutMs) || (event.hpos && event.apos && event.tableN ? event : null);
+  if (table && table.tableN >= MIN_TABLE_SIZE && table.hpos && table.apos) {
+    const gap = table.apos - table.hpos;
+    if (gap >= 3) result = { side: 'home', why: `home sits ${table.hpos} to away ${table.apos}`, gap };
+    else if (gap <= -3) result = { side: 'away', why: `away sits ${table.apos} to home ${table.hpos}`, gap: -gap };
+  }
+  if (!result) {
+    const home = formRecord(teamRows(indexes, event.homeId, cutMs), event.homeId, 10);
+    const away = formRecord(teamRows(indexes, event.awayId, cutMs), event.awayId, 10);
+    if (!(home.ppg == null || away.ppg == null || home.played < 8 || away.played < 8)) {
+      const gap = home.ppg - away.ppg;
+      if (gap >= 0.5) result = { side: 'home', why: `home form ${home.ppg.toFixed(2)} ppg vs ${away.ppg.toFixed(2)}`, gap };
+      else if (gap <= -0.5) result = { side: 'away', why: `away form ${away.ppg.toFixed(2)} ppg vs ${home.ppg.toFixed(2)}`, gap: -gap };
+    }
+  }
+  memoGet(indexes, cacheKey, () => result);
+  if (!indexes.memo) indexes.memo = new Map();
+  indexes.memo.set(cacheKey, result);
+  return result;
+}
+
+function favouriteOutcomes(rows, indexes, cutMsLimit) {
+  let favWins = 0;
+  let draws = 0;
+  let favLosses = 0;
+  for (const row of rows || []) {
+    if (row.kickMs >= cutMsLimit) continue;
+    const fav = favouriteSide(row, indexes, row.kickMs);
+    if (!fav) continue;
+    const homeWin = row.ftHome > row.ftAway;
+    const awayWin = row.ftAway > row.ftHome;
+    if (row.ftHome === row.ftAway) draws += 1;
+    else if ((fav.side === 'home' && homeWin) || (fav.side === 'away' && awayWin)) favWins += 1;
+    else favLosses += 1;
+  }
+  const decided = favWins + favLosses;
+  const sample = decided + draws;
+  if (sample < 30 || decided < 16) return null;
+  return {
+    favWins,
+    draws,
+    favLosses,
+    sample,
+    decided,
+    drawRate: draws / sample,
+    loseRate: favLosses / decided,
+    dnbRate: decided ? favWins / decided : null,
+  };
+}
+
+/** Leagues where favourites often draw: book DNB on a clear favourite. */
+export function pickDnb(event, indexes, cutMs) {
+  const fav = favouriteSide(event, indexes, cutMs);
+  if (!fav) return null;
+  const cut = startOfDay(cutMs);
+  const stats = memoGet(indexes, `dnb|${leagueKeyOf(event)}|${dayKey(cutMs)}`, () => (
+    favouriteOutcomes(before(indexes.byLeague.get(leagueKeyOf(event)) || [], cut), indexes, cut)
+  ));
+  if (!stats || stats.drawRate < 0.28 || stats.loseRate > 0.22 || stats.dnbRate < 0.78) return null;
+  const market = fav.side === 'home' ? 'dnb-home' : 'dnb-away';
+  return pickShape(event, market, {
+    strategy: 'dnb',
+    confidence: stats.dnbRate,
+    sample: stats.decided,
+    hits: stats.favWins,
+    reason: `${displayLeague(event)} favourites draw ${stats.draws}/${stats.sample} and DNB hits ${stats.favWins}/${stats.decided}. ${fav.why}.`,
+  });
+}
+
+/** A top-half side coming off a loss, against a weaker opponent. */
+export function pickBounce(event, indexes, cutMs) {
+  const table = tableAt(indexes.tables, event, cutMs) || (event.hpos && event.apos ? { hpos: event.hpos, apos: event.apos, tableN: event.tableN } : null);
+  if (!table || table.tableN < MIN_TABLE_SIZE || !table.hpos || !table.apos) return null;
+  const half = Math.ceil(table.tableN / 2);
+  const homeTop = table.hpos <= half;
+  const awayTop = table.apos <= half;
+  const homeWeaker = table.hpos - table.apos >= 3;
+  const awayWeaker = table.apos - table.hpos >= 3;
+  const trySide = (teamId, side, isTop, opponentWeaker, pos) => {
+    if (!isTop || !opponentWeaker) return null;
+    const rows = teamRows(indexes, teamId, cutMs);
+    if (!rows.length) return null;
+    const last = rows[rows.length - 1];
+    if (!lostBy(last, teamId)) return null;
+    const atHome = side === 'home';
+    const strongGap = Math.abs((table.hpos || 0) - (table.apos || 0)) >= 5 && atHome;
+    const market = strongGap ? (atHome ? 'home' : 'away') : (atHome ? 'home-score' : 'away-score');
+    return pickShape(event, market, {
+      strategy: 'bounce',
+      confidence: 0.8,
+      sample: 1,
+      hits: null,
+      reason: `${side === 'home' ? event.home : event.away} sits ${pos} of ${table.tableN} and lost last time; the other side is weaker. Booked ${extraMarketLabel(market)}.`,
+    });
+  };
+  return trySide(event.homeId, 'home', homeTop, awayWeaker, table.hpos)
+    || trySide(event.awayId, 'away', awayTop, homeWeaker, table.apos);
+}
+
+function gamesInWindow(rows, cutMs, windowMs = WEEK_MS) {
+  const start = cutMs - windowMs;
+  return (rows || []).filter((row) => row.kickMs >= start && row.kickMs < cutMs);
+}
+
+/** Fade a side on its third game in seven days, especially away. */
+export function pickCongestion(event, indexes, cutMs) {
+  const homePrior = gamesInWindow(teamRows(indexes, event.homeId, cutMs), cutMs).length;
+  const awayPrior = gamesInWindow(teamRows(indexes, event.awayId, cutMs), cutMs).length;
+  const homeBusy = homePrior >= 2;
+  const awayBusy = awayPrior >= 2;
+  if (!homeBusy && !awayBusy) return null;
+  if (awayBusy && !homeBusy) {
+    return pickShape(event, 'dc-1x', {
+      strategy: 'congestion',
+      confidence: 0.8,
+      sample: awayPrior + 1,
+      reason: `${event.away} is on a third game in 7 days, away. Fresher home side gets DC 1X.`,
+    });
+  }
+  return pickShape(event, 'under35', {
+    strategy: 'congestion',
+    confidence: 0.8,
+    sample: Math.max(homePrior, awayPrior) + 1,
+    reason: homeBusy && awayBusy
+      ? 'Both sides are on a third game in 7 days. Booked under 3.5.'
+      : `${event.home} is on a third game in 7 days at home. Booked under 3.5 rather than backing the visitor.`,
+  });
+}
+
+/** Needs morning→kickoff odds snapshots. Not selectable until that series exists. */
+export function pickMovers() {
+  return null;
+}
+
+function h2hRate(meetings, market, currentHomeId) {
+  let hits = 0;
+  let sample = 0;
+  for (const row of meetings) {
+    let value = null;
+    if (market === 'home' || market === 'away' || market === 'dc-1x' || market === 'dc-x2' || market === 'home-score' || market === 'away-score') {
+      const homeIsCurrent = uidKey(row.homeId) === uidKey(currentHomeId);
+      const currentGoals = homeIsCurrent ? row.ftHome : row.ftAway;
+      const otherGoals = homeIsCurrent ? row.ftAway : row.ftHome;
+      if (!Number.isFinite(currentGoals) || !Number.isFinite(otherGoals)) continue;
+      if (market === 'home') value = currentGoals > otherGoals;
+      else if (market === 'away') value = otherGoals > currentGoals;
+      else if (market === 'dc-1x') value = currentGoals >= otherGoals;
+      else if (market === 'dc-x2') value = otherGoals >= currentGoals;
+      else if (market === 'home-score') value = currentGoals > 0;
+      else if (market === 'away-score') value = otherGoals > 0;
+    } else {
+      value = extraMarketHit(market, row);
+    }
+    if (value == null) continue;
+    sample += 1;
+    if (value) hits += 1;
+  }
+  if (sample < 6) return null;
+  return { hits, sample, rate: hits / sample, market };
+}
+
+/** A market that has hit in at least 80% of six or more past meetings. */
+export function pickH2H(event, indexes, cutMs) {
+  const meetings = meetingsBefore(indexes, event.homeId, event.awayId, cutMs);
+  if (meetings.length < 6) return null;
+  const scored = [];
+  for (const market of H2H_MARKETS) {
+    const row = h2hRate(meetings, market, event.homeId);
+    if (row && row.rate >= 0.8) scored.push(row);
+  }
+  scored.sort((a, b) => b.rate - a.rate || b.sample - a.sample);
+  const best = scored[0];
+  if (!best) return null;
+  return pickShape(event, best.market, {
+    strategy: 'h2h',
+    confidence: best.rate,
+    sample: best.sample,
+    hits: best.hits,
+    reason: `${extraMarketLabel(best.market)} hit ${best.hits}/${best.sample} in previous meetings between these sides.`,
+  });
+}
+
+/** Overs and to-score in women’s, youth and reserve leagues (not virtual or SRL). */
+export function pickYouth(event, indexes, cutMs, priceOf) {
+  if (!isWomenOrYouth(event)) return null;
+  const candidates = [];
+  for (const market of ['over25', 'over15', 'btts', 'sh-over05', 'home-score', 'away-score']) {
+    const pack = cachedLeagueRate(indexes, event, cutMs, market, 16);
+    if (!pack || pack.rate < 0.8) continue;
+    const home = rateOf(lastN(teamRows(indexes, event.homeId, cutMs), 8), market, { minSample: 6 });
+    const away = rateOf(lastN(teamRows(indexes, event.awayId, cutMs), 8), market, { minSample: 6 });
+    const fit = market === 'home-score' ? home : market === 'away-score' ? away : (home && away ? { rate: Math.min(home.rate, away.rate) } : null);
+    if (!fit || fit.rate < 0.7) continue;
+    candidates.push({ market, pack, confidence: Math.min(pack.rate, fit.rate) });
+  }
+  candidates.sort((a, b) => b.confidence - a.confidence || b.pack.sample - a.pack.sample);
+  for (const best of candidates) {
+    if (typeof priceOf === 'function' && !(priceOf(event, best.market) > 1)) continue;
+    return pickShape(event, best.market, {
+      strategy: 'youth',
+      confidence: best.confidence,
+      sample: best.pack.sample,
+      hits: best.pack.hits,
+      reason: `${displayLeague(event)} ${extraMarketLabel(best.market)} hits ${best.pack.hits}/${best.pack.sample} in women’s / youth / reserve games, and both sides fit.`,
+    });
+  }
+  return null;
+}
+
+const PICKERS = {
+  fortress: pickFortress,
+  lategoals: pickLateGoals,
+  sleepers: pickSleepers,
+  dnb: pickDnb,
+  bounce: pickBounce,
+  congestion: pickCongestion,
+  movers: pickMovers,
+  h2h: pickH2H,
+  youth: pickYouth,
+};
+
+export function eligibleEvent(event, strategy, { now = 0 } = {}) {
+  const kick = kickMsOf(event);
+  if (!kick) return 'no kick-off';
+  if (now && kick < now) return 'already kicked off';
+  if (!/^sr:match:\d+$/.test(String(event.eventId || (Number.isFinite(event.matchId) ? `sr:match:${event.matchId}` : '')))) {
+    return 'no sportradar id';
+  }
+  if (isJunk(event)) return 'virtual / SRL';
+  if (strategy === 'youth') {
+    if (!isWomenOrYouth(event)) return 'not a women’s or youth match';
+    return '';
+  }
+  if (!isSenior(event.country, event.tournament || event.league, event.home, event.away)) {
+    return 'youth / reserve / women / SRL';
+  }
+  return '';
+}
+
+function withEventId(event) {
+  if (event.eventId) return event;
+  if (Number.isFinite(event.matchId)) return { ...event, eventId: `sr:match:${event.matchId}` };
+  return event;
+}
+
+/**
+ * Pick one strategy against a board. Tables are reconstructed from earlier
+ * results and the standing rule is applied. `requireOdds` is reserved for
+ * live booking (SportyBet prices); the backtest can leave it off.
+ */
+export function pickStrategy(strategy, events, indexes, { now = 0, requireOdds = false, priceOf, keepSkipped = true } = {}) {
+  if (strategy === 'movers') {
+    return {
+      picks: [],
+      skipped: [],
+      dropped: [],
+      missing: [],
+      notes: ['Market movers needs morning-to-kickoff SportyBet odds snapshots. None are stored yet, so this strategy is not booked.'],
+      disabled: true,
+    };
+  }
+  if (strategy === 'safety') {
+    return { picks: [], skipped: [], dropped: [], missing: [], notes: ['Safety slip is built from the other strategies’ 90%+ legs.'] };
+  }
+  const board = attachTables((events || []).map(withEventId), indexes.tables);
+  const clash = excludeTableClashes(board);
+  const picks = [];
+  const skipped = [];
+  const picker = PICKERS[strategy];
+  if (!picker) return { picks, skipped, dropped: clash.dropped, missing: clash.missing, notes: [`Unknown strategy ${strategy}`] };
+  for (const event of clash.events) {
+    const why = eligibleEvent(event, strategy, { now });
+    if (why) {
+      if (keepSkipped) skipped.push({ event, reason: why });
+      continue;
+    }
+    const cut = kickMsOf(event);
+    const pick = picker(event, indexes, cut, priceOf);
+    if (!pick) {
+      if (keepSkipped) skipped.push({ event, reason: 'did not fit' });
+      continue;
+    }
+    if (typeof priceOf === 'function') pick.odds = priceOf(event, pick.market) || 0;
+    if (requireOdds && !(pick.odds > 1)) {
+      if (keepSkipped) skipped.push({ event, reason: 'no SportyBet Ghana price' });
+      continue;
+    }
+    if (requireOdds && pick.odds < EXTRA_MIN_ODDS - 1e-9) {
+      if (keepSkipped) skipped.push({ event, reason: `priced under ${EXTRA_MIN_ODDS}` });
+      continue;
+    }
+    picks.push(pick);
+  }
+  picks.sort((a, b) => b.confidence - a.confidence || a.kickMs - b.kickMs || String(a.eventId).localeCompare(String(b.eventId)));
+  return {
+    picks,
+    skipped,
+    dropped: clash.dropped,
+    missing: clash.missing,
+    notes: standingsNotes(clash, `${EXTRA_BY_ID.get(strategy)?.name || strategy} fixtures`),
+  };
+}
+
+/** Daily top 10 legs at 90%+ confidence, one match per slip, no duplicate events. */
+export function buildSafetySlip(picks, { minConfidence = SAFETY_MIN_CONF, size = SAFETY_SIZE } = {}) {
+  const seen = new Set();
+  const chosen = [];
+  const ranked = [...(picks || [])]
+    .filter((row) => Number(row.confidence) >= minConfidence && row.strategy !== 'safety')
+    .sort((a, b) => b.confidence - a.confidence || a.kickMs - b.kickMs || String(a.eventId).localeCompare(String(b.eventId)));
+  for (const pick of ranked) {
+    const eventId = String(pick.eventId || '');
+    if (!eventId || seen.has(eventId)) continue;
+    seen.add(eventId);
+    chosen.push({
+      ...pick,
+      strategy: 'safety',
+      source: pick.strategy,
+      reason: `Safety slip: ${pick.reason}`,
+    });
+    if (chosen.length >= size) break;
+  }
+  return chosen;
+}
+
+export function pickAllStrategies(events, matchesOrIndexes, options = {}) {
+  const indexes = matchesOrIndexes?.byTeam ? matchesOrIndexes : buildIndexes(matchesOrIndexes);
+  const byStrategy = {};
+  const combined = [];
+  for (const row of EXTRA_STRATEGIES) {
+    if (row.id === 'safety') continue;
+    const result = pickStrategy(row.id, events, indexes, options);
+    if (options.keepSkipped === false) result.skipped = [];
+    byStrategy[row.id] = result;
+    combined.push(...result.picks);
+  }
+  const safetyPicks = buildSafetySlip(combined);
+  byStrategy.safety = {
+    picks: safetyPicks,
+    skipped: [],
+    dropped: [],
+    missing: [],
+    notes: [`Safety slip takes the day’s top ${SAFETY_SIZE} legs at ${Math.round(SAFETY_MIN_CONF * 100)}%+ confidence, one match each.`],
+  };
+  return { indexes, byStrategy, combined, safety: safetyPicks };
+}
+
+export function extraLegKey(leg) {
+  return `${leg?.eventId || ''}|${leg?.market || leg?.grade || ''}`;
+}
+
+export function freshExtraLegs(legs, bookedKeys) {
+  const seen = bookedKeys instanceof Set ? bookedKeys : new Set(bookedKeys || []);
+  return (Array.isArray(legs) ? legs : []).filter((leg) => !seen.has(extraLegKey(leg)));
+}
+
+export function packExtraParts(legs, size = EXTRA_PART) {
+  return packCleanParts(legs, Math.max(1, Number(size) || EXTRA_PART));
+}
+
+export function rulesForExtra(id) {
+  const pack = 'Dailies only. Selections that SportyBet Ghana prices at 1.18 or more are packed into slips of 25 tips, with no match repeated on a slip, and the last slip holds the remainder. Already booked legs keep their code; new tips start a new part. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.';
+  const standing = 'Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. A match with no league table is kept.';
+  if (id === 'fortress') {
+    return [
+      standing,
+      'Fortress home: the home side has won at least 8 of its last 10 home games, and the visitor has won at most 2 of its last 10 away games. Both samples must be 10 games, counted only from matches that had already finished.',
+      'The booked market is the home win when the home side has 9 or 10 home wins and the visitor has at most 1 away win; otherwise DC 1X.',
+      pack,
+    ];
+  }
+  if (id === 'lategoals') {
+    return [
+      standing,
+      'Late goals uses second-half scores (full time minus half time), not minute 60+, because stored history carries half-time and full-time only.',
+      'The league’s 2nd half over 0.5 must have hit at least 80% over 30 earlier games, and both teams at least 70% in their last 10. If 2nd half over 1.5 also hits 80% in the league and both teams fit, that is the booked market instead.',
+      pack,
+    ];
+  }
+  if (id === 'sleepers') {
+    return [
+      standing,
+      'Defensive sleepers: the league’s under 3.5 has hit at least 80% over 30 earlier games, both teams’ last 10 also fit, and both have conceded at most 1.1 goals a game. Under 2.5 is booked when that line also hits the same bars.',
+      pack,
+    ];
+  }
+  if (id === 'dnb') {
+    return [
+      standing,
+      'Draw no bet is used in leagues where a clear favourite often draws. The favourite is the higher team on the reconstructed table by 3 or more places, or, with no table, the side with at least 0.5 more points per game over its last 10.',
+      'The league must show a favourite-draw rate of 28% or more, and the favourite’s DNB hit rate (excluding draws) must be at least 78% from 30 earlier favourite matches.',
+      pack,
+    ];
+  }
+  if (id === 'bounce') {
+    return [
+      standing,
+      'Bounce-back: a side in the top half of the reconstructed table, coming off a loss, against a side at least 3 places below. The booked market is the win at home when the gap is 5 or more places; otherwise that side to score.',
+      pack,
+    ];
+  }
+  if (id === 'congestion') {
+    return [
+      standing,
+      'Fixture congestion: a side on its third game in 7 days. If only the away side is congested, the fresher home side is booked as DC 1X. If the home side is congested, or both are, the booked market is under 3.5.',
+      pack,
+    ];
+  }
+  if (id === 'movers') {
+    return [
+      standing,
+      'Market movers uses a big SportyBet odds drop from morning to kick-off as a confidence boost on other strategies. Morning snapshots are being recorded; this is not a standalone Codes slip until that series can be backtested.',
+    ];
+  }
+  if (id === 'h2h') {
+    return [
+      standing,
+      'Head to head: a market that has hit in at least 80% of 6 or more previous meetings between these two sides, counted only from matches that had already finished. Side markets are taken from the current home side’s point of view. The strongest qualifying market is booked.',
+      pack,
+    ];
+  }
+  if (id === 'youth') {
+    return [
+      standing,
+      'Women’s & youth: only women’s, youth, reserve or academy fixtures that SportyBet Ghana prices, never virtual or SRL. The league’s over / BTTS / to-score market must have hit at least 80% over 16 earlier games, and both sides must fit.',
+      pack,
+    ];
+  }
+  if (id === 'safety') {
+    return [
+      standing,
+      'Safety slip: each day the top 10 legs from the other extra strategies at 90% or higher confidence, one match per slip, packed as one short code.',
+      'Dailies only. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
+    ];
+  }
+  return [standing, pack];
+}
+
+export { matchesBefore };
