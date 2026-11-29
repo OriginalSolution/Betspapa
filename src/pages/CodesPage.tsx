@@ -17,6 +17,8 @@ import {
   ladderDays,
   mixText,
   oddsText,
+  recordHasLegs,
+  recordLine,
   readbackLine,
   refreshCodes,
   type CodeNotice,
@@ -282,7 +284,10 @@ export function CodesPage() {
           </section>
         )}
         {recordRow && (
-          <p className="code-record-line">Record {recordRow.won} won · {recordRow.lost} lost · {recordRow.void} void · {recordRow.open} open{recordRow.mismatch ? ` · ${recordRow.mismatch} mismatch` : ''}. Graded from Sportradar.</p>
+          <div className="code-record-block">
+            <p className="code-record-line">Today{recordRow.today?.id ? ` · ${gmtDay(recordRow.today.id)}` : ''}: {recordLine(recordRow.today || recordRow)}</p>
+            <p className="code-record-line">This week{recordRow.week?.label ? ` · ${recordRow.week.label}` : ''}: {recordLine(recordRow.week || recordRow)}. Graded from Sportradar.</p>
+          </div>
         )}
       </div>
     );
@@ -418,16 +423,24 @@ export function CodesPage() {
 
       {segment === 'record' && data && (
         <div className="code-list">
-          <p className="code-when">{recordingSince(data.record.since)}. Graded from Sportradar, cross-checked with the share readback. A mismatch is flagged and does not change the result. Each strategy is split by the side its legs back; goal lines by the side stronger on home and away form.</p>
+          <p className="code-when">{recordingSince(data.record.since)}. This week and each day show won, lost, void, and the hit rate of decided legs, so strategies can be compared day by day and week by week. Graded from Sportradar, cross-checked with the share readback. A mismatch is flagged and does not change the result. Each strategy is split by the side its legs back; goal lines by the side stronger on home and away form.</p>
           {data.record.strategies.map((row) => {
             const name = data.strategies.find((item) => item.id === row.id);
-            const graded = row.won + row.lost;
+            const week = row.week || row;
+            const days = (row.days || []).filter((day) => recordHasLegs(day));
             return (
               <article className="code-card" key={row.id}>
                 <div>
-                  <strong>{playCodeLabel(name?.name || '')}</strong>
-                  <span>{graded ? `${row.won} of ${graded} won` : 'No graded legs yet'} · {row.void} void · {row.open} open{row.mismatch ? ` · ${row.mismatch} mismatch` : ''}</span>
+                  <strong>{playCodeLabel(name?.name || row.id)}</strong>
+                  <span>This week{row.week?.label ? ` · ${row.week.label}` : ''}: {recordLine(week)}</span>
                 </div>
+                {days.length > 0 && (
+                  <ul className="code-record-days">
+                    {days.map((day) => (
+                      <li key={day.id}><span>{gmtDay(day.id)}</span> {recordLine(day)}</li>
+                    ))}
+                  </ul>
+                )}
                 <StrategySplit split={row.split} />
               </article>
             );

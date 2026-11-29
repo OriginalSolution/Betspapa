@@ -102,6 +102,12 @@ function screenTitle(pathname: string, search: string): string {
       lategoals: 'Late goals',
       youth: 'Women’s & youth',
       safety: 'Safety slip',
+      bounce: 'Bounce-back',
+      congestion: 'Fixture congestion',
+      sleepers: 'Defensive sleepers',
+      dnb: 'Draw no bet',
+      h2h: 'Head to head',
+      movers: 'Market movers',
     };
     return names[pathname.split('/')[2] || ''] || 'Codes';
   }

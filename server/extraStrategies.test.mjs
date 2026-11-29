@@ -250,22 +250,52 @@ test('youth picks overs in a women’s league and skips senior football', () => 
 test('market movers does not pick without snapshots', () => {
   assert.equal(pickMovers(), null);
   const result = pickStrategy('movers', [], buildIndexes([]));
-  assert.equal(result.disabled, true);
   assert.equal(result.picks.length, 0);
 });
 
-test('safety slip keeps 10 unique matches at 90%+ and drops weaker legs', () => {
+test('market movers books the market with a 10%+ SportyBet drop', () => {
+  const event = {
+    eventId: 'sr:match:9001',
+    home: 'Home',
+    away: 'Away',
+    homeId: 'sr:competitor:1',
+    awayId: 'sr:competitor:2',
+    kickoff: new Date(start + 40 * DAY).toISOString(),
+    tournament: 'Premier League',
+    country: 'England',
+    odds: { 'over-15': 1.35 },
+  };
+  const snapshots = [{
+    at: new Date(start + 40 * DAY - 8 * 3600000).toISOString(),
+    tag: 'morning',
+    events: [{ eventId: 'sr:match:9001', odds: { 'over-15': 1.60 } }],
+  }];
+  const pick = pickMovers(event, buildIndexes([]), start + 40 * DAY, (_, market) => market === 'over15' ? 1.35 : 0, snapshots);
+  assert.ok(pick);
+  assert.equal(pick.market, 'over15');
+  assert.match(pick.reason, /dropped 16%/);
+  const result = pickStrategy('movers', [event], buildIndexes([]), { snapshots, priceOf: (_, market) => market === 'over15' ? 1.35 : 0 });
+  assert.equal(result.picks.length, 1);
+  assert.equal(result.picks[0].market, 'over15');
+});
+
+test('safety slip keeps 10 unique matches at 90%+ from Fortress, Late goals, or Women’s & youth only', () => {
   const picks = [];
+  const parents = ['fortress', 'lategoals', 'youth'];
   for (let i = 0; i < 15; i += 1) {
-    picks.push({ eventId: `sr:match:${i}`, confidence: 0.95 - i * 0.002, strategy: 'h2h', kickMs: start + i, reason: 'h2h' });
+    picks.push({ eventId: `sr:match:${i}`, confidence: 0.95 - i * 0.002, strategy: parents[i % 3], kickMs: start + i, reason: 'parent' });
   }
   picks.push({ eventId: 'sr:match:0', confidence: 0.99, strategy: 'lategoals', kickMs: start, reason: 'dup' });
   picks.push({ eventId: 'sr:match:99', confidence: 0.89, strategy: 'fortress', kickMs: start, reason: 'low' });
+  picks.push({ eventId: 'sr:match:200', confidence: 0.99, strategy: 'bounce', kickMs: start, reason: 'bounce' });
+  picks.push({ eventId: 'sr:match:201', confidence: 0.99, strategy: 'h2h', kickMs: start, reason: 'h2h' });
   const safety = buildSafetySlip(picks);
   assert.equal(safety.length, 10);
   assert.equal(new Set(safety.map((row) => row.eventId)).size, 10);
   assert.ok(safety.every((row) => row.confidence >= 0.9));
+  assert.ok(safety.every((row) => ['fortress', 'lategoals', 'youth'].includes(row.source)));
   assert.equal(safety[0].eventId, 'sr:match:0');
+  assert.ok(!safety.some((row) => row.eventId === 'sr:match:200' || row.eventId === 'sr:match:201'));
 });
 
 test('slips pack to 25 with no repeated match', () => {

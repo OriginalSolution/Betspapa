@@ -593,6 +593,12 @@ const BANKER = [
   { id: 'lategoals', label: 'Late goals' },
   { id: 'youth', label: 'Women’s & youth' },
   { id: 'safety', label: 'Safety slip' },
+  { id: 'bounce', label: 'Bounce-back' },
+  { id: 'congestion', label: 'Fixture congestion' },
+  { id: 'sleepers', label: 'Defensive sleepers' },
+  { id: 'dnb', label: 'Draw no bet' },
+  { id: 'h2h', label: 'Head to head' },
+  { id: 'movers', label: 'Market movers' },
 ];
 
 function BankerSettings() {

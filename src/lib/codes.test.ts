@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingLine, dailyCards, detailSlot, hasCode, ladderDays, nextBookingAt, weekCards, type CodePart, type CodeSlot, type CodeStrategy, type CodesView } from './codes';
+import { bookingLine, dailyCards, detailSlot, hasCode, ladderDays, nextBookingAt, recordHasLegs, recordLine, weekCards, type CodePart, type CodeSlot, type CodeStrategy, type CodesView } from './codes';
 
 function part(code: string, status = 'open'): CodePart {
   return {
@@ -137,6 +137,18 @@ describe('strategy detail slot', () => {
     const data = view({ '2026-11-29': { fortress: home.today } }, [home]);
     expect(detailSlot(data, home).empty).toBe('0 qualified. Closest miss: Fortress home, 40 did not fit.');
     expect(detailSlot(data, home).parts).toEqual([]);
+  });
+});
+
+describe('codes record lines', () => {
+  it('shows the hit rate for decided legs', () => {
+    expect(recordLine({ won: 4, lost: 1, void: 0, open: 2 })).toBe('4 of 5 won (80%) · 0 void · 2 open');
+    expect(recordLine({ won: 0, lost: 0, void: 1, open: 2 })).toBe('No graded legs yet · 1 void · 2 open');
+  });
+
+  it('treats a day with only open legs as a day that has legs', () => {
+    expect(recordHasLegs({ won: 0, lost: 0, void: 0, open: 2 })).toBe(true);
+    expect(recordHasLegs({ won: 0, lost: 0, void: 0, open: 0 })).toBe(false);
   });
 });
 
