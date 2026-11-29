@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { agreedRows, bookableAgreed, nearestMiss, quoteFor, rateTier } from './agreeMarkets.mjs';
+import { agreedRows, bookableAgreed, nearestMiss, offeredQuote, quoteAgreeCard, quoteFor, rateTier } from './agreeMarkets.mjs';
 
 const row = (id, label, hit, n = 10) => ({ id, label, hit, n });
 
@@ -46,4 +46,26 @@ test('green light does not book a price outside the band or a different market',
   assert.equal(bookableAgreed({ marketId: 'over15', odds: 1.25 }), true);
   assert.equal(bookableAgreed({ marketId: '1h05', odds: 1.2 }), true);
   assert.equal(bookableAgreed({ marketId: '1h15', odds: 1.8 }), false);
+});
+
+test('both-teams-agree quotes a SportyBet selection even outside the odds band, and falls back to the next agreeing market', () => {
+  assert.deepEqual(offeredQuote('over15', { 'over-15': 1.05 }), { market: 'over15', odds: 1.05 });
+  assert.equal(offeredQuote('over15', { 'over-15': 1 }), null);
+  assert.equal(offeredQuote('over15', {}), null);
+  assert.equal(quoteFor('over15', { 'over-15': 1.05 }), null);
+  const lead = { id: 'conceded', label: 'Conceded' };
+  const also = [
+    { id: 'over15', label: 'Over 1.5', tier: '90' },
+    { id: '2h05', label: '2nd half over 0.5', tier: '80' },
+  ];
+  assert.equal(quoteAgreeCard(lead, also, {}), null);
+  assert.deepEqual(quoteAgreeCard(lead, also, { 'over-15': 1.08, 'sh-over-05': 1.2 }), { market: 'over15', odds: 1.08 });
+  assert.deepEqual(
+    quoteAgreeCard({ id: '2h05', label: '2nd half over 0.5' }, [], { 'sh-over-05': 1.4 }),
+    { market: 'sh-over05', odds: 1.4 },
+  );
+  assert.deepEqual(
+    quoteAgreeCard({ id: 'scored', label: 'Home to score', side: 'home' }, [], { 'home-over-05': 1.1 }),
+    { market: 'home-score', odds: 1.1 },
+  );
 });

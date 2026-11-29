@@ -1,10 +1,10 @@
 /**
  * Fixtures where both teams' real last 10 agree. Nothing here is invented.
- * Priced rows are packed into booking codes of 25 tips each.
+ * Every board tip is packed into booking codes of 25, with no odds-band filter.
  */
-import { agreedRows, nearestMiss, quoteFor, quotePriced } from './agreeMarkets.mjs';
+import { agreedRows, nearestMiss, quoteAgreeCard } from './agreeMarkets.mjs';
 import { withoutDc12 } from './dc12.mjs';
-import { agreeEngineMarket, agreeSideOffers, strongerSide } from './strongerSide.mjs';
+import { agreeSideOffers, strongerSide } from './strongerSide.mjs';
 import { loadTeamLast10 } from './matchInsight.mjs';
 import { attachTableSides } from './tableSides.mjs';
 
@@ -41,7 +41,6 @@ export function agreeFixture(event, home, away) {
   const agreed = withoutDc12(agreeSideOffers(agreedRows(home.markets, away.markets), strongerSide(event.hpos, event.apos)));
   if (!agreed.length) return null;
   const [market, ...also] = agreed;
-  const priced = market.side ? agreeEngineMarket(market.id, market.side) : null;
   return {
     id: String(event.eventId),
     home: home.name || String(event.home || ''),
@@ -53,7 +52,7 @@ export function agreeFixture(event, home, away) {
     market,
     also,
     miss: nearestMiss(home.markets, away.markets),
-    quote: priced ? quotePriced(priced, event.odds) : quoteFor(market.id, event.odds),
+    quote: quoteAgreeCard(market, also, event.odds),
   };
 }
 

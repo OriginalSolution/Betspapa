@@ -287,3 +287,21 @@ test('Betika records a leg it silently left off the shared slip', async () => {
   assert.equal(books.betika.dropped.length, 1);
   assert.equal(books.betika.dropped[0].eventId, 'sr:match:8');
 });
+
+test('master and trend codes never put the same match on one slip', async () => {
+  const { bookingGroups } = await import('./slips.mjs');
+  const mixed = [
+    { eventId: 'sr:match:1', market: 'over15', odds: 1.25, rate: 1, kickoff: '2026-11-29T12:00:00.000Z', match: 'A vs B' },
+    { eventId: 'sr:match:1', market: 'home-score', odds: 1.22, rate: 0.9, kickoff: '2026-11-29T12:00:00.000Z', match: 'A vs B' },
+    { eventId: 'sr:match:2', market: 'over15', odds: 1.24, rate: 1, kickoff: '2026-11-29T13:00:00.000Z', match: 'C vs D' },
+  ];
+  const master = bookingGroups({ id: 'master' }, mixed);
+  assert.equal(master.length, 2);
+  assert.deepEqual(master[0].map((leg) => `${leg.eventId}|${leg.market}`), ['sr:match:1|over15', 'sr:match:2|over15']);
+  assert.deepEqual(master[1].map((leg) => `${leg.eventId}|${leg.market}`), ['sr:match:1|home-score']);
+  const trend = bookingGroups({ id: '80:over15' }, mixed);
+  for (const part of [...master, ...trend]) {
+    const ids = part.map((leg) => leg.eventId);
+    assert.equal(new Set(ids).size, ids.length);
+  }
+});
