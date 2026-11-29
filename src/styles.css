@@ -2687,7 +2687,7 @@ button.banner.banner-alert { font-size: 13px; line-height: 1.35; }
 .code-rules li, .code-odds, .code-read { overflow-wrap: anywhere; }
 .code-card { display: grid; grid-template-columns: 1fr auto; gap: 8px 10px; align-items: center; }
 .code-card-main, .code-today, .code-slotline { display: flex; gap: 10px; align-items: center; min-width: 0; text-decoration: none; color: inherit; }
-.code-card-main i { width: 28px; height: 28px; border-radius: 8px; background: var(--red); color: #fff; display: grid; place-items: center; font-style: normal; font-weight: 800; flex: none; }
+.code-card-main i { min-width: 28px; width: auto; height: 28px; padding: 0 6px; box-sizing: border-box; border-radius: 8px; background: var(--red); color: #fff; display: grid; place-items: center; font-style: normal; font-weight: 800; flex: none; }
 .code-card strong, .code-part strong { display: block; }
 .code-card span, .code-slotline span { display: block; color: var(--muted); font-size: 13px; }
 .code-card em, .code-risk b { display: inline-block; color: #fff; background: var(--red); border-radius: 999px; padding: 2px 7px; font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: 0.04em; }
