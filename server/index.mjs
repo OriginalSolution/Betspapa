@@ -33,6 +33,7 @@ import { loadMarketRules } from './marketRules.mjs';
 import { installDiskGuard } from './safeWrite.mjs';
 import { cachedMatchInsight } from './matchInsight.mjs';
 import { cachedBothAgree } from './bothAgree.mjs';
+import { codesFromView } from './agreeCodes.mjs';
 import { readEntitlements, rememberEntitlement, verifyPlayPurchase, writeEntitlements } from './proBilling.mjs';
 installDiskGuard();
 loadMarketRules();
@@ -703,7 +704,9 @@ async function handleApi(req, res, url) {
         homeCrest: crests.crestFor(row.homeId, row.home) || '',
         awayCrest: crests.crestFor(row.awayId, row.away) || '',
       }));
-      send(req, res, 200, { fixtures }, 'public, max-age=60');
+      const codes = codesFromView(banker.view());
+      send(req, res, 200, { fixtures, codes }, 'public, max-age=60');
+      if (!codes.length) void banker.ensureBothAgree();
     } catch (error) {
       send(req, res, 502, { error: error.message || 'Both-teams board failed' });
     }

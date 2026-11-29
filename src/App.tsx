@@ -96,6 +96,7 @@ function screenTitle(pathname: string, search: string): string {
       under45: 'Under 4.5 Goals',
       under45plus: 'Under 4.5 Goals 1.29+',
       outsidebox: 'Shots Outside Box',
+      bothagree: 'Both teams agree',
     };
     return names[pathname.split('/')[2] || ''] || 'Codes';
   }

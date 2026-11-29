@@ -23,6 +23,7 @@ const BOOKABLE = {
   btts: 'btts',
   '1h05': 'fh-over05',
   '1h15': 'fh-over15',
+  '2h05': 'sh-over05',
 };
 
 const ODDS_KEY = {
@@ -33,6 +34,7 @@ const ODDS_KEY = {
   'dc-12': 'dc-12',
   'fh-over05': 'fh-over-05',
   'fh-over15': 'fh-over-15',
+  'sh-over05': 'sh-over-05',
   'dc-1x': 'dc-1x',
   'dc-x2': 'dc-x2',
   'dnb-home': 'home-dnb',

@@ -120,6 +120,7 @@ export const STRATEGIES = [
   { id: 'under45', code: 'S6', name: 'Under 4.5 Goals', week: true },
   { id: 'under45plus', code: 'S7', name: 'Under 4.5 Goals 1.29+', week: true },
   { id: 'outsidebox', code: 'S8', name: 'Shots Outside Box', week: true },
+  { id: 'bothagree', code: 'S9', name: 'Both teams agree', week: false },
 ];
 
 export function strategyById(id) {
@@ -240,6 +241,14 @@ export function rulesFor(id) {
       'Each line is checked on both teams’ last 10 competitive games. A match with no shot positions is left out of the sample. A team needs at least 8 positioned games. Both teams must have reached the line in at least 8 of that sample.',
       'The tier is the lower of the two rates. 100 is 10/10 only. 90+ is at least 9 in 10, or every game of a shorter sample. 80+ is at least 8 in 10. The highest line at the best tier is the one booked.',
       'Prices are the ones offered. Parts of 50 for each tier, each with its own code. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
+    ];
+  }
+  if (id === 'bothagree') {
+    return [
+      'Both teams’ last 10 competitive games agree on the same priced line, at 80% or better from a sample of at least 8.',
+      'The lead market on the card is the one booked, and only when its price is inside that market’s odds band. A green light does not waive the band.',
+      'Dailies only. The current board is packed into slips of 25 tips, and the last slip holds the remainder. Already booked legs keep their code; new priced tips start a new part.',
+      'SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
     ];
   }
   return [

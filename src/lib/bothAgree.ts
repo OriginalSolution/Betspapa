@@ -159,3 +159,73 @@ export function readAgreeBoard(body: unknown): AgreeFixture[] {
   }
   return rows;
 }
+
+export type AgreeCodeSelection = {
+  eventId: string;
+  home: string;
+  away: string;
+  market?: string;
+  label: string;
+  odds: number;
+  kickoff: string;
+};
+
+export type AgreeCodePart = {
+  code: string;
+  link: string;
+  footballCode?: string;
+  footballLink?: string;
+  legs: number;
+  selections: AgreeCodeSelection[];
+  odds: number | null;
+  index: number;
+  total: number;
+  bookedAt: string;
+};
+
+function selection(value: unknown): AgreeCodeSelection | null {
+  if (!value || typeof value !== 'object') return null;
+  const row = value as AgreeCodeSelection;
+  if (typeof row.eventId !== 'string' || typeof row.home !== 'string' || typeof row.away !== 'string') return null;
+  return {
+    eventId: row.eventId,
+    home: row.home,
+    away: row.away,
+    market: typeof row.market === 'string' ? row.market : '',
+    label: typeof row.label === 'string' ? row.label : '',
+    odds: Number(row.odds) || 0,
+    kickoff: String(row.kickoff || ''),
+  };
+}
+
+/** Booking codes packed from the both-teams-agree board, 25 tips per slip. */
+export function readAgreeCodes(body: unknown): AgreeCodePart[] {
+  const rows = body && typeof body === 'object' ? (body as { codes?: unknown }).codes : null;
+  if (!Array.isArray(rows)) return [];
+  const codes: AgreeCodePart[] = [];
+  for (const value of rows) {
+    if (!value || typeof value !== 'object') continue;
+    const row = value as AgreeCodePart;
+    if (typeof row.code !== 'string' || !row.code) continue;
+    const selections = Array.isArray(row.selections) ? row.selections.map(selection).filter((item): item is AgreeCodeSelection => Boolean(item)) : [];
+    const legs = Number(row.legs);
+    codes.push({
+      code: row.code,
+      link: typeof row.link === 'string' ? row.link : '',
+      footballCode: typeof row.footballCode === 'string' ? row.footballCode : '',
+      footballLink: typeof row.footballLink === 'string' ? row.footballLink : '',
+      legs: Number.isFinite(legs) && legs > 0 ? legs : selections.length,
+      selections,
+      odds: Number.isFinite(Number(row.odds)) ? Number(row.odds) : null,
+      index: Number(row.index) || codes.length + 1,
+      total: Number(row.total) || 0,
+      bookedAt: String(row.bookedAt || ''),
+    });
+  }
+  const total = codes.length;
+  return codes.map((row, index) => ({ ...row, index: row.index || index + 1, total: row.total || total }));
+}
+
+export function readAgreePayload(body: unknown): { fixtures: AgreeFixture[]; codes: AgreeCodePart[] } {
+  return { fixtures: readAgreeBoard(body), codes: readAgreeCodes(body) };
+}
