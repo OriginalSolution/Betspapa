@@ -14,8 +14,8 @@ android {
         applicationId "com.betspapa.scores"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 67
-        versionName "0.4.44" // Both teams agree booking codes in slips of 25, on top of the 0.4.43 QA pass
+        versionCode 68
+        versionName "0.4.45" // Standing rule, League Stats, Fortress home, Late goals, Women’s & youth, Safety slip
         buildConfigField "boolean", "FCM_ENABLED", fcmEnabled ? "true" : "false"
         buildConfigField "boolean", "PLAY_STORE", System.getenv("STORE_BUILD") == "play" ? "true" : "false"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
