@@ -3529,8 +3529,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* Codes detail legs: names wrap instead of pushing the page sideways. */
 .code-leg { grid-template-columns: auto minmax(0, 1fr) minmax(0, max-content); }
 .code-leg > div { min-width: 0; }
-.code-leg p span { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
-.code-leg-pick { max-width: 11em; overflow-wrap: anywhere; }
+.code-leg p span { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; word-break: normal; }
+.code-leg-pick { max-width: min(11em, 42%); overflow-wrap: break-word; }
 .code-part header { flex-wrap: wrap; row-gap: 6px; }
 
 /* Match cards: full team names on up to three lines, never cut mid-letter. */
