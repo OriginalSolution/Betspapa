@@ -5,6 +5,7 @@
  */
 
 import { STANDING_RULE } from './standingsFilter.mjs';
+import { isExtraStrategy, rulesForExtra } from './extraStrategies.mjs';
 
 /** Week codes are built Sunday evening for the coming Monday–Sunday. */
 export const WEEK_BOOK_WEEKDAY = 0;
@@ -124,6 +125,10 @@ export const STRATEGIES = [
   { id: 'outsidebox', code: 'S8', name: 'Shots Outside Box', week: true },
   { id: 'bothagree', code: 'S9', name: 'Both teams agree', week: false },
   { id: 'leaguestats', code: 'S10', name: 'League Stats', week: false },
+  { id: 'fortress', code: 'S11', name: 'Fortress home', week: false },
+  { id: 'lategoals', code: 'S12', name: 'Late goals', week: false },
+  { id: 'youth', code: 'S13', name: 'Women’s & youth', week: false },
+  { id: 'safety', code: 'S14', name: 'Safety slip', week: false },
 ];
 
 export function strategyById(id) {
@@ -256,6 +261,7 @@ export function rulesFor(id) {
       'SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
     ];
   }
+  if (isExtraStrategy(id)) return rulesForExtra(id);
   if (id === 'leaguestats') {
     return [
       STANDING_RULE,

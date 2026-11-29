@@ -29,6 +29,7 @@ import { createLineups, lineupNote, lineupWanted } from './lineups.mjs';
 import { bankerNote, bankerWanted, createBanker } from './banker.mjs';
 import { flattenPrematch, loadUpcomingEvents } from './upcoming.mjs';
 import { createPastFixtures, fixturesCacheControl, isPastRange } from './pastFixtures.mjs';
+import { maybeSaveOddsSnapshot } from './oddsSnapshots.mjs';
 import { loadHistories } from './history.mjs';
 import { loadMarketRules } from './marketRules.mjs';
 import { installDiskGuard } from './safeWrite.mjs';
@@ -233,6 +234,7 @@ async function publishLineups(events) {
 }
 onEngineBoard(() => {
   void publishLineups(getCachedEvents());
+  maybeSaveOddsSnapshot(dataDir, getCachedEvents());
 });
 const banker = createBanker({
   dir: dataDir,
@@ -552,6 +554,10 @@ async function handleApi(req, res, url) {
       send(req, res, 200, view, 'public, max-age=30');
       const stats = view.strategies?.find((row) => row.id === 'leaguestats');
       if (!stats?.today?.parts?.length) void banker.ensureLeagueStats();
+      const extras = ['fortress', 'lategoals', 'youth', 'safety'];
+      if (extras.some((id) => !view.strategies?.find((row) => row.id === id)?.today?.parts?.length)) {
+        void banker.ensureExtraStrategies();
+      }
       return;
     }
     if (req.method === 'POST') {
@@ -764,6 +770,7 @@ async function handleApi(req, res, url) {
         }
       }
       pastFixtures.rememberEvents(catalogue);
+      maybeSaveOddsSnapshot(dataDir, catalogue);
       const filtered = catalogue.filter((event) => {
         const kick = new Date(event.kickoff).getTime();
         return kick >= fromMs && kick <= toMs;

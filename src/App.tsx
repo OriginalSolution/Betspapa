@@ -98,6 +98,10 @@ function screenTitle(pathname: string, search: string): string {
       outsidebox: 'Shots Outside Box',
       bothagree: 'Both teams agree',
       leaguestats: 'League Stats',
+      fortress: 'Fortress home',
+      lategoals: 'Late goals',
+      youth: 'Women’s & youth',
+      safety: 'Safety slip',
     };
     return names[pathname.split('/')[2] || ''] || 'Codes';
   }

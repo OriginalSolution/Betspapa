@@ -589,6 +589,10 @@ const BANKER = [
   { id: 'outsidebox', label: 'Shots Outside Box' },
   { id: 'bothagree', label: 'Both teams agree' },
   { id: 'leaguestats', label: 'League Stats' },
+  { id: 'fortress', label: 'Fortress home' },
+  { id: 'lategoals', label: 'Late goals' },
+  { id: 'youth', label: 'Women’s & youth' },
+  { id: 'safety', label: 'Safety slip' },
 ];
 
 function BankerSettings() {
