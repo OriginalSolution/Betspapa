@@ -4,6 +4,8 @@
  * all year.
  */
 
+import { STANDING_RULE } from './standingsFilter.mjs';
+
 /** Week codes are built Sunday evening for the coming Monday–Sunday. */
 export const WEEK_BOOK_WEEKDAY = 0;
 export const WEEK_BOOK_HOUR = 21;
@@ -193,7 +195,7 @@ export function slotKey(strategy, slot, id) {
 }
 
 export function rulesFor(id) {
-  const pool = 'Favourite on AH −1 at 2.00 or under. Skip a favourite under 1.30 on 1X2, an away favourite without 3 wins in its last 5 away games, top-5 v top-5, bottom-3 v bottom-3 (cups skip the table), and youth, reserve, women and SRL.';
+  const pool = 'Favourite on AH −1 at 2.00 or under. Skip a favourite under 1.30 on 1X2, an away favourite without 3 wins in its last 5 away games, top-5 v top-5, bottom-3 v bottom-3 (a cup with no league table is kept), and youth, reserve, women and SRL.';
   const floor = 'Every leg is 1.20 or more. No padding. A match sits on at most this strategy’s week code and one of its dailies.';
   if (id === 'classic') {
     return [pool, 'AH −1 under 1.80: favourite 2UP. AH −1 from 1.80 to 2.00: favourite 1UP, or drop the game if 1UP is not offered.', 'No per-leg price cap. Up to 50 legs, lowest AH −1 first.', floor];
@@ -237,6 +239,7 @@ export function rulesFor(id) {
   }
   if (id === 'outsidebox') {
     return [
+      STANDING_RULE,
       'Match Shots Outside Box. A shot is outside the 18-yard box when the timeline places it more than 16.5m from the goal line, or wider than the box. Home attacks the high X, away the low X.',
       'Each line is checked on both teams’ last 10 competitive games. A match with no shot positions is left out of the sample. A team needs at least 8 positioned games. Both teams must have reached the line in at least 8 of that sample.',
       'The tier is the lower of the two rates. 100 is 10/10 only. 90+ is at least 9 in 10, or every game of a shorter sample. 80+ is at least 8 in 10. The highest line at the best tier is the one booked.',
@@ -245,6 +248,7 @@ export function rulesFor(id) {
   }
   if (id === 'bothagree') {
     return [
+      STANDING_RULE,
       'Both teams’ last 10 competitive games agree on the same line, at 80% or better from a sample of at least 8.',
       'Every tip on the board is booked. The lead market is used when SportyBet offers that selection; otherwise the next agreeing market on the card (for example Over 1.5, 2nd half over 0.5, or to score). There is no odds-band filter on this board.',
       'Dailies only. The current board is packed into slips of 25 tips, with no match repeated on a slip, and the last slip holds the remainder. Already booked legs keep their code; new tips start a new part.',

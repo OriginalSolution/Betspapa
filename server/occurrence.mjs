@@ -14,6 +14,7 @@ import { indexLeagues, reviewPick } from './research.mjs';
 import { minConfidence } from './thresholds.mjs';
 import { isSimulated } from './upcoming.mjs';
 import { sideAllowed } from './strongerSide.mjs';
+import { excludeTableClashes, standingsNotes, logStandingsMisses } from './standingsFilter.mjs';
 import { isDc12 } from './dc12.mjs';
 import { formFavourite } from './homeAway.mjs';
 import { venueGate } from './venueGate.mjs';
@@ -345,8 +346,11 @@ export function buildOccurrenceBoard(events, histories, now = new Date(), option
   const venueNotes = [];
   const tableNotes = [];
   const unpriced = new Map();
-  for (const event of Array.isArray(events) ? events : []) {
-    if (!isRealFixture(event) || !isOpenToday(event, now)) continue;
+  const openEvents = (Array.isArray(events) ? events : []).filter((event) => isRealFixture(event) && isOpenToday(event, now));
+  const clash = excludeTableClashes(openEvents);
+  const clashNotes = standingsNotes(clash, 'fixtures');
+  logStandingsMisses(clash.missing, options.log);
+  for (const event of clash.events) {
     const homeUid = teamUid(event.homeId);
     const awayUid = teamUid(event.awayId);
     if (homeUid == null || awayUid == null) {
@@ -465,6 +469,7 @@ export function buildOccurrenceBoard(events, histories, now = new Date(), option
   if (confidenceDropped) notes.push(`${confidenceDropped} lines were left off the code because the grade was under that market's minimum.`);
   if (leagueDropped) notes.push(`${leagueDropped} lines were left off the code because that league's results make the price unreliable.`);
   if (leagueMarked) notes.push(`${leagueMarked} lines were marked down to 90% by the league score or an owner override.`);
+  notes.push(...clashNotes);
   if (tableDropped) notes.push(`${tableDropped} team-score, draw-no-bet, or double-chance lines were left off because that side is not higher on the league table.`);
   notes.push(...tableNotes);
   if (venueDropped) notes.push(`${venueDropped} lines were left off because the home team at home and the away team away (or both teams in all venues, for away team to score) did not also clear the minimum.`);

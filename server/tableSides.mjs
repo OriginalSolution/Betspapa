@@ -48,7 +48,7 @@ export async function attachTableSides(events, fetchImpl = fetch) {
   const seasons = new Map();
   await mapLimit(list, 6, async (event) => {
     const id = numericId(event?.eventId);
-    if (!id || event?.hpos != null) return;
+    if (!id || (event?.hpos != null && event?.apos != null && event?.tableN)) return;
     const info = await gismo(`match_info/${id}`, fetchImpl);
     const match = info?.doc?.[0]?.data?.match;
     const season = match?._seasonid ? String(match._seasonid) : '';
@@ -61,6 +61,7 @@ export async function attachTableSides(events, fetchImpl = fetch) {
     if (!positions) return;
     event.hpos = positions.hpos;
     event.apos = positions.apos;
+    event.tableN = positions.n;
   });
   return list;
 }

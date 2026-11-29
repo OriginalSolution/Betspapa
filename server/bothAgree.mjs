@@ -7,6 +7,7 @@ import { withoutDc12 } from './dc12.mjs';
 import { agreeSideOffers, strongerSide } from './strongerSide.mjs';
 import { loadTeamLast10 } from './matchInsight.mjs';
 import { attachTableSides } from './tableSides.mjs';
+import { excludeTableClashes, logStandingsMisses, standingsNotes } from './standingsFilter.mjs';
 
 const HORIZON_MS = 36 * 60 * 60 * 1000;
 const FIXTURE_LIMIT = 80;
@@ -57,13 +58,17 @@ export function agreeFixture(event, home, away) {
 }
 
 export function buildAgreeBoard(events, sides, now = Date.now()) {
+  const selected = selectFixtures(events, now);
+  const clash = excludeTableClashes(selected);
   const fixtures = [];
-  for (const event of selectFixtures(events, now)) {
+  for (const event of clash.events) {
     const row = agreeFixture(event, sides.get(competitorUid(event.homeId)), sides.get(competitorUid(event.awayId)));
     if (row) fixtures.push(row);
   }
+  const standings = { dropped: clash.dropped, missing: clash.missing, notes: standingsNotes(clash, 'both-agree fixtures') };
   const rank = { '100': 0, '90': 1, '80': 2 };
   fixtures.sort((a, b) => rank[a.market.tier] - rank[b.market.tier] || a.kickoff.localeCompare(b.kickoff) || a.home.localeCompare(b.home));
+  fixtures.standings = standings;
   return fixtures;
 }
 
@@ -97,7 +102,12 @@ export async function loadBothAgree({ events, fetchImpl = fetch, now = Date.now(
   await mapLimit(uids, FETCH_LIMIT, async (uid) => {
     sides.set(uid, await cachedSide(uid, fetchImpl, now));
   });
-  return { fixtures: buildAgreeBoard(events, sides, now) };
+  const fixtures = buildAgreeBoard(events, sides, now);
+  logStandingsMisses(fixtures.standings?.missing, (line) => console.log(line));
+  if (fixtures.standings?.notes?.length) {
+    for (const line of fixtures.standings.notes) console.log(`[standings] ${line}`);
+  }
+  return { fixtures, standings: fixtures.standings || null };
 }
 
 // After the TTL a stale board is still served while a fresh one builds, so no caller waits seconds for the rebuild.

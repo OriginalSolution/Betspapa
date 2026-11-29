@@ -33,7 +33,8 @@ import {
   U45_REGULAR_SCORED,
   WEEK_MAX_LEGS,
 } from './bankerConfig.mjs';
-import { dropReason, strongAway, tableClash } from './bankerFilters.mjs';
+import { dropReason, strongAway } from './bankerFilters.mjs';
+import { standingsVerdict } from './standingsFilter.mjs';
 
 function leg(candidate, pick, label) {
   if (!pick || !(pick.price >= MIN_LEG)) return { drop: 'under 1.20' };
@@ -122,8 +123,8 @@ export function pickUnder45(candidate, band = {}) {
   if (candidate?.blacklisted) return { drop: 'blacklisted' };
   if (candidate?.open === false) return { drop: 'already started' };
   if (!candidate?.hpos || !candidate?.apos || !candidate?.tableN) return { drop: 'no league table' };
-  const clash = tableClash(candidate.hpos, candidate.apos, candidate.tableN);
-  if (clash) return { drop: clash };
+  const clash = standingsVerdict(candidate);
+  if (clash.drop) return { drop: clash.reason };
   if (!(candidate?.u45 && candidate.u45.price > U45_FILTER_OVER)) return { drop: 'Under 4.5 not above 1.25' };
   const home = candidate.homeGoals;
   const away = candidate.awayGoals;
@@ -165,9 +166,9 @@ export function poolDrop(candidate) {
   }
   if (!candidate.cup) {
     if (candidate.hpos == null || candidate.apos == null || !candidate.tableN) return 'no league table';
-    const clash = tableClash(candidate.hpos, candidate.apos, candidate.tableN);
-    if (clash) return clash;
   }
+  const clash = standingsVerdict(candidate);
+  if (clash.drop) return clash.reason;
   if (candidate.busy && !candidate.capable) return 'busy day, league not on the Sportradar list';
   return '';
 }

@@ -284,7 +284,7 @@ export async function collectCandidates(request, fetchImpl, { fromMs, toMs, cove
   const tables = new Map();
   const lastx = new Map();
   await mapPool(rows, 4, async (row) => {
-    if (row.seasonId && !row.cup) {
+    if (row.seasonId) {
       if (!tables.has(row.seasonId)) tables.set(row.seasonId, gismoGet(fetchImpl, `stats_season_tables/${row.seasonId}`));
       const table = await tables.get(row.seasonId);
       const positions = tablePositions(table, row.homeUid, row.awayUid);
@@ -293,8 +293,10 @@ export async function collectCandidates(request, fetchImpl, { fromMs, toMs, cove
         row.apos = positions.apos;
         row.tableN = positions.n;
       }
-      const favUid = row.ah.side === 'H' ? row.homeUid : row.awayUid;
-      row.defence = defenceFor(table, favUid, row.ah.side, { minVenueGames: SHIELD_MIN_VENUE_GAMES, gaRatio: SHIELD_GA_RATIO });
+      if (!row.cup) {
+        const favUid = row.ah.side === 'H' ? row.homeUid : row.awayUid;
+        row.defence = defenceFor(table, favUid, row.ah.side, { minVenueGames: SHIELD_MIN_VENUE_GAMES, gaRatio: SHIELD_GA_RATIO });
+      }
     }
     const weakUid = row.ah.side === 'H' ? row.awayUid : row.homeUid;
     const favUid = row.ah.side === 'H' ? row.homeUid : row.awayUid;

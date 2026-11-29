@@ -1,6 +1,8 @@
 /** Upcoming Match Shots Outside Box lines, plus last-10 totals from the timeline. No share booking. */
 import { mapPool } from './bankerFeed.mjs';
 import { isSenior } from './bankerFilters.mjs';
+import { excludeTableClashes, logStandingsMisses, standingsNotes } from './standingsFilter.mjs';
+import { attachTableSides } from './tableSides.mjs';
 import { isOpenStatus } from './bankerMarkets.mjs';
 import { OUTSIDE_MARKET, competitiveMatchIds, matchOutsideTotal, pickOutsideLine } from './outsideBox.mjs';
 
@@ -131,5 +133,10 @@ export async function collectOutsideBox(request, fetchImpl, { fromMs, toMs }) {
     for (const id of new Set([...homeIds, ...awayIds])) totals.set(id, await loadTotal(id));
     row.pick = pickOutsideLine(row.lines, sampleOf(homeIds, totals), sampleOf(awayIds, totals));
   });
-  return rows.filter((row) => row.pick);
+  const picked = rows.filter((row) => row.pick);
+  await attachTableSides(picked, fetchImpl);
+  const clash = excludeTableClashes(picked);
+  logStandingsMisses(clash.missing, (line) => console.log(line));
+  for (const line of standingsNotes(clash, 'shots-outside-box fixtures')) console.log(`[standings] ${line}`);
+  return clash.events;
 }

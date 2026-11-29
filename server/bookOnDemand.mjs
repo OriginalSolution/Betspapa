@@ -7,6 +7,7 @@ import { selectionKey } from './selection.mjs';
 import { legOpen, priceInRange } from './oddsRange.mjs';
 import { isDc12 } from './dc12.mjs';
 import { sideAllowed } from './strongerSide.mjs';
+import { standingsVerdict } from './standingsFilter.mjs';
 
 const MAX_LEGS = 50;
 const MAX_GROUPS = 12;
@@ -37,6 +38,7 @@ export function prepareLegs(rows, now = new Date()) {
     if (!/^sr:match:\d+$/.test(eventId) || !market || isDc12(market)) continue;
     if (!Number.isFinite(odds) || !priceInRange(market, odds, row)) continue;
     if (!sideAllowed(market, row?.hpos, row?.apos, { greenlit: row?.greenlit === true }).keep) continue;
+    if (standingsVerdict(row).drop) continue;
     if (!legOpen({ kickoff: row?.kickoff }, clock)) continue;
     const key = `${eventId}|${market}`;
     if (seen.has(key)) continue;
