@@ -39,6 +39,10 @@ import {
 import { collectCandidates, collectUnder45, coverageFromEvents, mapPool } from './bankerFeed.mjs';
 import { collectOutsideBox } from './outsideBoxFeed.mjs';
 import { OUTSIDE_PART } from './outsideBox.mjs';
+import { AGREE_STRATEGY, agreeBookableLegs, agreeLegKey, freshAgreeLegs, packAgreeParts } from './agreeCodes.mjs';
+import { cachedBothAgree } from './bothAgree.mjs';
+import { bookAll } from './bookers.mjs';
+import { toSelection } from './selection.mjs';
 import { bookShare, readCode, readDesk, sameSelections } from './bankerRead.mjs';
 import { assemble, priceStillOk, productOdds } from './bankerRules.mjs';
 import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
@@ -343,7 +347,10 @@ export function createBanker(options = {}) {
     const key = slotKey(strategy.id, slot, id);
     const parts = shown(key).map(partOf);
     if (parts.length) return { parts, empty: '' };
-    if (strategy.id === 'ladder' && slot === 'week') return { parts: [], empty: 'Ladder has dailies only. There is no week code.' };
+    if ((strategy.id === 'ladder' || strategy.id === AGREE_STRATEGY) && slot === 'week') {
+      const name = strategy.id === AGREE_STRATEGY ? 'Both teams agree' : 'Ladder';
+      return { parts: [], empty: `${name} has dailies only. There is no week code.` };
+    }
     if (state.empty[key]?.closest) return { parts: [], empty: `0 qualified. Closest miss: ${state.empty[key].closest.match}, ${state.empty[key].closest.reason}.` };
     if (slot === 'daily') return { parts: [], empty: dailyEmpty(id, clock) };
     return { parts: [], empty: 'No week code in the log.' };
@@ -411,7 +418,7 @@ export function createBanker(options = {}) {
 
   async function readAll() {
     ensureSeed();
-    const rows = Object.values(state.codes).filter((row) => !row.superseded);
+    const rows = Object.values(state.codes).filter((row) => !row.superseded && row.strategy !== AGREE_STRATEGY);
     await mapPool(rows, 3, (row) => readOne(row));
     state.readAt = new Date(now()).toISOString();
     state.ready = true;
@@ -489,6 +496,7 @@ export function createBanker(options = {}) {
   async function bookSlot(strategy, slot, id, fromMs, toMs) {
     if (!bookEnabled || !request) return;
     if (strategy === 'outsidebox') return bookOutsideBox(slot, id, fromMs, toMs);
+    if (strategy === AGREE_STRATEGY) return;
     if (strategy === 'ladder' && slot === 'week') return;
     const key = slotKey(strategy, slot, id);
     if (Object.prototype.hasOwnProperty.call(state.order, key)) return;
@@ -603,7 +611,7 @@ export function createBanker(options = {}) {
     const seen = new Set();
     for (const row of Object.values(state.codes)) {
       if (!row.readOk || row.frozen || row.seed || row.superseded) continue;
-      if (row.strategy === 'outsidebox') continue;
+      if (row.strategy === 'outsidebox' || row.strategy === AGREE_STRATEGY) continue;
       if (row.firstKick && row.firstKick <= now()) {
         row.frozen = true;
         continue;
@@ -848,6 +856,130 @@ export function createBanker(options = {}) {
     save();
   }
 
+
+  function toAgreeStoredLeg(leg) {
+    const sel = toSelection(leg);
+    return {
+      eventId: leg.eventId,
+      home: leg.home || '',
+      away: leg.away || '',
+      homeId: leg.homeId || '',
+      awayId: leg.awayId || '',
+      marketId: sel?.marketId || '',
+      specifier: sel?.specifier || '',
+      outcomeId: sel?.outcomeId || '',
+      label: leg.label || leg.market,
+      grade: leg.market,
+      odds: leg.odds,
+      kickMs: leg.kickMs || Date.parse(leg.kickoff || '') || 0,
+      open: true,
+    };
+  }
+
+  async function placeAgree(group) {
+    if (typeof options.bookAgree === 'function') {
+      const placed = await options.bookAgree(group);
+      return Array.isArray(placed) ? placed : placed ? [placed] : [];
+    }
+    const books = await bookAll(group, request, undefined, ['sportybet', 'footballcom']);
+    const sportyParts = (books?.sportybet?.parts || []).filter((part) => part?.code);
+    const footballParts = (books?.footballcom?.parts || []).filter((part) => part?.code);
+    const footballByMatches = new Map(footballParts.map((part) => [(part.matches || []).slice().sort().join(','), part]));
+    return sportyParts.map((part) => {
+      const ids = new Set(part.matches || []);
+      const used = ids.size ? group.filter((leg) => ids.has(leg.eventId)) : group;
+      const football = footballByMatches.get([...(part.matches || [])].sort().join(','));
+      return {
+        code: part.code,
+        football: Boolean(football?.code),
+        footballCode: football?.code || '',
+        legs: used.map(toAgreeStoredLeg),
+      };
+    }).filter((row) => row.code && row.legs.length);
+  }
+
+  async function ensureBothAgree(day) {
+    if (!bookEnabled || !request) return;
+    const id = day || isoDay(now());
+    let fixtures = [];
+    try {
+      if (typeof options.agreeBoard === 'function') {
+        fixtures = (await options.agreeBoard())?.fixtures || [];
+      } else {
+        const events = typeof options.coverage === 'function' ? options.coverage() || [] : [];
+        const body = await cachedBothAgree({ events, fetchImpl, now: now() });
+        fixtures = body?.fixtures || [];
+      }
+    } catch (error) {
+      log.error?.(`[codes] bothagree: ${error instanceof Error ? error.message : error}`);
+      return;
+    }
+    state.ready = true;
+    const open = agreeBookableLegs(fixtures, now());
+    const bookedKeys = new Set();
+    for (const row of Object.values(state.codes)) {
+      if (row.strategy !== AGREE_STRATEGY || !row.readOk || row.superseded) continue;
+      for (const leg of row.legs || []) bookedKeys.add(agreeLegKey({ eventId: leg.eventId, market: leg.grade || leg.market }));
+    }
+    const fresh = freshAgreeLegs(open, bookedKeys);
+    const key = slotKey(AGREE_STRATEGY, 'daily', id);
+    if (!fresh.length) {
+      if (!Object.prototype.hasOwnProperty.call(state.order, key)) {
+        state.order[key] = [];
+        if (!open.length) {
+          state.empty[key] = { closest: { match: 'Both teams agree', reason: 'no priced legs inside the odds band' }, at: new Date(now()).toISOString() };
+        }
+        save();
+      }
+      return;
+    }
+    const placedAll = [];
+    for (const group of packAgreeParts(fresh)) {
+      try {
+        const placed = await placeAgree(group);
+        placedAll.push(...placed);
+      } catch (error) {
+        log.error?.(`[codes] bothagree book: ${error instanceof Error ? error.message : error}`);
+      }
+    }
+    if (!placedAll.length) {
+      if (!state.order[key]?.length) {
+        state.order[key] = [];
+        state.empty[key] = { closest: { match: 'Both teams agree', reason: 'the share booking did not return a code' }, at: new Date(now()).toISOString() };
+        save();
+      }
+      return;
+    }
+    const weekId = weekMonday(parseDay(id));
+    const existing = state.order[key] || [];
+    const startPart = existing.length;
+    for (const [index, placed] of placedAll.entries()) {
+      state.codes[placed.code] = {
+        code: placed.code,
+        strategy: AGREE_STRATEGY,
+        slot: 'daily',
+        week: weekId,
+        day: id,
+        cap: null,
+        part: startPart + index + 1,
+        frozen: false,
+        seed: false,
+        readOk: true,
+        football: placed.football,
+        footballCode: placed.footballCode,
+        legs: placed.legs,
+        totalOdds: productOdds(placed.legs),
+        readAt: new Date(now()).toISOString(),
+        firstKick: Math.min(...placed.legs.map((leg) => leg.kickMs).filter(Boolean)),
+        lastKick: Math.max(...placed.legs.map((leg) => leg.kickMs).filter(Boolean)),
+      };
+      rememberNotice(state.codes[placed.code], 'booked');
+    }
+    state.order[key] = [...existing, ...placedAll.map((row) => row.code)];
+    delete state.empty[key];
+    save();
+  }
+
   async function tick() {
     if (busy || !request) return view();
     busy = true;
@@ -884,6 +1016,7 @@ export function createBanker(options = {}) {
         await ensureUnder45('under45plus', openMonday, clock, openWeekEnd);
         await bookOutsideBox('week', openMonday, clock, openWeekEnd);
       }
+      await queuedBothAgree(isoDay(clock));
       await rebookDrifted();
       if (options.results?.settle) await options.results.settle();
       pullGrades();
@@ -905,5 +1038,12 @@ export function createBanker(options = {}) {
 
   ensureSeed();
   save();
-  return { view, refresh, tick, drain, file, get state() { return state; } };
+  let agreeLock = Promise.resolve();
+  function queuedBothAgree(day) {
+    const run = agreeLock.then(() => ensureBothAgree(day), () => ensureBothAgree(day));
+    agreeLock = run.then(() => {}, () => {});
+    return run;
+  }
+
+  return { view, refresh, tick, ensureBothAgree: queuedBothAgree, drain, file, get state() { return state; } };
 }

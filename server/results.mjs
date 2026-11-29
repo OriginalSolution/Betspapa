@@ -101,6 +101,18 @@ export function gradePick(market, ft, ht) {
   }
 }
 
+
+/** Banker 2UP / AH use the timeline grader. Other recorded strategy legs, including both-teams-agree, use the same full-time table as picks. */
+export function gradeRecorded(pick, ft, ht, timeline) {
+  if (!pick?.banker) return gradePick(pick?.market, ft, ht);
+  if (bankerNeedsTimeline(pick.market) || String(pick.market || '').startsWith('ah-1')) {
+    return gradeBanker(pick.market, ft, timeline);
+  }
+  const banker = gradeBanker(pick.market, ft, timeline);
+  if (banker !== 'open') return banker;
+  return gradePick(pick.market, ft, ht);
+}
+
 /** The two bands on the record: 1.25 and under, and 1.26 up. */
 export function bandOf(odds) {
   return Number(odds) <= 1.25 + 1e-9 ? 'low' : 'high';
@@ -545,7 +557,7 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
             continue;
           }
           if (!ft) continue;
-          const result = pick.banker ? gradeBanker(pick.market, ft, timeline) : gradePick(pick.market, ft, ht);
+          const result = gradeRecorded(pick, ft, ht, timeline);
           if (result === 'open') continue;
           pick.status = result;
           pick.ft = `${ft.home}-${ft.away}`;

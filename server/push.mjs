@@ -1029,7 +1029,7 @@ export function acceptDevice(body) {
         promos: settings.promos === true,
         lineups: settings.lineups !== false,
         lineupBig: settings.lineupBig === true,
-        bankerCodes: Array.isArray(settings.bankerCodes) ? settings.bankerCodes.filter((id) => typeof id === 'string').slice(0, 8) : [],
+        bankerCodes: Array.isArray(settings.bankerCodes) ? settings.bankerCodes.filter((id) => typeof id === 'string').slice(0, 16) : [],
       },
       appVersion: cleanVersion(body?.appVersion),
       builderSlip: null,

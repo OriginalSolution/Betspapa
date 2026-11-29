@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createResults, finalScore, gradePick, voidReason } from './results.mjs';
+import { createResults, finalScore, gradePick, gradeRecorded, voidReason } from './results.mjs';
 
 const clock = Date.parse('2026-11-22T18:00:00.000Z');
 
@@ -75,6 +75,11 @@ test('grades the 90-minute score and waits for half-time on half markets', () =>
   assert.equal(gradePick('sh-over05', { home: 2, away: 0 }, null), 'open');
   assert.equal(gradePick('sh-over05', { home: 2, away: 0 }, { home: 1, away: 0 }), 'won');
   assert.equal(gradePick('fh-over05', { home: 0, away: 0 }, { home: 0, away: 0 }), 'lost');
+  assert.equal(gradeRecorded({ banker: true, market: '2up-home' }, { home: 2, away: 0 }, null, []), 'won');
+  assert.equal(gradeRecorded({ banker: true, market: 'home-score' }, { home: 1, away: 0 }, null, null), 'won');
+  assert.equal(gradeRecorded({ banker: true, market: 'sh-over05' }, { home: 2, away: 0 }, { home: 1, away: 0 }, null), 'won');
+  assert.equal(gradeRecorded({ banker: true, market: 'sh-over05' }, { home: 2, away: 0 }, null, null), 'open');
+  assert.equal(gradeRecorded({ banker: false, market: 'over15' }, { home: 2, away: 0 }, null, null), 'won');
   assert.equal(finalScore({ status: { _id: 7, name: '2nd half' }, result: { home: 1, away: 0 }, periods: { p1: { home: 1, away: 0 } } }), null);
   assert.deepEqual(finalScore(ended({ home: 0, away: 1 })), { home: 0, away: 1 });
   assert.equal(voidReason({ postponed: true, status: { _id: 0, name: 'Not started' } }), 'Postponed');
