@@ -981,7 +981,7 @@ img.crest { display: inline-block; padding: 1px; }
 .toast-bust, .toast-squad { box-shadow: inset 3px 0 0 var(--red-2), var(--shadow); }
 .toast-digest { box-shadow: inset 3px 0 0 var(--gold), var(--shadow); }
 
-@media (min-width: 960px) {
+@media (min-width: 800px) {
   .shell {
     display: grid;
     grid-template-columns: 220px minmax(0, 720px) minmax(260px, 1fr);
@@ -1727,7 +1727,7 @@ button.banner.banner-alert { font-size: 13px; line-height: 1.35; }
 .pick-float span, .pick-float em { font-size: 13px; font-weight: 750; font-style: normal; }
 .pick-float strong { margin-left: auto; font-family: var(--score); font-size: 28px; line-height: 1; font-weight: 600; }
 .pick-float em { color: rgba(255, 255, 255, 0.86); }
-@media (min-width: 960px) {
+@media (min-width: 800px) {
   .pick-float { left: auto; right: 24px; width: min(420px, 40vw); bottom: 20px; }
   .picks-page.has-float { padding-bottom: 24px; }
 }
@@ -2515,7 +2515,7 @@ button.banner.banner-alert { font-size: 13px; line-height: 1.35; }
 .xi-dropped p { margin: 0 0 6px; color: var(--muted); font-size: 12px; }
 .xi-dropped div { display: flex; flex-wrap: wrap; gap: 6px; }
 .xi-dropped span { background: #1c222e; border-radius: 999px; padding: 4px 8px; font-size: 12px; }
-@media (min-width: 960px) {
+@media (min-width: 800px) {
   .pack-bar { position: sticky; bottom: 12px; left: auto; right: auto; }
   .slip-builder { padding-bottom: 12px; }
   .booked-foot { position: sticky; }
@@ -2788,7 +2788,7 @@ button.banner.banner-alert { font-size: 13px; line-height: 1.35; }
 .code-alert-body { color: #f4f6fb; }
 .code-alert-teams { display: flex; gap: 6px; }
 .code-family { margin: 0; color: var(--faint); font-weight: 800; letter-spacing: 0.04em; }
-@media (min-width: 960px) {
+@media (min-width: 800px) {
   .codes { max-width: 760px; }
 }
 
@@ -2960,7 +2960,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .pick-markets .market-filter { white-space: normal; }
 
 /* Fold open, tablets in portrait, phones on their side: centred slip bar, wider padding. */
-@media (min-width: 600px) and (max-width: 959px) {
+@media (min-width: 600px) and (max-width: 799px) {
   .pack-bar {
     left: 50%;
     right: auto;
@@ -2974,7 +2974,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 /* Phones and the fold: the tab bar sits in the column. Lists scroll inside main,
    with room for the tab bar and the system nav so the last row can clear both. */
-@media (max-width: 959px) {
+@media (max-width: 799px) {
   html, body, #root { height: 100%; overflow: hidden; }
   .shell {
     position: fixed;
@@ -3014,7 +3014,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 /* Desktop and big tablets: the centre column grows with the screen; the right rail
    only shows once there is room for it. */
-@media (min-width: 960px) {
+@media (min-width: 800px) {
   .shell { grid-template-columns: 220px minmax(0, 1fr); max-width: 1480px; }
   .rail { display: none; }
   .codes { max-width: none; }
@@ -3061,7 +3061,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .pack-legs li.slip-leg:nth-child(2) { border-top: 0; }
 }
 .slip-builder { padding-bottom: calc(140px + var(--safe-area-inset-bottom)); }
-@media (min-width: 960px) { .slip-builder { padding-bottom: 12px; } }
+@media (min-width: 800px) { .slip-builder { padding-bottom: 12px; } }
 
 /* Slips master hero: the big code, Copy and Load wrap above the pick count on narrow phones. */
 .master-hero .master-part { flex-wrap: wrap; row-gap: 4px; min-width: 0; }
@@ -3700,7 +3700,7 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 /* ===== Design pass 0.4.43: one rhythm on every screen =====
    Two button heights (44 regular, 40 compact), one card radius (16),
    one-line titles, columns that start on the same edge. */
-@media (max-width: 959px) {
+@media (max-width: 799px) {
   /* main is the scroller here, so a league head sticks at its top edge, not a topbar height below it */
   .comp-head { top: 0; }
 }
@@ -3758,3 +3758,136 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 .code-leg { grid-template-columns: 3.3em minmax(0, 1fr); align-items: start; }
 .code-leg-pick { max-width: none; text-align: left; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 8px; }
 .code-leg-pick b, .code-leg-pick span, .code-leg-pick em { display: inline; }
+
+/* ===== Responsive pass: all screens, 320–1366, Fold, iPhone, landscape ===== */
+/* Cards must reserve height for three-line club names; the old 168px
+   intrinsic size clipped names on 320px / Fold cover screens. */
+.fixture-card { contain-intrinsic-size: auto 260px; }
+
+/* Club names: up to three lines, shrink on narrow phones, never disappear. */
+.fixture-side strong,
+.scoreline .side-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-overflow: ellipsis;
+  font-size: clamp(11px, 3.4vw, 14px);
+  line-height: 1.2;
+}
+.fixture-mid { min-width: min(76px, 22vw); padding-top: 4px; }
+.fixture-score { font-size: clamp(26px, 8.2vw, 36px); }
+.fixture-kick { font-size: clamp(22px, 7.2vw, 32px); }
+
+/* Two cards from 673px (open Fold / small tablets), not only from 768+. */
+:root { --card-min: 300px; }
+
+/* All / Live / Upcoming / Finished: wrap on narrow phones so Finished is not cut. */
+@media (max-width: 400px) {
+  .chips {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+    gap: 8px;
+  }
+  .chip { justify-content: center; width: 100%; }
+}
+
+/* Header title and subtitle stay one line, including Codes. */
+.top-title h1,
+.top-title p {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  -webkit-line-clamp: unset;
+}
+.top-title p { margin-top: 1px; }
+
+/* Week / Daily / Record: a long week label ("30 Nov–6 Dec") ellipsizes instead of overflowing. */
+.code-seg button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: clamp(11px, 2.9vw, 14px);
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+/* Long odds and long team names never blow a row. */
+.code-odds,
+.code-card-main span,
+.code-card-main strong,
+.master-part b,
+.ring-price b,
+.agree-code-meta,
+.pack-bar-progress,
+.tip-head span {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+/* Notification style: stack the previews under the copy on narrow phones. */
+@media (max-width: 520px) {
+  .setting.notif-style {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .notif-style-options {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .notif-preview { width: min(148px, 100%); }
+}
+
+/* Settings "No Google Play services" and similar values wrap instead of overflowing. */
+.stat, .setting { min-width: 0; }
+.stat strong, .setting-controls { min-width: 0; overflow-wrap: anywhere; }
+
+/* Top-bar icon buttons are a full 44px target. */
+.icon-btn { width: 44px; height: 44px; }
+
+/* Pick sheet and onboarding: stay on screen in short landscape, above the home indicator. */
+.pick-sheet-card {
+  max-height: min(86dvh, calc(100dvh - var(--safe-area-inset-top) - 8px));
+  overflow: auto;
+}
+.pick-sheet-card div { flex-wrap: wrap; }
+.pick-sheet-card .btn { flex: 1 1 140px; min-width: 0; }
+.alert-setup {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+.setup-hint-row em { max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; }
+
+/* Landscape phones: compact the week strip and let chips wrap; keep side insets. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .chips { display: flex; flex-wrap: wrap; overflow: visible; }
+  .chip { width: auto; }
+  .week-day { width: 48px; height: 52px; }
+  .week-day strong { font-size: 16px; }
+  .fixture-card { contain-intrinsic-size: auto 200px; }
+  .pick-sheet-card { max-height: calc(100dvh - 8px); }
+}
+
+/* Narrowest phones: tab labels stay readable, no overflow. */
+@media (max-width: 360px) {
+  .tab { gap: 1px; padding: 0 1px; }
+  .tab span { font-size: 9px; }
+  .week-day { width: 50px; }
+}
+
+/* Never allow a horizontal page scroll on phones or the Fold cover. */
+@media (max-width: 799px) {
+  .shell, .center, .main { max-width: 100%; }
+  .main { overflow-x: hidden; }
+}
+
+/* Desktop / big tablets: the centre column still uses the card grid. */
+@media (min-width: 800px) {
+  .today-board > section { padding: 0 18px; }
+  .chips { overflow: visible; flex-wrap: wrap; }
+}
