@@ -3792,9 +3792,11 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     overflow: visible;
-    gap: 8px;
+    gap: 6px;
+    padding-top: 8px;
+    padding-bottom: 8px;
   }
-  .chip { justify-content: center; width: 100%; }
+  .chip { justify-content: center; width: 100%; padding: 5px 8px; }
 }
 
 /* Header title and subtitle stay one line, including Codes. */
