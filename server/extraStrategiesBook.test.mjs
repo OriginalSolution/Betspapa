@@ -181,3 +181,55 @@ test('extra strategies book the next calendar day when called after 21:00 GMT', 
   const mondayParts = Object.values(monday || {}).flatMap((slot) => slot?.parts || []);
   assert.equal(mondayParts.some((part) => (part.legs || []).some((leg) => leg.eventId === 'sr:match:9002')), false);
 });
+
+test('extra strategies use the coverage board for the due day, not only today', async () => {
+  const booked = [];
+  const evening = Date.parse('2026-11-30T21:05:00.000Z');
+  const monday = {
+    eventId: 'sr:match:9001',
+    home: 'Porto',
+    away: 'Visitor',
+    homeId: 'sr:competitor:1',
+    awayId: 'sr:competitor:2',
+    tournament: 'Primeira Liga',
+    country: 'Portugal',
+    kickoff: '2026-11-30T22:00:00.000Z',
+    hpos: 6,
+    apos: 14,
+    tableN: 18,
+    odds: { 'dc-1x': 1.25, home: 1.7, 'sh-over-05': 1.22, 'sh-over-15': 1.9 },
+  };
+  const tuesday = {
+    eventId: 'sr:match:9002',
+    home: 'Porto',
+    away: 'Visitor',
+    homeId: 'sr:competitor:1',
+    awayId: 'sr:competitor:2',
+    tournament: 'Primeira Liga',
+    country: 'Portugal',
+    kickoff: '2026-12-01T16:00:00.000Z',
+    hpos: 6,
+    apos: 14,
+    tableN: 18,
+    odds: { 'dc-1x': 1.25, home: 1.7, 'sh-over-05': 1.22, 'sh-over-15': 1.9 },
+  };
+  const engine = createBanker({
+    dir: mkdtempSync(join(tmpdir(), 'extra-cov-')),
+    now: () => evening,
+    book: true,
+    request: async () => ({}),
+    coverage: () => [monday, tuesday],
+    statsHistory: async () => historyRows(),
+    bookAgree: async (group) => {
+      booked.push(group);
+      return [{ code: `COV${booked.length}`, football: false, footballCode: '', legs: group }];
+    },
+  });
+  await engine.ensureExtraStrategies();
+  const view = engine.view();
+  const tueParts = Object.values(view.dailies['2026-12-01'] || {}).flatMap((slot) => slot?.parts || []);
+  assert.ok(tueParts.length >= 1 || booked.length >= 1, 'expected Tuesday extras from the coverage board');
+  const ids = new Set(tueParts.flatMap((part) => (part.legs || []).map((leg) => leg.eventId)));
+  if (ids.size) assert.equal(ids.has('sr:match:9001'), false);
+  if (ids.size) assert.equal(ids.has('sr:match:9002'), true);
+});

@@ -1393,7 +1393,7 @@ export function createBanker(options = {}) {
       } else if (typeof options.statsBoard === 'function') {
         fixtures = (await options.statsBoard()) || [];
       } else if (typeof options.coverage === 'function') {
-        fixtures = todayEvents(options.coverage() || [], clock);
+        fixtures = options.coverage() || [];
       }
     } catch (error) {
       log.error?.(`[codes] extra strategies: ${error instanceof Error ? error.message : error}`);
