@@ -141,3 +141,43 @@ test('extra strategies book priced legs with no duplicate event on a slip', asyn
     assert.ok(part.legs.every((leg) => leg.reason || leg.label));
   }
 });
+
+test('extra strategies book the next calendar day when called after 21:00 GMT', async () => {
+  const booked = [];
+  const evening = Date.parse('2026-11-30T21:05:00.000Z');
+  const engine = createBanker({
+    dir: mkdtempSync(join(tmpdir(), 'extra-due-')),
+    now: () => evening,
+    book: true,
+    request: async () => ({}),
+    extraBoard: async () => [{
+      eventId: 'sr:match:9002',
+      home: 'Porto',
+      away: 'Visitor',
+      homeId: 'sr:competitor:1',
+      awayId: 'sr:competitor:2',
+      tournament: 'Primeira Liga',
+      country: 'Portugal',
+      kickoff: '2026-12-01T16:00:00.000Z',
+      hpos: 6,
+      apos: 14,
+      tableN: 18,
+      odds: { 'dc-1x': 1.25, home: 1.7, 'sh-over-05': 1.22, 'sh-over-15': 1.9 },
+    }],
+    statsHistory: async () => historyRows(),
+    bookAgree: async (group) => {
+      booked.push(group);
+      return [{ code: `TUE${booked.length}`, football: false, footballCode: '', legs: group }];
+    },
+  });
+  await engine.ensureExtraStrategies();
+  const view = engine.view();
+  const tuesday = view.dailies['2026-12-01'];
+  assert.ok(tuesday, 'Tuesday dailies slot exists');
+  const extraParts = ['fortress', 'lategoals', 'home2plus', 'nowin', 'perfect']
+    .flatMap((id) => tuesday[id]?.parts || []);
+  assert.ok(extraParts.length >= 1 || booked.length >= 1, 'expected a Tuesday extra code after 21:00');
+  const monday = view.dailies['2026-11-30'];
+  const mondayParts = Object.values(monday || {}).flatMap((slot) => slot?.parts || []);
+  assert.equal(mondayParts.some((part) => (part.legs || []).some((leg) => leg.eventId === 'sr:match:9002')), false);
+});
