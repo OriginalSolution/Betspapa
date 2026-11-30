@@ -1,4 +1,5 @@
 import { ApiError, apiJson, apiUrl } from './apiJson';
+import { formatCompactOdds, formatFullOdds } from './oddsFormat';
 import type { HomeAwayTable } from './homeAway';
 /** Client for GET /api/codes. The server is the only place a code is booked. */
 
@@ -116,6 +117,7 @@ export type CodesView = {
       id: string;
       split?: HomeAwayTable;
       week?: CodeRecordTally & { id: string; label?: string };
+      weeks?: Array<CodeRecordTally & { id: string; label?: string; days?: Array<CodeRecordTally & { id: string }> }>;
       today?: CodeRecordTally & { id: string };
       days?: Array<CodeRecordTally & { id: string }>;
     }>;
@@ -139,7 +141,8 @@ export function cachedCodes(): CodesView | null {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CODES_CACHE) : null;
     if (!raw) return null;
-    return codesView(JSON.parse(raw) as CodesView);
+    const view = codesView(JSON.parse(raw) as CodesView);
+    return codesCacheFresh(view) ? view : null;
   } catch {
     return null;
   }
@@ -164,8 +167,17 @@ export async function refreshCodes(): Promise<CodesView> {
 }
 
 export function oddsText(value: number): string {
-  if (!Number.isFinite(value)) return '';
-  return value.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return formatCompactOdds(value);
+}
+
+export function oddsTitle(value: number): string {
+  return formatFullOdds(value);
+}
+
+/** True when this Codes view is still the current Monday–Sunday week. */
+export function codesCacheFresh(view: CodesView, now = Date.now()): boolean {
+  const today = new Date(now).toISOString().slice(0, 10);
+  return Boolean(view?.week?.to && view.week.to >= today);
 }
 
 export function gmtClock(iso: string): string {
@@ -200,7 +212,17 @@ export function readbackLine(part: CodePart): string {
 
 /** Dailies are booked at 21:00 GMT the evening before their day. */
 export const BOOK_HOUR_GMT = 21;
+export const WEEK_BOOK_HOUR_GMT = 0;
+export const WEEK_BOOK_MINUTE_GMT = 5;
 const DAY_MS = 86_400_000;
+
+/** Monday of the Monday–Sunday GMT week that contains this moment. */
+export function weekMondayIso(ms: number): string {
+  const date = new Date(ms);
+  const dow = date.getUTCDay();
+  const delta = dow === 0 ? -6 : 1 - dow;
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + delta)).toISOString().slice(0, 10);
+}
 
 /** A slot counts as having a code when at least one part carries a share code. Settled codes still count. */
 export function hasCode(slot: CodeSlot | null | undefined): slot is CodeSlot {
@@ -231,6 +253,14 @@ export function bookingLine(now: number, day?: string): string {
     }
   }
   return `Next codes book ${shortWeekday(nextBookingAt(now))} ${BOOK_HOUR_GMT}:00 GMT`;
+}
+
+/** Week codes book at 00:05 GMT on Monday, as soon as prices are up. */
+export function weekBookingLine(now: number): string {
+  const monday = weekMondayIso(now);
+  const at = Date.parse(`${monday}T${String(WEEK_BOOK_HOUR_GMT).padStart(2, '0')}:${String(WEEK_BOOK_MINUTE_GMT).padStart(2, '0')}:00.000Z`);
+  if (Number.isFinite(at) && now < at) return "This week's codes book Mon 00:05 GMT";
+  return "Week codes book Mon 00:05 GMT, as soon as prices are up";
 }
 
 /** Week view: a strategy shows when it has a week code or a code for today. */

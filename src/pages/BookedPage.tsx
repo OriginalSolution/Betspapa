@@ -8,7 +8,7 @@ import { copyText } from '../lib/bookmakerLink';
 import { readBuilder } from '../lib/builderStore';
 import { DESKS, marketLabel, type DeskId } from '../lib/engineSlips';
 import { kickoffClock } from '../lib/format';
-import { combinedOdds, formatTotalOdds, type BuilderLeg } from '../lib/slipPacks';
+import { combinedOdds, formatTotalOdds, formatTotalOddsTitle, type BuilderLeg } from '../lib/slipPacks';
 import { shareTrackedSlip } from '../lib/shareSlip';
 import { isPlayStoreBuild } from '../lib/storeBuild';
 import { useFreshCodes } from '../lib/useFreshCodes';
@@ -69,7 +69,7 @@ export function BookedPage() {
         </header>
         <p>
           {first ? `First kick-off ${kickoffClock(first.kickoff)} GMT (${first.home} v ${first.away}). ` : ''}
-          {slipOdds ? `Total odds ${slipOdds}. ` : ''}
+          {slipOdds && tracked ? <span title={formatTotalOddsTitle(combinedOdds(tracked.legs))}>Total odds {slipOdds}. </span> : ''}
           One alert when the slip settles.{when ? ` Codes booked ${when} GMT.` : ''}
         </p>
       </section>

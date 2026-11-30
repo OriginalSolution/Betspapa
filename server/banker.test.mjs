@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -403,3 +403,60 @@ test('the results tracker grades a Banker leg outside the HARD odds cap', async 
   assert.equal(results.record.picks['banker:APWHWQ:sr:match:9|2up-home'].status, 'won');
   assert.equal(results.record.codes['banker:shield:APWHWQ'].status, 'lost');
 });
+
+test('Record keeps last week when the week tab rolls on Monday', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'banker-week-'));
+  mkdirSync(join(dir, 'banker'), { recursive: true });
+  const monday = Date.parse('2026-11-30T04:06:00.000Z');
+  const leg = (status, eventId) => ({
+    eventId,
+    home: 'Home',
+    away: 'Away',
+    label: 'Over 1.5',
+    odds: 1.3,
+    gradeStatus: status,
+    bookResult: status,
+    open: status === 'open',
+  });
+  writeFileSync(join(dir, 'banker', 'state.json'), JSON.stringify({
+    version: 1,
+    since: '2026-11-23T07:49:34.295Z',
+    ready: true,
+    readAt: '2026-11-30T02:30:14.240Z',
+    codes: {
+      LASTWK: {
+        code: 'LASTWK', strategy: 'classic', slot: 'week', week: '2026-11-23', day: '',
+        readOk: true, legs: [leg('won', 'sr:match:1'), leg('won', 'sr:match:2'), leg('lost', 'sr:match:3')],
+        totalOdds: 2, firstKick: 0, lastKick: 0,
+      },
+      NEWWK: {
+        code: 'NEWWK', strategy: 'classic', slot: 'week', week: '2026-11-30', day: '',
+        readOk: true, legs: [leg('open', 'sr:match:4')],
+        totalOdds: 1.3, firstKick: 0, lastKick: 0,
+      },
+    },
+    order: {
+      'classic:week:2026-11-23': ['LASTWK'],
+      'classic:week:2026-11-30': ['NEWWK'],
+    },
+    empty: {},
+    notices: [],
+    pending: [],
+    sent: {},
+  }));
+  const banker = createBanker({ dir, now: () => monday, book: false });
+  const view = banker.view();
+  assert.equal(view.week.id, '2026-11-30');
+  assert.equal(view.week.to, '2026-12-06');
+  const classic = view.record.strategies.find((row) => row.id === 'classic');
+  assert.equal(classic.week.id, '2026-11-30');
+  assert.equal(classic.week.open, 1);
+  assert.equal(classic.week.won, 0);
+  const last = classic.weeks.find((row) => row.id === '2026-11-23');
+  assert.ok(last, 'last week should stay on Record');
+  assert.equal(last.won, 2);
+  assert.equal(last.lost, 1);
+  assert.match(last.label, /23/);
+  assert.equal(view.strategies.find((row) => row.id === 'classic').week.parts[0].code, 'NEWWK');
+});
+

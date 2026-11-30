@@ -2,6 +2,7 @@ import type { PickTip } from './matchPicks';
 import { marketLabel } from './engineSlips';
 import type { Match } from '../types';
 import { legList, legScore } from './noteCopy.mjs';
+import { formatCompactOdds, formatFullOdds } from './oddsFormat';
 
 /** Same bands as the server. A price outside this table is not a suggestion. */
 const RANGES: Record<string, { min: number; max: number; exclusive?: boolean }> = {
@@ -139,7 +140,12 @@ export function combinedOdds(legs: Array<{ odds: number }>): number {
 
 export function formatTotalOdds(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '';
-  return value.toFixed(2);
+  return formatCompactOdds(value);
+}
+
+export function formatTotalOddsTitle(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '';
+  return formatFullOdds(value);
 }
 
 /** One total, or one figure per part when the slip is split. */

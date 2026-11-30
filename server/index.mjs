@@ -119,14 +119,16 @@ async function warmPastWeek() {
     }
   }
 }
-if (!process.env.NODE_TEST_CONTEXT) scheduleNightly(() => warmPastWeek(), { bootDelayMs: 20_000, hour: 0 });
-scheduleNightly(async () => {
-  try {
-    crests.prewarm(await loadUpcomingEvents(), { days: 7 });
-  } catch (error) {
-    console.error(`[crests] Nightly pre-warm failed: ${error instanceof Error ? error.message : error}`);
-  }
-});
+if (!process.env.NODE_TEST_CONTEXT) {
+  scheduleNightly(() => warmPastWeek(), { bootDelayMs: 20_000, hour: 0 });
+  scheduleNightly(async () => {
+    try {
+      crests.prewarm(await loadUpcomingEvents(), { days: 7 });
+    } catch (error) {
+      console.error(`[crests] Nightly pre-warm failed: ${error instanceof Error ? error.message : error}`);
+    }
+  });
+}
 function engineView() {
   const full = getEngineState();
   return paintEngineCrests(appEngineState(full), full?.events || getCachedEvents(), (id, name) => crests.crestFor(id, name) || '');
@@ -240,6 +242,7 @@ onEngineBoard(() => {
 const banker = createBanker({
   dir: dataDir,
   request: requestJson,
+  book: process.env.NODE_TEST_CONTEXT ? false : undefined,
   fetchImpl: fetch,
   results,
   coverage: () => getCachedEvents(),

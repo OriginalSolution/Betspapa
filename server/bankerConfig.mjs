@@ -7,10 +7,10 @@
 import { STANDING_RULE } from './standingsFilter.mjs';
 import { isExtraStrategy, rulesForExtra } from './extraStrategies.mjs';
 
-/** Week codes are built Sunday evening for the coming Monday–Sunday. */
-export const WEEK_BOOK_WEEKDAY = 0;
-export const WEEK_BOOK_HOUR = 21;
-export const WEEK_BOOK_MINUTE = 0;
+/** Week codes book at 00:05 GMT on Monday for the Monday–Sunday week that has just started. */
+export const WEEK_BOOK_WEEKDAY = 1;
+export const WEEK_BOOK_HOUR = 0;
+export const WEEK_BOOK_MINUTE = 5;
 
 /** A daily is built at this time on the day before it. */
 export const DAILY_BOOK_HOUR = 21;
@@ -185,13 +185,12 @@ export function weekDays(monday) {
   return Array.from({ length: 7 }, (_, index) => addDays(monday, index));
 }
 
-/** Sunday 21:00 books the week that starts the next morning. */
+/** Monday 00:05 books the current Monday–Sunday week. Later in the same week this still returns that Monday, so a missed rollover can catch up. */
 export function dueWeek(ms) {
-  const parts = gmtParts(ms);
-  if (parts.dow !== WEEK_BOOK_WEEKDAY) return '';
-  const minutes = parts.hour * 60 + parts.minute;
-  if (minutes < WEEK_BOOK_HOUR * 60 + WEEK_BOOK_MINUTE) return '';
-  return isoDay(Date.UTC(parts.year, parts.month, parts.date + 1));
+  const monday = weekMonday(ms);
+  const start = parseDay(monday) + WEEK_BOOK_HOUR * 60 * 60 * 1000 + WEEK_BOOK_MINUTE * 60 * 1000;
+  if (!Number.isFinite(start) || ms < start) return '';
+  return monday;
 }
 
 /** 21:00 books the next calendar day. */

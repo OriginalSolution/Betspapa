@@ -6,7 +6,7 @@ import { SlipLegRow, gradesFor } from './SlipTrack';
 import { readBuilder, subscribeBuilder, addTrackedSlip, type TrackedSlip } from '../lib/builderStore';
 import { isPlayStoreBuild } from '../lib/storeBuild';
 import { playTierPhrase } from '../lib/pickCodes';
-import { applyGrades, combinedOdds, formatTotalOdds, type GradedLeg } from '../lib/slipPacks';
+import { applyGrades, combinedOdds, formatTotalOdds, formatTotalOddsTitle, type GradedLeg } from '../lib/slipPacks';
 import { deskOf, matchesForSlips, slipCounts, slipFixtureIds, slipFromPublishedCode, splitMonitorLegs } from '../lib/trackedSlips';
 import { slipWindow } from '../lib/slipWindow';
 import { setBell, toBellLeg } from '../lib/slipBells';
@@ -169,7 +169,7 @@ export function SlipMonitor() {
               >
                 <span>
                   <strong>{playTierPhrase(row.slip.label)}</strong>
-                  <small>{rowSub(row.slip, play)} · {tally(row.legs)}</small>
+                  <small title={formatTotalOddsTitle(combinedOdds(row.legs))}>{rowSub(row.slip, play)} · {tally(row.legs)}</small>
                 </span>
                 <i className={cx('slip-chip', `is-${row.status === 'pending' ? 'open' : row.status}`)}>{WORD[row.status]}</i>
               </button>
