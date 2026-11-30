@@ -38,6 +38,8 @@ const MARKET_LABELS: Record<string, string> = {
   over25: 'Over 2.5 goals',
   over35: 'Over 3.5 goals',
   under25: 'Under 2.5 goals',
+  'draw-or-under25': 'Draw or Under 2.5',
+  'draw-either-half': 'Draw in either half',
   btts: 'Both teams to score',
   'btts-no': 'Both teams not to score',
   'home-score': 'Home team to score',

@@ -193,6 +193,14 @@ export function gradeScore(market: string, ft: { home: number; away: number } | 
     case 'fh-over05': return hasHt ? yes(fh >= 1) : 'open';
     case 'fh-over15': return hasHt ? yes(fh >= 2) : 'open';
     case 'sh-over05': return hasHt ? yes(g - fh >= 1) : 'open';
+    case 'draw-or-under25': return yes(h === a || g <= 2);
+    case 'draw-either-half': {
+      if (!hasHt || !ht) return 'open';
+      const shH = h - ht.home;
+      const shA = a - ht.away;
+      if (shH < 0 || shA < 0) return 'open';
+      return yes(ht.home === ht.away || shH === shA);
+    }
     default: return 'open';
   }
 }

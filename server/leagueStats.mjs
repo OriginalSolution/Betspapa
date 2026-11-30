@@ -65,6 +65,8 @@ const ODDS_KEYS = {
   'fh-over05': 'fh-over-05',
   'fh-over15': 'fh-over-15',
   'sh-over05': 'sh-over-05',
+  'draw-or-under25': 'draw-or-under-25',
+  'draw-either-half': 'draw-either-half',
 };
 
 export function oddsKeyFor(market) {
@@ -265,6 +267,14 @@ export function marketHit(market, match) {
     case 'fh-away': return hasHt ? htA > htH : null;
     case 'fh-draw': return hasHt ? htH === htA : null;
     case 'sh-over05': return hasHt ? total - fh > 0.5 : null;
+    case 'draw-or-under25': return h === a || total <= 2;
+    case 'draw-either-half': {
+      if (!hasHt) return null;
+      const shH = h - htH;
+      const shA = a - htA;
+      if (shH < 0 || shA < 0) return null;
+      return htH === htA || shH === shA;
+    }
     default: return null;
   }
 }

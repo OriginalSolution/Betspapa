@@ -44,13 +44,18 @@ export const SELECTIONS = {
   'corners-under105': { marketId: '166', outcomeId: '13', specifier: 'total=10.5' },
   'cards-over35': { marketId: '800063', outcomeId: '800063:00000004', specifier: null },
   'cards-over45': { marketId: '800063', outcomeId: '800063:00000005', specifier: null },
+  'draw-or-under25': { marketId: '857', outcomeId: '74', specifier: 'total=2.5' },
 };
 
 const EVENT_ID = /^sr:match:\d+$/;
 
 export function toSelection(leg) {
   if (!leg || !EVENT_ID.test(String(leg.eventId || ''))) return null;
-  const mapped = SELECTIONS[leg.market];
+  const mapped = SELECTIONS[leg.market] || (leg.marketId && leg.outcomeId ? {
+    marketId: String(leg.marketId),
+    outcomeId: String(leg.outcomeId),
+    specifier: leg.specifier ?? null,
+  } : null);
   if (!mapped) return null;
   const odds = Number(leg.odds);
   const match = String(leg.match || '').replace(/\s+/g, ' ').trim().slice(0, 80);

@@ -16,6 +16,7 @@ import {
   pickNoWin,
   pickTotalGoals,
   pickUnder25,
+  pickPerfectRecord,
   pickStrategy,
   buildSafetySlip,
   isWomenOrYouth,
@@ -614,4 +615,173 @@ test('safety slip does not take Total goals or Under 2.5 legs', () => {
   assert.equal(slip.length, 1);
   assert.equal(slip[0].source, 'fortress');
   assert.equal(slip[0].strategy, 'safety');
+});
+
+function formHistory(teamId, results, startIndex, tournament = 'Premier League', country = 'England') {
+  // results: 'W' | 'D' | 'L', oldest first. Alternate venue so this is not a venue-only run.
+  const rows = [];
+  for (let i = 0; i < results.length; i += 1) {
+    const mark = results[i];
+    const isHome = i % 2 === 0;
+    let gf = 1;
+    let ga = 0;
+    if (mark === 'D') { gf = 1; ga = 1; }
+    if (mark === 'L') { gf = 0; ga = 1; }
+    if (mark === 'W' && i >= 3) { gf = 2; ga = 0; }
+    rows.push(match(startIndex + i, {
+      homeId: isHome ? teamId : `sr:competitor:${700 + startIndex + i}`,
+      awayId: isHome ? `sr:competitor:${600 + startIndex + i}` : teamId,
+      home: isHome ? 'Side' : `Host ${i}`,
+      away: isHome ? `Visitor ${i}` : 'Side',
+      ftHome: isHome ? gf : ga,
+      ftAway: isHome ? ga : gf,
+      htHome: isHome ? Math.min(gf, 1) : Math.min(ga, 1) && mark === 'D' ? 0 : 0,
+      htAway: 0,
+      tournament,
+      country,
+    }));
+  }
+  return rows;
+}
+
+function highScoringHistory(teamId, startIndex) {
+  const rows = [];
+  for (let i = 0; i < 5; i += 1) {
+    const isHome = i % 2 === 0;
+    rows.push(match(startIndex + i, {
+      homeId: isHome ? teamId : `sr:competitor:${500 + startIndex + i}`,
+      awayId: isHome ? `sr:competitor:${400 + startIndex + i}` : teamId,
+      ftHome: isHome ? 3 : 2,
+      ftAway: isHome ? 2 : 3,
+      tournament: 'Premier League',
+      country: 'England',
+    }));
+  }
+  return rows;
+}
+
+test('perfect record books double chance when only the home side is unbeaten in its last 5', () => {
+  const history = [
+    ...formHistory('sr:competitor:1', ['W', 'D', 'W', 'W', 'D'], 1),
+    ...formHistory('sr:competitor:2', ['W', 'L', 'W', 'D', 'W'], 20),
+  ];
+  const event = match(40, { home: 'Unbeaten FC', away: 'Beaten FC' });
+  event.odds = { 'dc-1x': 1.32, home: 1.85, 'home-dnb': 1.4 };
+  const pick = pickPerfectRecord(event, buildIndexes(history), start + 40 * DAY, null);
+  assert.equal(pick.market, 'dc-1x');
+  assert.equal(pick.nowinLeg, 'one');
+  assert.match(pick.reason, /Unbeaten FC is unbeaten in its last 5/);
+  assert.match(pick.reason, /Double chance on Unbeaten FC is booked/);
+});
+
+test('perfect record books the unbeaten win when double chance is under 1.18', () => {
+  const history = [
+    ...formHistory('sr:competitor:1', ['W', 'W', 'W', 'W', 'W'], 1),
+    ...formHistory('sr:competitor:2', ['L', 'L', 'D', 'W', 'L'], 20),
+  ];
+  const event = match(41, { home: 'Fav FC', away: 'Dog FC' });
+  event.odds = { 'dc-1x': 1.12, home: 1.28, 'home-dnb': 1.2 };
+  const pick = pickPerfectRecord(event, buildIndexes(history), start + 41 * DAY, null);
+  assert.equal(pick.market, 'home');
+  assert.match(pick.reason, /Double chance was under 1.18, so the Fav FC win is booked/);
+});
+
+test('perfect record books DNB when double chance and the win are both under 1.18', () => {
+  const history = [
+    ...formHistory('sr:competitor:1', ['W', 'W', 'D', 'W', 'W'], 1),
+    ...formHistory('sr:competitor:2', ['L', 'W', 'L', 'D', 'L'], 20),
+  ];
+  const event = match(42, { home: 'Short FC', away: 'Dog FC' });
+  event.odds = { 'dc-1x': 1.08, home: 1.15, 'home-dnb': 1.22 };
+  const pick = pickPerfectRecord(event, buildIndexes(history), start + 42 * DAY, null);
+  assert.equal(pick.market, 'dnb-home');
+  assert.match(pick.reason, /draw no bet is booked/);
+});
+
+test('perfect record backs an unbeaten away side with DC X2', () => {
+  const history = [
+    ...formHistory('sr:competitor:1', ['W', 'L', 'D', 'W', 'L'], 1),
+    ...formHistory('sr:competitor:2', ['D', 'W', 'W', 'D', 'W'], 20),
+  ];
+  const event = match(43, { home: 'Host FC', away: 'Traveller FC' });
+  event.odds = { 'dc-x2': 1.45, away: 2.1 };
+  const pick = pickPerfectRecord(event, buildIndexes(history), start + 43 * DAY, null);
+  assert.equal(pick.market, 'dc-x2');
+  assert.match(pick.reason, /Traveller FC is unbeaten/);
+});
+
+test('perfect record books Draw or Under 2.5 when both sides are unbeaten and recent games are low scoring', () => {
+  const history = [
+    ...formHistory('sr:competitor:1', ['D', 'W', 'D', 'D', 'W'], 1),
+    ...formHistory('sr:competitor:2', ['W', 'D', 'D', 'W', 'D'], 20),
+  ];
+  const event = match(44, { home: 'Quiet FC', away: 'Tight FC' });
+  event.odds = { 'draw-or-under-25': 1.7, 'draw-either-half': 1.55 };
+  const pick = pickPerfectRecord(event, buildIndexes(history), start + 44 * DAY, null);
+  assert.equal(pick.market, 'draw-or-under25');
+  assert.equal(pick.nowinLeg, 'both');
+  assert.match(pick.reason, /Quiet FC is unbeaten/);
+  assert.match(pick.reason, /Tight FC is unbeaten/);
+  assert.match(pick.reason, /Draw or Under 2.5 is booked/);
+});
+
+test('perfect record books Draw in either half when both unbeaten sides have been high scoring', () => {
+  const history = [
+    ...highScoringHistory('sr:competitor:1', 1),
+    ...highScoringHistory('sr:competitor:2', 20),
+  ];
+  const event = match(45, { home: 'Open FC', away: 'Goals FC' });
+  event.odds = { 'draw-or-under-25': 1.8, 'draw-either-half': 1.4 };
+  const pick = pickPerfectRecord(event, buildIndexes(history), start + 45 * DAY, null);
+  assert.equal(pick.market, 'draw-either-half');
+  assert.match(pick.reason, /Draw in either half is booked/);
+});
+
+test('perfect record falls back to Draw or Under 2.5 when Draw in either half is not priced', () => {
+  const history = [
+    ...highScoringHistory('sr:competitor:1', 1),
+    ...highScoringHistory('sr:competitor:2', 20),
+  ];
+  const event = match(46, { home: 'Open FC', away: 'Goals FC' });
+  event.odds = { 'draw-or-under-25': 1.65 };
+  const pick = pickPerfectRecord(event, buildIndexes(history), start + 46 * DAY, null);
+  assert.equal(pick.market, 'draw-or-under25');
+  assert.match(pick.reason, /after the first market was not priced/);
+});
+
+test('perfect record skips a side with fewer than 5 finished games or a loss in those 5', () => {
+  const short = [
+    ...formHistory('sr:competitor:1', ['W', 'W', 'D', 'W'], 1),
+    ...formHistory('sr:competitor:2', ['L', 'W', 'L', 'D', 'L'], 20),
+  ];
+  const event = match(47, {});
+  event.odds = { 'dc-1x': 1.4, home: 1.8 };
+  assert.equal(pickPerfectRecord(event, buildIndexes(short), start + 47 * DAY, null), null);
+
+  const lost = [
+    ...formHistory('sr:competitor:1', ['W', 'W', 'W', 'W', 'L'], 1),
+    ...formHistory('sr:competitor:2', ['L', 'W', 'L', 'D', 'L'], 20),
+  ];
+  assert.equal(pickPerfectRecord(event, buildIndexes(lost), start + 47 * DAY, null), null);
+});
+
+test('perfect record hit: Draw or Under 2.5 and Draw in either half', () => {
+  assert.equal(extraMarketHit('draw-or-under25', { ftHome: 0, ftAway: 0 }), true);
+  assert.equal(extraMarketHit('draw-or-under25', { ftHome: 2, ftAway: 0 }), true);
+  assert.equal(extraMarketHit('draw-or-under25', { ftHome: 2, ftAway: 2 }), true);
+  assert.equal(extraMarketHit('draw-or-under25', { ftHome: 1, ftAway: 2 }), false);
+  assert.equal(extraMarketHit('draw-either-half', { ftHome: 1, ftAway: 2, htHome: 0, htAway: 0 }), true);
+  assert.equal(extraMarketHit('draw-either-half', { ftHome: 2, ftAway: 1, htHome: 1, htAway: 0 }), true);
+  assert.equal(extraMarketHit('draw-either-half', { ftHome: 2, ftAway: 0, htHome: 1, htAway: 0 }), false);
+  assert.equal(extraMarketHit('draw-either-half', { ftHome: 1, ftAway: 0 }), null);
+});
+
+test('safety slip does not take Perfect record legs', () => {
+  const picks = [
+    { eventId: 'sr:match:1', confidence: 0.99, strategy: 'perfect', kickMs: start, market: 'dc-1x', reason: 'perfect' },
+    { eventId: 'sr:match:2', confidence: 0.99, strategy: 'fortress', kickMs: start, market: 'home', reason: 'fortress' },
+  ];
+  const slip = buildSafetySlip(picks);
+  assert.equal(slip.length, 1);
+  assert.equal(slip[0].source, 'fortress');
 });

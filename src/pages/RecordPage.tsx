@@ -33,6 +33,8 @@ const BAR: Record<string, string> = {
   over35: 'gold',
   under15: 'gold',
   under25: 'gold',
+  'draw-or-under25': 'gold',
+  'draw-either-half': 'gold',
   under35: 'gold',
   'dc-12': 'gold',
   'dc-1x': 'red',
