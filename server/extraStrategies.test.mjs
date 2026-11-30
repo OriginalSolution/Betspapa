@@ -15,6 +15,7 @@ import {
   pickMovers,
   pickNoWin,
   pickTotalGoals,
+  pickUnder25,
   pickStrategy,
   buildSafetySlip,
   isWomenOrYouth,
@@ -495,42 +496,118 @@ function sideHistory(teamId, isHome, scores, startIndex, tournament = 'Premier L
   return rows;
 }
 
-test('total goals books the highest over line both sides support', () => {
+test('total goals books Over 2.5 when one side scores 3+ and the other concedes 3+ in 3 of last 5 venue games', () => {
   const history = [
-    ...sideHistory('sr:competitor:1', true, Array(10).fill([4, 1]), 1),
-    ...sideHistory('sr:competitor:2', false, Array(10).fill([0, 4]), 20),
+    ...sideHistory('sr:competitor:1', true, Array(5).fill([3, 1]), 1),
+    ...sideHistory('sr:competitor:2', false, Array(5).fill([0, 3]), 20),
   ];
   const event = match(40, { homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', home: 'Scorer', away: 'Leaker' });
   event.odds = { 'over-35': 2.1, 'over-25': 1.45, 'over-15': 1.22 };
   const pick = pickTotalGoals(event, buildIndexes(history), start + 40 * DAY, null);
-  assert.equal(pick.market, 'over35');
-  assert.match(pick.reason, /Over 3.5 is booked/);
+  assert.equal(pick.market, 'over25');
+  assert.match(pick.reason, /Over 2.5 is booked/);
+  assert.match(pick.reason, /Scorer scored 3\+ in 5\/5 last home games/);
+  assert.match(pick.reason, /Leaker conceded 3\+ in 5\/5 last away games/);
 });
 
-test('total goals falls to a lower line when the higher one is not priced at 1.18+', () => {
+test('total goals can qualify on the away scoring / home conceding pairing', () => {
   const history = [
-    ...sideHistory('sr:competitor:1', true, Array(10).fill([3, 1]), 1),
-    ...sideHistory('sr:competitor:2', false, Array(10).fill([0, 3]), 20),
+    ...sideHistory('sr:competitor:1', true, Array(5).fill([0, 3]), 1),
+    ...sideHistory('sr:competitor:2', false, Array(5).fill([3, 0]), 20),
   ];
-  const event = match(41, { homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', home: 'Scorer', away: 'Leaker' });
-  event.odds = { 'over-35': 1.1, 'over-25': 1.4, 'over-15': 1.2 };
+  const event = match(41, { homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', home: 'Leaker', away: 'Scorer' });
+  event.odds = { 'over-25': 1.5 };
   const pick = pickTotalGoals(event, buildIndexes(history), start + 41 * DAY, null);
   assert.equal(pick.market, 'over25');
+  assert.match(pick.reason, /Scorer scored 3\+/);
+  assert.match(pick.reason, /Leaker conceded 3\+/);
 });
 
-test('total goals does not fire without enough venue games or a qualifying share', () => {
+test('total goals does not book Over 1.5 when only that lower line would have fitted', () => {
   const history = [
-    ...sideHistory('sr:competitor:1', true, Array(10).fill([0, 0]), 1),
-    ...sideHistory('sr:competitor:2', false, Array(10).fill([0, 0]), 20),
+    ...sideHistory('sr:competitor:1', true, Array(5).fill([2, 0]), 1),
+    ...sideHistory('sr:competitor:2', false, Array(5).fill([0, 2]), 20),
   ];
   const event = match(42, { homeId: 'sr:competitor:1', awayId: 'sr:competitor:2' });
-  event.odds = { 'over-25': 1.5, 'over-15': 1.25, 'over-05': 1.2 };
+  event.odds = { 'over-25': 1.5, 'over-15': 1.22 };
   assert.equal(pickTotalGoals(event, buildIndexes(history), start + 42 * DAY, null), null);
 });
 
-test('safety slip does not take Total goals legs', () => {
+test('total goals does not fire when Over 2.5 is under 1.18 or the share is short', () => {
+  const history = [
+    ...sideHistory('sr:competitor:1', true, [[3, 0], [3, 0], [0, 0], [0, 0], [0, 0]], 1),
+    ...sideHistory('sr:competitor:2', false, Array(5).fill([0, 3]), 20),
+  ];
+  const event = match(43, { homeId: 'sr:competitor:1', awayId: 'sr:competitor:2' });
+  event.odds = { 'over-25': 1.5 };
+  assert.equal(pickTotalGoals(event, buildIndexes(history), start + 43 * DAY, null), null);
+
+  const priced = match(44, { homeId: 'sr:competitor:1', awayId: 'sr:competitor:2' });
+  const hot = [
+    ...sideHistory('sr:competitor:1', true, Array(5).fill([3, 1]), 1),
+    ...sideHistory('sr:competitor:2', false, Array(5).fill([0, 3]), 20),
+  ];
+  priced.odds = { 'over-25': 1.10, 'over-15': 1.22 };
+  assert.equal(pickTotalGoals(priced, buildIndexes(hot), start + 44 * DAY, null), null);
+});
+
+test('under 2.5 books when one side scored 2 or fewer and the other conceded 2 or fewer', () => {
+  const history = [
+    ...sideHistory('sr:competitor:1', true, Array(5).fill([1, 0]), 1),
+    ...sideHistory('sr:competitor:2', false, Array(5).fill([0, 1]), 20),
+  ];
+  const event = match(45, { homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', home: 'Quiet', away: 'Tight' });
+  event.odds = { 'under-25': 1.72 };
+  const pick = pickUnder25(event, buildIndexes(history), start + 45 * DAY, null);
+  assert.equal(pick.market, 'under25');
+  assert.match(pick.reason, /Under 2.5 is booked/);
+  assert.match(pick.reason, /Quiet scored 2 or fewer in 5\/5 last home games/);
+  assert.match(pick.reason, /Tight conceded 2 or fewer in 5\/5 last away games/);
+});
+
+test('under 2.5 with bothPairs needs both score/concede pairings', () => {
+  // Home scores quietly and away concedes quietly, but away scores freely and home leaks.
+  const history = [
+    ...sideHistory('sr:competitor:1', true, Array(5).fill([1, 3]), 1),
+    ...sideHistory('sr:competitor:2', false, Array(5).fill([3, 1]), 20),
+  ];
+  const event = match(46, { homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', home: 'Quiet', away: 'Tight' });
+  event.odds = { 'under-25': 1.65 };
+  const either = pickUnder25(event, buildIndexes(history), start + 46 * DAY, null, { bothPairs: false });
+  assert.equal(either.market, 'under25');
+  assert.equal(pickUnder25(event, buildIndexes(history), start + 46 * DAY, null, { bothPairs: true }), null);
+
+  const bothHistory = [
+    ...sideHistory('sr:competitor:1', true, Array(5).fill([1, 1]), 1),
+    ...sideHistory('sr:competitor:2', false, Array(5).fill([1, 1]), 20),
+  ];
+  const both = pickUnder25(event, buildIndexes(bothHistory), start + 46 * DAY, null, { bothPairs: true });
+  assert.equal(both.market, 'under25');
+  assert.match(both.reason, /Both sides fit a low-scoring pairing/);
+});
+
+test('under 2.5 does not fire on open attacks or a price under 1.18', () => {
+  const history = [
+    ...sideHistory('sr:competitor:1', true, Array(5).fill([3, 3]), 1),
+    ...sideHistory('sr:competitor:2', false, Array(5).fill([3, 3]), 20),
+  ];
+  const event = match(47, { homeId: 'sr:competitor:1', awayId: 'sr:competitor:2' });
+  event.odds = { 'under-25': 1.8 };
+  assert.equal(pickUnder25(event, buildIndexes(history), start + 47 * DAY, null), null);
+
+  const tight = [
+    ...sideHistory('sr:competitor:1', true, Array(5).fill([0, 0]), 1),
+    ...sideHistory('sr:competitor:2', false, Array(5).fill([0, 0]), 20),
+  ];
+  const cheap = match(48, { homeId: 'sr:competitor:1', awayId: 'sr:competitor:2' });
+  cheap.odds = { 'under-25': 1.10 };
+  assert.equal(pickUnder25(cheap, buildIndexes(tight), start + 48 * DAY, null), null);
+});
+
+test('safety slip does not take Total goals or Under 2.5 legs', () => {
   const picks = [
     { eventId: 'sr:match:1', confidence: 0.99, strategy: 'totalgoals', kickMs: start, market: 'over25', reason: 'totalgoals' },
+    { eventId: 'sr:match:3', confidence: 0.99, strategy: 'under25', kickMs: start, market: 'under25', reason: 'under25' },
     { eventId: 'sr:match:2', confidence: 0.99, strategy: 'fortress', kickMs: start, market: 'home', reason: 'fortress' },
   ];
   const slip = buildSafetySlip(picks);
