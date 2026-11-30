@@ -2678,6 +2678,8 @@ button.banner.banner-alert { font-size: 13px; line-height: 1.35; }
 .code-seg button.is-on { background: var(--red); color: #fff; }
 .code-label { margin: 0; color: var(--gold); font-size: 12px; font-weight: 750; }
 .code-when, .code-empty, .code-mix, .code-read, .code-record-line { margin: 0; color: var(--muted); font-size: 13px; }
+.code-record-past { margin: 8px 0 0; display: grid; gap: 6px; }
+.code-record-past > span { color: var(--muted); font-size: 13px; }
 .code-record-block { display: grid; gap: 4px; margin-top: 10px; }
 .code-record-days { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
 .code-record-days li { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
@@ -3624,15 +3626,9 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
   hyphens: manual;
 }
 .top-title h1, .top-title p {
-  overflow: visible;
-  text-overflow: clip;
-  white-space: normal;
-}
-.top-title p {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pick-tier small.is-wait { color: var(--faint); letter-spacing: 0.08em; }
 .pro-prices .btn:disabled, button.ad-slot:disabled { opacity: 0.55; }

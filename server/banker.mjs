@@ -22,6 +22,8 @@ import {
   STRATEGIES,
   U45_PART,
   U45_RULES,
+  WEEK_BOOK_HOUR,
+  WEEK_BOOK_MINUTE,
   addDays,
   isUnder45Strategy,
   dueDaily,
@@ -170,6 +172,12 @@ function dailyEmpty(day, now) {
   const next = shortDow(addDays(day, 1));
   if (now < bookAt) return `Books ${shortDow(addDays(day, -1))} 21:00 GMT`;
   return `No ${today} code · ${next} books ${today} 21:00 GMT`;
+}
+
+function weekEmpty(monday, now) {
+  const bookAt = parseDay(monday) + WEEK_BOOK_HOUR * 3600000 + WEEK_BOOK_MINUTE * 60000;
+  if (now < bookAt) return "This week's codes book Mon 00:05 GMT";
+  return 'No week code in the log.';
 }
 
 function publicLeg(leg, crestFor) {
@@ -412,7 +420,7 @@ export function createBanker(options = {}) {
     }
     if (state.empty[key]?.closest) return { parts: [], empty: `0 qualified. Closest miss: ${state.empty[key].closest.match}, ${state.empty[key].closest.reason}.` };
     if (slot === 'daily') return { parts: [], empty: dailyEmpty(id, clock) };
-    return { parts: [], empty: 'No week code in the log.' };
+    return { parts: [], empty: weekEmpty(id, clock) };
   }
 
   function nextRead(clock) {
@@ -441,11 +449,43 @@ export function createBanker(options = {}) {
     };
   }
 
+  function listedWeeks(clock) {
+    const current = weekMonday(clock);
+    const found = new Set([current]);
+    for (const key of Object.keys(state.order || {})) {
+      const parts = String(key).split(':');
+      const slot = parts[1];
+      const id = parts.slice(2).join(':');
+      if (!id) continue;
+      if (slot === 'week') found.add(id);
+      else if (slot === 'daily') found.add(weekMonday(parseDay(id)));
+    }
+    for (const row of Object.values(state.codes || {})) {
+      if (row?.week) found.add(row.week);
+      if (row?.day) found.add(weekMonday(parseDay(row.day)));
+    }
+    return [...found].filter((id) => /^\d{4}-\d{2}-\d{2}$/.test(id) && id <= current).sort().reverse();
+  }
+
+  function weekTally(strategy, monday) {
+    const days = weekDays(monday);
+    const weekLegs = [slotKey(strategy.id, 'week', monday), ...days.map((day) => slotKey(strategy.id, 'daily', day))]
+      .flatMap((key) => shown(key)).flatMap((row) => row.legs || []);
+    return {
+      id: monday,
+      label: weekLabel(monday),
+      ...tallyLegs(weekLegs),
+      days: days.map((day) => ({ id: day, ...tallyLegs(shown(slotKey(strategy.id, 'daily', day)).flatMap((row) => row.legs || [])) })),
+      legs: weekLegs,
+    };
+  }
+
   function view() {
     const clock = now();
     const monday = weekMonday(clock);
     const today = isoDay(clock);
     const days = weekDays(monday);
+    const pastWeeks = listedWeeks(clock);
     const strategies = STRATEGIES.map((strategy) => ({
       id: strategy.id,
       code: strategy.code,
@@ -461,16 +501,22 @@ export function createBanker(options = {}) {
     }
     const record = { since: state.since, strategies: [] };
     for (const strategy of STRATEGIES) {
-      const weekLegs = [slotKey(strategy.id, 'week', monday), ...days.map((day) => slotKey(strategy.id, 'daily', day))]
-        .flatMap((key) => shown(key)).flatMap((row) => row.legs || []);
+      const weeks = pastWeeks.map((id) => weekTally(strategy, id));
+      const current = weeks.find((row) => row.id === monday) || weekTally(strategy, monday);
       const todayLegs = shown(slotKey(strategy.id, 'daily', today)).flatMap((row) => row.legs || []);
-      const weekTally = tallyLegs(weekLegs);
+      const { legs: weekLegs, days: weekDaysList, ...weekMeta } = current;
       record.strategies.push({
         id: strategy.id,
-        ...weekTally,
-        week: { id: monday, label: weekLabel(monday), ...weekTally },
+        won: weekMeta.won,
+        lost: weekMeta.lost,
+        void: weekMeta.void,
+        open: weekMeta.open,
+        mismatch: weekMeta.mismatch,
+        rate: weekMeta.rate,
+        week: { id: weekMeta.id, label: weekMeta.label, won: weekMeta.won, lost: weekMeta.lost, void: weekMeta.void, open: weekMeta.open, mismatch: weekMeta.mismatch, rate: weekMeta.rate },
+        weeks: weeks.map(({ legs, ...row }) => row),
         today: { id: today, ...tallyLegs(todayLegs) },
-        days: days.map((day) => ({ id: day, ...tallyLegs(shown(slotKey(strategy.id, 'daily', day)).flatMap((row) => row.legs || [])) })),
+        days: weekDaysList,
         split: strategySplit(weekLegs),
       });
     }
@@ -1401,7 +1447,7 @@ export function createBanker(options = {}) {
       if (!state.ready || readDue(clock)) await readAll();
       const week = dueWeek(clock);
       if (week) {
-        const fromMs = parseDay(week);
+        const fromMs = Math.max(clock, parseDay(week));
         const toMs = parseDay(addDays(week, 7));
         for (const strategy of STRATEGIES) {
           if (!strategy.week) continue;

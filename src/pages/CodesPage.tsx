@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { friendlyError } from '../lib/apiJson';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CodeActions } from '../components/CodeActions';
 import { Crest } from '../components/Crest';
 import {
@@ -17,10 +17,12 @@ import {
   ladderDays,
   mixText,
   oddsText,
+  oddsTitle,
   recordHasLegs,
   recordLine,
   readbackLine,
   refreshCodes,
+  weekBookingLine,
   type CodeNotice,
   type CodePart,
   type CodeSlot,
@@ -126,7 +128,7 @@ function PartBlock({ part, warning, index, total }: { part: CodePart; warning: s
         {open ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />}
       </header>
       {!isPlayStoreBuild() && <Logos part={part} />}
-      <p className="code-odds">{part.legCount} legs · {oddsText(part.totalOdds)} odds{part.firstKick ? ` · ${gmtDay(part.firstKick.slice(0, 10))} ${gmtClock(part.firstKick)} – ${gmtClock(part.lastKick)} GMT` : ''}</p>
+      <p className="code-odds" title={oddsTitle(part.totalOdds)}>{part.legCount} legs · {oddsText(part.totalOdds)} odds{part.firstKick ? ` · ${gmtDay(part.firstKick.slice(0, 10))} ${gmtClock(part.firstKick)} – ${gmtClock(part.lastKick)} GMT` : ''}</p>
       {!isPlayStoreBuild() && open && part.football && part.footballCode && part.footballCode !== part.code && (
         <p className="code-foot">Football.com <CodeCopy code={part.footballCode} desk="footballcom" link={part.footballLink} /></p>
       )}
@@ -157,7 +159,7 @@ function SlotLine({ slot }: { slot: CodeSlot }) {
   return (
     <div className="code-slotline">
       <div>
-        <span>{part.legCount} legs · {oddsText(part.totalOdds)}{part.status === 'lost' ? ` · Lost · ${part.settled} of ${part.legCount} settled` : ''}</span>
+        <span title={oddsTitle(part.totalOdds)}>{part.legCount} legs · {oddsText(part.totalOdds)}{part.status === 'lost' ? ` · Lost · ${part.settled} of ${part.legCount} settled` : ''}</span>
       </div>
       {open ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />}
     </div>
@@ -173,7 +175,14 @@ export function CodesPage() {
   const [data, setData] = useState<CodesView | null>(() => cachedCodes());
   const [live, setLive] = useState(false);
   const [error, setError] = useState('');
-  const [segment, setSegment] = useState<'week' | 'daily' | 'record'>('week');
+  const [params, setParams] = useSearchParams();
+  const segment: 'week' | 'daily' | 'record' = params.get('tab') === 'daily' || params.get('tab') === 'record' ? params.get('tab') as 'daily' | 'record' : 'week';
+  const setSegment = (item: 'week' | 'daily' | 'record') => {
+    const next = new URLSearchParams(params);
+    if (item === 'week') next.delete('tab');
+    else next.set('tab', item);
+    setParams(next, { replace: true });
+  };
   const [day, setDay] = useState(() => data?.today || '');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<CodeNotice | null>(null);
@@ -274,7 +283,7 @@ export function CodesPage() {
                 </div>
                 <div className="code-leg-pick">
                   <b>{leg.label}</b>
-                  <span>{oddsText(leg.odds)}</span>
+                  <span title={oddsTitle(leg.odds)}>{oddsText(leg.odds)}</span>
                   {leg.status !== 'open' && <em className={leg.status === 'lost' ? 'is-lost' : ''}>{leg.status}{leg.score ? ` ${leg.score}` : ''}</em>}
                   {leg.mismatch && <em className="is-lost">Mismatch</em>}
                 </div>
@@ -315,20 +324,19 @@ export function CodesPage() {
       <div className="code-seg" role="tablist">
         {(['week', 'daily', 'record'] as const).map((item) => (
           <button key={item} type="button" role="tab" aria-selected={segment === item} className={cx(segment === item && 'is-on')} onClick={() => setSegment(item)}>
-            {item === 'week' ? (data ? data.week.label.replace('Week ', '') : 'Week') : item === 'daily' ? 'Daily' : 'Record'}
+            {item === 'week' ? 'Week' : item === 'daily' ? 'Daily' : 'Record'}
           </button>
         ))}
       </div>
-      <p className="code-label">{playCodeLabel(data?.oddsLabel || 'Banker rules - own odds limits')}</p>
-      {data?.readAt && <p className="code-when">Read back {gmtClock(data.readAt)} GMT · next {gmtClock(data.nextReadAt)} GMT · dailies book 21:00 GMT the day before. Refresh only reads back.</p>}
+      {data?.readAt && <p className="code-when">{data.week?.label ? `${data.week.label} · ` : ''}Read back {gmtClock(data.readAt)} GMT · next {gmtClock(data.nextReadAt)} GMT · week codes book Mon 00:05 GMT · dailies book 21:00 GMT the day before. Refresh only reads back.</p>}
       <button type="button" className="btn btn-quiet code-refresh" onClick={readBack} disabled={busy}>{busy ? 'Reading back' : 'Read back'}</button>
       {error && <p className="code-empty">{error}</p>}
       {data?.reading && <p className="code-empty">Reading the share codes back. Nothing is shown until a code comes back live.</p>}
 
       {segment === 'week' && data && (
         <div className="code-list">
-          {!quiet && weekShown.length < data.strategies.length && (
-            <NextBooking line={bookingLine(now)} none={weekShown.length === 0} title="No codes right now" />
+          {!quiet && weekShown.filter((item) => hasCode(item.week)).length === 0 && (
+            <NextBooking line={weekBookingLine(now)} none title="No codes right now" />
           )}
           {weekShown.map((item) => {
             const part = hasCode(item.week) ? item.week.parts[0] : undefined;
@@ -339,7 +347,7 @@ export function CodesPage() {
                   <div>
                     <strong>{playCodeLabel(item.name)}</strong>
                     {part && (
-                      <span>{codeText(part, item.week.parts.length > 1 ? ` · +${item.week.parts.length - 1} more code` : '')}</span>
+                      <span title={oddsTitle(part.totalOdds)}>{codeText(part, item.week.parts.length > 1 ? ` · +${item.week.parts.length - 1} more code` : '')}</span>
                     )}
                     {part?.highRisk && <em>HIGH RISK</em>}
                   </div>
@@ -389,7 +397,7 @@ export function CodesPage() {
                   <i>{item.code}</i>
                   <div>
                     <strong>{playCodeLabel(item.name)}</strong>
-                    {part && <span>{codeText(part, part.status === 'lost' ? ` · lost (${part.settled} of ${part.legCount} settled)` : part.status === 'won' ? ' · won' : '')}</span>}
+                    {part && <span title={oddsTitle(part.totalOdds)}>{codeText(part, part.status === 'lost' ? ` · lost (${part.settled} of ${part.legCount} settled)` : part.status === 'won' ? ' · won' : '')}</span>}
                     {part?.highRisk && <em>HIGH RISK</em>}
                   </div>
                 </Link>
@@ -428,6 +436,7 @@ export function CodesPage() {
             const name = data.strategies.find((item) => item.id === row.id);
             const week = row.week || row;
             const days = (row.days || []).filter((day) => recordHasLegs(day));
+            const past = (row.weeks || []).filter((item) => item.id !== week.id && recordHasLegs(item));
             return (
               <article className="code-card" key={row.id}>
                 <div>
@@ -441,6 +450,21 @@ export function CodesPage() {
                     ))}
                   </ul>
                 )}
+                {past.map((prev, index) => {
+                  const prevDays = (prev.days || []).filter((day) => recordHasLegs(day));
+                  return (
+                    <div className="code-record-past" key={prev.id}>
+                      <span>{index === 0 ? 'Last week' : 'Week'}{prev.label ? ` · ${prev.label}` : ''}: {recordLine(prev)}</span>
+                      {prevDays.length > 0 && (
+                        <ul className="code-record-days">
+                          {prevDays.map((day) => (
+                            <li key={day.id}><span>{gmtDay(day.id)}</span> {recordLine(day)}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  );
+                })}
                 <StrategySplit split={row.split} />
               </article>
             );

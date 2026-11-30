@@ -6,7 +6,7 @@ import { applyFilter, isLiveStatus, type BoardFilter } from '../lib/group';
 import { useStore } from '../state/store';
 import { alertTarget } from '../lib/alerts';
 import { BANNER_MS, DIGEST_MS, maxVisible } from '../lib/alertBanners';
-import { playCodeLabel, playTierPhrase } from '../lib/pickCodes';
+import { playTierPhrase } from '../lib/pickCodes';
 import { isPlayStoreBuild } from '../lib/storeBuild';
 import { IconBell, IconCodes, IconLive, IconPicks, IconRank, IconRecord, IconRefresh, IconSettings, IconSlip, IconStar, IconToday, IconTrends, Mark } from './Icons';
 
@@ -75,10 +75,15 @@ export function TabBar() {
   );
 }
 
-function topSubtitle(pathname: string, date: string): string {
+function topSubtitle(pathname: string, date: string, tab = ''): string {
   if (pathname === '/') return longDay(date);
   if (pathname === '/picks') return isPlayStoreBuild() ? 'Today · picks at 8/10+' : 'Today · picks at 80%+';
-  if (pathname.startsWith('/codes')) return playCodeLabel('Banker rules - own odds limits');
+  if (pathname.startsWith('/codes/') && pathname !== '/codes') return 'Strategy';
+  if (pathname.startsWith('/codes')) {
+    if (tab === 'daily') return 'Daily codes';
+    if (tab === 'record') return 'Record';
+    return 'Week codes';
+  }
   if (pathname === '/trends') return 'Add a whole trend to your slip';
   if (pathname === '/slips/booked') return isPlayStoreBuild() ? 'Your codes' : 'Codes for every bookmaker';
   if (pathname === '/record') return playTierPhrase('Every 80%+ pick, graded');
@@ -122,7 +127,7 @@ export function TopBar({ title }: { title: string }) {
       )}
       <div className="top-title">
         <h1>{title}</h1>
-        <p>{topSubtitle(pathname, date)}</p>
+        <p>{topSubtitle(pathname, date, params.get('tab') || '')}</p>
       </div>
       <div className="top-actions">
         <button type="button" className="icon-btn" onClick={refresh} aria-label="Refresh scores">

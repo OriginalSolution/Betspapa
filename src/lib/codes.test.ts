@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingLine, dailyCards, detailSlot, hasCode, ladderDays, nextBookingAt, recordHasLegs, recordLine, weekCards, type CodePart, type CodeSlot, type CodeStrategy, type CodesView } from './codes';
+import { bookingLine, codesCacheFresh, dailyCards, detailSlot, hasCode, ladderDays, nextBookingAt, recordHasLegs, recordLine, weekBookingLine, weekCards, weekMondayIso, type CodePart, type CodeSlot, type CodeStrategy, type CodesView } from './codes';
 
 function part(code: string, status = 'open'): CodePart {
   return {
@@ -149,6 +149,25 @@ describe('codes record lines', () => {
   it('treats a day with only open legs as a day that has legs', () => {
     expect(recordHasLegs({ won: 0, lost: 0, void: 0, open: 2 })).toBe(true);
     expect(recordHasLegs({ won: 0, lost: 0, void: 0, open: 0 })).toBe(false);
+  });
+});
+
+describe('week rollover', () => {
+  it('starts a new Monday–Sunday week at Monday 00:00 GMT', () => {
+    expect(weekMondayIso(Date.parse('2026-11-29T23:59:59.000Z'))).toBe('2026-11-23');
+    expect(weekMondayIso(Date.parse('2026-11-30T00:00:00.000Z'))).toBe('2026-11-30');
+    expect(weekMondayIso(Date.parse('2026-12-06T23:59:59.000Z'))).toBe('2026-11-30');
+  });
+
+  it('tells the week tab about Monday 00:05, not Monday 21:00', () => {
+    expect(weekBookingLine(Date.parse('2026-11-30T00:04:00.000Z'))).toBe("This week's codes book Mon 00:05 GMT");
+    expect(weekBookingLine(Date.parse('2026-11-30T04:06:00.000Z'))).toBe("Week codes book Mon 00:05 GMT, as soon as prices are up");
+  });
+
+  it('drops a cached Codes view once that week has ended', () => {
+    const data = view({}, []);
+    expect(codesCacheFresh(data, Date.parse('2026-11-29T23:00:00.000Z'))).toBe(true);
+    expect(codesCacheFresh(data, Date.parse('2026-11-30T00:00:00.000Z'))).toBe(false);
   });
 });
 

@@ -10,6 +10,7 @@ import {
   applyGrades,
   combinedOdds,
   formatTotalOdds,
+  formatTotalOddsTitle,
   gradeScore,
   legsForPacks,
   slipAlert,
@@ -321,13 +322,13 @@ export function SlipTimeline() {
         {totalText && (
           <div>
             <dt>Total odds</dt>
-            <dd>{totalText}</dd>
+            <dd title={formatTotalOddsTitle(total)}>{totalText}</dd>
           </div>
         )}
         {pays && (
           <div>
             <dt>GH₵10 pays</dt>
-            <dd>{pays}</dd>
+            <dd title={formatTotalOddsTitle(total * 10)}>{pays}</dd>
           </div>
         )}
       </dl>
