@@ -246,6 +246,7 @@ const banker = createBanker({
   fetchImpl: fetch,
   results,
   coverage: () => getCachedEvents(),
+  extraBoard: () => loadUpcomingEvents(),
   crestFor: (id, name) => crests.crestFor(id, name) || '',
   pastMatches: (fromMs, toMs) => pastFixtures.archivedInRange(fromMs, toMs),
   loadPast: (fromMs, toMs) => pastFixtures.fixturesForRange({ fromMs, toMs }),
