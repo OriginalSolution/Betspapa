@@ -1375,7 +1375,14 @@ export function extraLegKey(leg) {
 
 export function freshExtraLegs(legs, bookedKeys) {
   const seen = bookedKeys instanceof Set ? bookedKeys : new Set(bookedKeys || []);
-  return (Array.isArray(legs) ? legs : []).filter((leg) => !seen.has(extraLegKey(leg)));
+  const bookedEvents = new Set([...seen].map((key) => String(key).split('|')[0]).filter(Boolean));
+  const used = new Set();
+  return (Array.isArray(legs) ? legs : []).filter((leg) => {
+    const id = leg?.eventId || '';
+    if (seen.has(extraLegKey(leg)) || (id && (bookedEvents.has(id) || used.has(id)))) return false;
+    if (id) used.add(id);
+    return true;
+  });
 }
 
 export function packExtraParts(legs, size = EXTRA_PART) {

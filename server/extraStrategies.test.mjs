@@ -22,6 +22,7 @@ import {
   buildSafetySlip,
   isWomenOrYouth,
   packExtraParts,
+  freshExtraLegs,
   EXTRA_PART,
 } from './extraStrategies.mjs';
 
@@ -851,4 +852,14 @@ test('safety slip does not take Home win or 2+ legs', () => {
   const slip = buildSafetySlip(picks);
   assert.equal(slip.length, 1);
   assert.equal(slip[0].source, 'fortress');
+});
+
+test('fresh extra legs skip a match already booked on another market', () => {
+  const booked = new Set(['sr:match:1|home']);
+  const fresh = freshExtraLegs([
+    { eventId: 'sr:match:1', market: '2up-home' },
+    { eventId: 'sr:match:2', market: 'home-over15' },
+    { eventId: 'sr:match:2', market: 'over25' },
+  ], booked);
+  assert.deepEqual(fresh.map((row) => `${row.eventId}|${row.market}`), ['sr:match:2|home-over15']);
 });
