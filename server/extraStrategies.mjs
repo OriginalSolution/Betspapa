@@ -25,6 +25,7 @@ export const EXTRA_STRATEGIES = [
   { id: 'dnb', code: 'S18', name: 'Draw no bet', week: false },
   { id: 'h2h', code: 'S19', name: 'Head to head', week: false },
   { id: 'movers', code: 'S20', name: 'Market movers', week: false },
+  { id: 'nowin', code: 'S21', name: 'No win', week: false },
 ];
 
 export const EXTRA_BY_ID = new Map(EXTRA_STRATEGIES.map((row) => [row.id, row]));
@@ -41,11 +42,21 @@ export const SHIPPED_EXTRA = [
   { id: 'dnb', code: 'S18', name: 'Draw no bet', week: false },
   { id: 'h2h', code: 'S19', name: 'Head to head', week: false },
   { id: 'movers', code: 'S20', name: 'Market movers', week: false },
+  { id: 'nowin', code: 'S21', name: 'No win', week: false },
 ];
 export const SHIPPED_EXTRA_IDS = SHIPPED_EXTRA.map((row) => row.id);
 export const SAFETY_PARENTS = ['fortress', 'lategoals', 'youth'];
 export const EXTRA_MIN_ODDS = 1.18;
 export const MOVERS_MIN_DROP = 0.1;
+/** Team-to-score over 0.5 band for the fade leg (inclusive). */
+export const NOWIN_TTS_MIN = 1.6;
+export const NOWIN_TTS_MAX = 1.8;
+/** Match over 2.5 must be strictly under this. */
+export const NOWIN_O25_UNDER = 2;
+/** Favourite 1X2 win: strictly under this books the win, otherwise DNB. */
+export const NOWIN_WIN_UNDER = 1.45;
+/** Booked market for the fade leg: win, dc, or dnb on the opponent. */
+export const NOWIN_FADE_MARKET = 'win';
 
 export function isExtraStrategy(id) {
   return SHIPPED_EXTRA_IDS.includes(id);
@@ -362,7 +373,7 @@ export function meetingsBefore(indexes, homeId, awayId, cutMs) {
   return before(indexes.byPair.get(pairKey(homeId, awayId)) || [], cutMs);
 }
 
-function pickShape(event, market, { confidence, reason, sample, hits, strategy }) {
+function pickShape(event, market, { confidence, reason, sample, hits, strategy, nowinLeg } = {}) {
   const kick = kickMsOf(event);
   return {
     eventId: event.eventId || (Number.isFinite(event.matchId) ? `sr:match:${event.matchId}` : ''),
@@ -382,6 +393,7 @@ function pickShape(event, market, { confidence, reason, sample, hits, strategy }
     hits: hits ?? null,
     reason,
     strategy,
+    nowinLeg: nowinLeg || undefined,
     match: `${event.home || ''} vs ${event.away || ''}`.replace(/\s+/g, ' ').trim(),
     hpos: event.hpos || null,
     apos: event.apos || null,
@@ -714,6 +726,96 @@ export function pickYouth(event, indexes, cutMs, priceOf) {
   return null;
 }
 
+function priceOn(event, market, priceOf) {
+  if (typeof priceOf === 'function') {
+    const value = Number(priceOf(event, market));
+    if (Number.isFinite(value) && value > 1) return value;
+  }
+  return extraPriceOf(event, market);
+}
+
+function inTtsBand(price, min, max) {
+  return price >= min && price <= max;
+}
+
+function favouriteFromOdds(event, priceOf) {
+  const home = priceOn(event, 'home', priceOf);
+  const away = priceOn(event, 'away', priceOf);
+  if (home > 1 && away > 1) {
+    if (home < away) return { side: 'home', price: home };
+    if (away < home) return { side: 'away', price: away };
+    return null;
+  }
+  if (home > 1) return { side: 'home', price: home };
+  if (away > 1) return { side: 'away', price: away };
+  return null;
+}
+
+function opponentMarkets(fadedSide) {
+  if (fadedSide === 'home') return { win: 'away', dc: 'dc-x2', dnb: 'dnb-away' };
+  return { win: 'home', dc: 'dc-1x', dnb: 'dnb-home' };
+}
+
+/**
+ * No win (S21). (a) A side priced in the team-to-score over 0.5 band is
+ * faded — the opponent is booked. (b) Over 2.5 under 2.00 and a favourite
+ * shorter than 1.45 books the favourite win. (c) The same over 2.5 filter
+ * with a favourite at 1.45 or longer books favourite DNB. A match that
+ * fits more than one leg is booked only once, in that order.
+ */
+export function pickNoWin(event, indexes, cutMs, priceOf, options = {}) {
+  const ttsMin = options.ttsMin ?? NOWIN_TTS_MIN;
+  const ttsMax = options.ttsMax ?? NOWIN_TTS_MAX;
+  const o25Under = options.o25Under ?? NOWIN_O25_UNDER;
+  const winUnder = options.winUnder ?? NOWIN_WIN_UNDER;
+  const fadeMarket = options.fadeMarket || NOWIN_FADE_MARKET;
+  const homeTts = priceOn(event, 'home-score', priceOf);
+  const awayTts = priceOn(event, 'away-score', priceOf);
+  const homeFits = inTtsBand(homeTts, ttsMin, ttsMax);
+  const awayFits = inTtsBand(awayTts, ttsMin, ttsMax);
+  if (homeFits !== awayFits) {
+    const faded = homeFits ? 'home' : 'away';
+    const fadedPrice = homeFits ? homeTts : awayTts;
+    const fadedName = faded === 'home' ? event.home : event.away;
+    const markets = opponentMarkets(faded);
+    const market = markets[fadeMarket] || markets.win;
+    const bandLabel = Number.isFinite(ttsMax) && ttsMax < 20
+      ? `${ttsMin.toFixed(2)}–${ttsMax.toFixed(2)}`
+      : `≥${ttsMin.toFixed(2)}`;
+    return pickShape(event, market, {
+      strategy: 'nowin',
+      confidence: 0.7,
+      sample: 1,
+      reason: `${fadedName} is priced at ${fadedPrice.toFixed(2)} to score (over 0.5, band ${bandLabel}), so the opponent is booked as ${extraMarketLabel(market)}.`,
+      nowinLeg: 'a',
+    });
+  }
+  const over25 = priceOn(event, 'over25', priceOf);
+  const fav = favouriteFromOdds(event, priceOf);
+  if (over25 > 1 && over25 < o25Under && fav) {
+    const favName = fav.side === 'home' ? event.home : event.away;
+    if (fav.price < winUnder) {
+      const market = fav.side === 'home' ? 'home' : 'away';
+      return pickShape(event, market, {
+        strategy: 'nowin',
+        confidence: 0.75,
+        sample: 1,
+        reason: `Over 2.5 is ${over25.toFixed(2)} (under ${o25Under.toFixed(2)}) and ${favName} is ${fav.price.toFixed(2)} to win (under ${winUnder.toFixed(2)}), so the favourite win is booked.`,
+        nowinLeg: 'b',
+      });
+    }
+    const market = fav.side === 'home' ? 'dnb-home' : 'dnb-away';
+    return pickShape(event, market, {
+      strategy: 'nowin',
+      confidence: 0.7,
+      sample: 1,
+      reason: `Over 2.5 is ${over25.toFixed(2)} (under ${o25Under.toFixed(2)}) and ${favName} is ${fav.price.toFixed(2)} to win (${winUnder.toFixed(2)} or longer), so favourite DNB is booked.`,
+      nowinLeg: 'c',
+    });
+  }
+  return null;
+}
+
 const PICKERS = {
   fortress: pickFortress,
   lategoals: pickLateGoals,
@@ -724,6 +826,7 @@ const PICKERS = {
   movers: pickMovers,
   h2h: pickH2H,
   youth: pickYouth,
+  nowin: pickNoWin,
 };
 
 export function eligibleEvent(event, strategy, { now = 0 } = {}) {
@@ -920,6 +1023,16 @@ export function rulesForExtra(id) {
     return [
       standing,
       'Market movers books the SportyBet Ghana market whose price has dropped 10% or more from the first snapshot of the day, and is still 1.18 or more. The first snapshot is kept in the morning when one exists, otherwise the first later snapshot that day. There was no historical series to score before this went live.',
+      pack,
+    ];
+  }
+  if (id === 'nowin') {
+    return [
+      standing,
+      'No win: a side priced between 1.60 and 1.80 (inclusive) to score — team to score over 0.5 — is faded, and the opponent’s win is booked. If both sides sit in that band, the match is skipped for this leg.',
+      'If over 2.5 is priced under 2.00 and the favourite’s 1X2 win is under 1.45, the favourite win is booked. If over 2.5 is under 2.00 and the favourite is 1.45 or longer, favourite draw no bet is booked. The favourite is the shorter 1X2 price. Equal prices are skipped.',
+      'A match is booked only once, in that order (fade first, then the short favourite win, then favourite DNB). SportyBet Ghana prices are required, and the booked market must be 1.18 or more.',
+      'On SportyBet prices from 28–30 Nov 2026 this hit 70.6% (127 of 180 decided): the fade 71.9% (23 of 32), the short favourite win 72.4% (21 of 29), and favourite DNB 69.7% (83 of 119). Opponent DC and DNB were also tested on the fade; most of those prices sat under 1.18, so the opponent win is the booked market.',
       pack,
     ];
   }

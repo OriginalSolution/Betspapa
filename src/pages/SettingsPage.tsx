@@ -599,6 +599,7 @@ const BANKER = [
   { id: 'dnb', label: 'Draw no bet' },
   { id: 'h2h', label: 'Head to head' },
   { id: 'movers', label: 'Market movers' },
+  { id: 'nowin', label: 'No win' },
 ];
 
 function BankerSettings() {
