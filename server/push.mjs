@@ -288,6 +288,10 @@ const TREND_LABELS = {
   'sh-over05': 'Second-half over 0.5',
   'draw-or-under25': 'Draw or Under 2.5',
   'draw-either-half': 'Draw in either half',
+  '2up-home': 'Home 2UP',
+  '2up-away': 'Away 2UP',
+  'home-over15': 'Home 2+',
+  'away-over15': 'Away 2+',
 };
 
 function bothSrl(home, away) {
@@ -604,8 +608,10 @@ export function settleTrend(market, match) {
   if (market === 'home-score') return home > 0 ? 'won' : finished ? 'bust' : 'open';
   if (market === 'away-score') return away > 0 ? 'won' : finished ? 'bust' : 'open';
   if (market === 'clean') return conceded > 0 ? 'bust' : finished ? 'won' : 'open';
-  if (market === 'home') return finished ? (home > away ? 'won' : 'bust') : 'open';
-  if (market === 'away') return finished ? (away > home ? 'won' : 'bust') : 'open';
+  if (market === 'home' || market === '2up-home') return finished ? (home > away ? 'won' : 'bust') : 'open';
+  if (market === 'away' || market === '2up-away') return finished ? (away > home ? 'won' : 'bust') : 'open';
+  if (market === 'home-over15') return home >= 2 ? 'won' : finished ? 'bust' : 'open';
+  if (market === 'away-over15') return away >= 2 ? 'won' : finished ? 'bust' : 'open';
   if (market === 'draw') return finished ? (home === away ? 'won' : 'bust') : 'open';
   if (market === 'dc-1x') return finished ? (home >= away ? 'won' : 'bust') : 'open';
   if (market === 'dc-12') return finished ? (home !== away ? 'won' : 'bust') : 'open';

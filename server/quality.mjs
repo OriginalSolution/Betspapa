@@ -49,8 +49,10 @@ function scoreLeg(market, home, away, finished, htHome, htAway) {
   if (market === 'btts-no') return home > 0 && away > 0 ? 'bust' : finished ? 'won' : 'open';
   if (market === 'home-score') return home > 0 ? 'won' : finished ? 'bust' : 'open';
   if (market === 'away-score') return away > 0 ? 'won' : finished ? 'bust' : 'open';
-  if (market === 'home') return finished ? (home > away ? 'won' : 'bust') : 'open';
-  if (market === 'away') return finished ? (away > home ? 'won' : 'bust') : 'open';
+  if (market === 'home' || market === '2up-home') return finished ? (home > away ? 'won' : 'bust') : 'open';
+  if (market === 'away' || market === '2up-away') return finished ? (away > home ? 'won' : 'bust') : 'open';
+  if (market === 'home-over15') return home >= 2 ? 'won' : finished ? 'bust' : 'open';
+  if (market === 'away-over15') return away >= 2 ? 'won' : finished ? 'bust' : 'open';
   if (market === 'draw') return finished ? (home === away ? 'won' : 'bust') : 'open';
   if (market === 'draw-or-under25') return (home === away || total <= 2) ? 'won' : finished ? 'bust' : 'open';
   if (market === 'draw-either-half') {

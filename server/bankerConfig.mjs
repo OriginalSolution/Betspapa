@@ -139,6 +139,7 @@ export const STRATEGIES = [
   { id: 'totalgoals', code: 'S22', name: 'Total goals', week: false },
   { id: 'under25', code: 'S23', name: 'Under 2.5', week: false },
   { id: 'perfect', code: 'S24', name: 'Perfect record', week: false },
+  { id: 'home2plus', code: 'S25', name: 'Home win or 2+', week: false },
 ];
 
 export function strategyById(id) {
