@@ -67,6 +67,12 @@ const ODDS_KEYS = {
   'sh-over05': 'sh-over-05',
   'draw-or-under25': 'draw-or-under-25',
   'draw-either-half': 'draw-either-half',
+  'home-under25': 'home-under-25',
+  'away-under25': 'away-under-25',
+  'home-over25': 'home-over-25',
+  'away-over25': 'away-over-25',
+  '2up-home': '2up-home',
+  '2up-away': '2up-away',
 };
 
 export function oddsKeyFor(market) {
@@ -259,6 +265,8 @@ export function marketHit(market, match) {
     case 'away-score': return a > 0;
     case 'home-over15': return h > 1.5;
     case 'away-over15': return a > 1.5;
+    case '2up-home': return h > a;
+    case '2up-away': return a > h;
     case 'home-clean': return a === 0;
     case 'away-clean': return h === 0;
     case 'fh-over05': return hasHt ? fh > 0.5 : null;

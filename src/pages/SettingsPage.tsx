@@ -603,6 +603,7 @@ const BANKER = [
   { id: 'totalgoals', label: 'Total goals' },
   { id: 'under25', label: 'Under 2.5' },
   { id: 'perfect', label: 'Perfect record' },
+  { id: 'home2plus', label: 'Home win or 2+' },
 ];
 
 function BankerSettings() {

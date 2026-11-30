@@ -17,6 +17,7 @@ import {
   pickTotalGoals,
   pickUnder25,
   pickPerfectRecord,
+  pickHomeWinOr2Plus,
   pickStrategy,
   buildSafetySlip,
   isWomenOrYouth,
@@ -779,6 +780,72 @@ test('perfect record hit: Draw or Under 2.5 and Draw in either half', () => {
 test('safety slip does not take Perfect record legs', () => {
   const picks = [
     { eventId: 'sr:match:1', confidence: 0.99, strategy: 'perfect', kickMs: start, market: 'dc-1x', reason: 'perfect' },
+    { eventId: 'sr:match:2', confidence: 0.99, strategy: 'fortress', kickMs: start, market: 'home', reason: 'fortress' },
+  ];
+  const slip = buildSafetySlip(picks);
+  assert.equal(slip.length, 1);
+  assert.equal(slip[0].source, 'fortress');
+});
+
+
+test('home win or 2+ books Home 2UP when home Under 2.5 is 1.32 or more and away to score is over 1.70', () => {
+  const event = match(80, { home: 'City FC', away: 'Town FC' });
+  event.odds = { 'home-under-25': 1.40, 'away-over-05': 1.85, '2up-home': 1.32, home: 1.28, 'home-over-15': 1.55, 'over-25': 1.60 };
+  const pick = pickHomeWinOr2Plus(event, buildIndexes([]), start + 80 * DAY, null);
+  assert.equal(pick.market, '2up-home');
+  assert.equal(pick.nowinLeg, 'a');
+  assert.match(pick.reason, /City FC team Under 2.5 is priced at 1.40/);
+  assert.match(pick.reason, /Home 2UP win is booked/);
+});
+
+test('home win or 2+ falls back to the Home win when 2UP is unpriced or under 1.18', () => {
+  const event = match(81, { home: 'City FC', away: 'Town FC' });
+  event.odds = { 'home-under-25': 1.32, 'away-over-05': 1.90, '2up-home': 1.10, home: 1.25, 'home-over-15': 1.50 };
+  const pick = pickHomeWinOr2Plus(event, buildIndexes([]), start + 81 * DAY, null);
+  assert.equal(pick.market, 'home');
+  assert.equal(pick.nowinLeg, 'a');
+  assert.match(pick.reason, /Home 2UP was not offered at 1.18 or more, so the Home win is booked/);
+});
+
+test('home win or 2+ books match Over 2.5 when away to score is under 1.30', () => {
+  const event = match(82, { home: 'City FC', away: 'Town FC' });
+  event.odds = { 'home-under-25': 1.45, 'away-over-05': 1.22, 'over-25': 1.40, 'home-over-15': 1.50, home: 1.70 };
+  const pick = pickHomeWinOr2Plus(event, buildIndexes([]), start + 82 * DAY, null);
+  assert.equal(pick.market, 'over25');
+  assert.equal(pick.nowinLeg, 'b');
+  assert.match(pick.reason, /match Over 2.5 is booked/);
+});
+
+test('home win or 2+ books Home 2+ when away to score is between 1.30 and 1.70', () => {
+  const event = match(83, { home: 'City FC', away: 'Town FC' });
+  event.odds = { 'home-under-25': 1.50, 'away-over-05': 1.45, 'home-over-15': 1.38, 'over-25': 1.55, home: 1.60 };
+  const pick = pickHomeWinOr2Plus(event, buildIndexes([]), start + 83 * DAY, null);
+  assert.equal(pick.market, 'home-over15');
+  assert.equal(pick.nowinLeg, 'c');
+  assert.match(pick.reason, /Home 2\+ \(team over 1.5\) is booked/);
+});
+
+test('home win or 2+ skips when home Under 2.5 is under 1.32 or the booked market is under 1.18', () => {
+  const low = match(84, { home: 'City FC', away: 'Town FC' });
+  low.odds = { 'home-under-25': 1.31, 'away-over-05': 1.45, 'home-over-15': 1.38 };
+  assert.equal(pickHomeWinOr2Plus(low, buildIndexes([]), start + 84 * DAY, null), null);
+  const short = match(85, { home: 'City FC', away: 'Town FC' });
+  short.odds = { 'home-under-25': 1.40, 'away-over-05': 1.45, 'home-over-15': 1.10 };
+  assert.equal(pickHomeWinOr2Plus(short, buildIndexes([]), start + 85 * DAY, null), null);
+});
+
+test('home win or 2+ hit: 2UP / win, Over 2.5 and Home 2+', () => {
+  assert.equal(extraMarketHit('2up-home', { ftHome: 2, ftAway: 1 }), true);
+  assert.equal(extraMarketHit('2up-home', { ftHome: 1, ftAway: 1 }), false);
+  assert.equal(extraMarketHit('over25', { ftHome: 2, ftAway: 1 }), true);
+  assert.equal(extraMarketHit('over25', { ftHome: 1, ftAway: 1 }), false);
+  assert.equal(extraMarketHit('home-over15', { ftHome: 2, ftAway: 0 }), true);
+  assert.equal(extraMarketHit('home-over15', { ftHome: 1, ftAway: 0 }), false);
+});
+
+test('safety slip does not take Home win or 2+ legs', () => {
+  const picks = [
+    { eventId: 'sr:match:1', confidence: 0.99, strategy: 'home2plus', kickMs: start, market: '2up-home', reason: 'home2plus' },
     { eventId: 'sr:match:2', confidence: 0.99, strategy: 'fortress', kickMs: start, market: 'home', reason: 'fortress' },
   ];
   const slip = buildSafetySlip(picks);

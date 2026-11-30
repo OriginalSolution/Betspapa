@@ -45,6 +45,10 @@ export const SELECTIONS = {
   'cards-over35': { marketId: '800063', outcomeId: '800063:00000004', specifier: null },
   'cards-over45': { marketId: '800063', outcomeId: '800063:00000005', specifier: null },
   'draw-or-under25': { marketId: '857', outcomeId: '74', specifier: 'total=2.5' },
+  'home-under25': { marketId: '19', outcomeId: '13', specifier: 'total=2.5' },
+  'away-under25': { marketId: '20', outcomeId: '13', specifier: 'total=2.5' },
+  '2up-home': { marketId: '60100', outcomeId: '1', specifier: null },
+  '2up-away': { marketId: '60100', outcomeId: '3', specifier: null },
 };
 
 const EVENT_ID = /^sr:match:\d+$/;

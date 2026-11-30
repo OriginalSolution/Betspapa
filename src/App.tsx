@@ -112,6 +112,7 @@ function screenTitle(pathname: string, search: string): string {
       totalgoals: 'Total goals',
       under25: 'Under 2.5',
       perfect: 'Perfect record',
+      home2plus: 'Home win or 2+',
     };
     return names[pathname.split('/')[2] || ''] || 'Codes';
   }

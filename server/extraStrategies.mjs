@@ -29,6 +29,7 @@ export const EXTRA_STRATEGIES = [
   { id: 'totalgoals', code: 'S22', name: 'Total goals', week: false },
   { id: 'under25', code: 'S23', name: 'Under 2.5', week: false },
   { id: 'perfect', code: 'S24', name: 'Perfect record', week: false },
+  { id: 'home2plus', code: 'S25', name: 'Home win or 2+', week: false },
 ];
 
 export const EXTRA_BY_ID = new Map(EXTRA_STRATEGIES.map((row) => [row.id, row]));
@@ -49,6 +50,7 @@ export const SHIPPED_EXTRA = [
   { id: 'totalgoals', code: 'S22', name: 'Total goals', week: false },
   { id: 'under25', code: 'S23', name: 'Under 2.5', week: false },
   { id: 'perfect', code: 'S24', name: 'Perfect record', week: false },
+  { id: 'home2plus', code: 'S25', name: 'Home win or 2+', week: false },
 ];
 export const SHIPPED_EXTRA_IDS = SHIPPED_EXTRA.map((row) => row.id);
 export const SAFETY_PARENTS = ['fortress', 'lategoals', 'youth'];
@@ -111,6 +113,12 @@ const H2H_MARKETS = [
 ];
 
 export function extraMarketHit(market, match) {
+  if (market === '2up-home' || market === '2up-away') {
+    const h = Number(match?.ftHome);
+    const a = Number(match?.ftAway);
+    if (!Number.isFinite(h) || !Number.isFinite(a)) return null;
+    return market === '2up-home' ? h > a : a > h;
+  }
   if (market === 'draw-or-under25') {
     const h = Number(match?.ftHome);
     const a = Number(match?.ftAway);
@@ -149,6 +157,10 @@ export function extraMarketLabel(market) {
   if (market === 'dc-x2') return 'DC X2';
   if (market === 'draw-or-under25') return 'Draw or Under 2.5';
   if (market === 'draw-either-half') return 'Draw in either half';
+  if (market === '2up-home') return 'Home 2UP';
+  if (market === '2up-away') return 'Away 2UP';
+  if (market === 'home-over15') return 'Home 2+';
+  if (market === 'away-over15') return 'Away 2+';
   return labelFor(market) || market;
 }
 
@@ -1169,6 +1181,52 @@ export function pickPerfectRecord(event, indexes, cutMs, priceOf, options = {}) 
   });
 }
 
+/** Home Under 2.5 floor that makes the home side a Home-win-or-2+ candidate. */
+export const HOME2PLUS_CAND_MIN = 1.32;
+export const HOME2PLUS_TTS_LONG = 1.70;
+export const HOME2PLUS_TTS_SHORT = 1.30;
+
+/**
+ * Home win or 2+ (S25). The home side is a candidate when its team Under 2.5
+ * is priced at 1.32 or more. If the away side’s team-to-score Over 0.5 is
+ * over 1.70, book Home 2UP, or the Home win if 2UP is not offered at 1.18+.
+ * If that away to-score price is under 1.30, book match Over 2.5. Anything
+ * else is Home 2+ (team over 1.5).
+ */
+export function pickHomeWinOr2Plus(event, _indexes, _cutMs, priceOf) {
+  const under = priceOn(event, 'home-under25', priceOf);
+  if (!(under >= HOME2PLUS_CAND_MIN - 1e-9)) return null;
+  const awayTts = priceOn(event, 'away-score', priceOf);
+  let market = 'home-over15';
+  let branch = 'c';
+  let why = '';
+  if (awayTts > HOME2PLUS_TTS_LONG + 1e-9) {
+    branch = 'a';
+    market = pricedMarket(event, '2up-home', priceOf) ? '2up-home' : pricedMarket(event, 'home', priceOf) ? 'home' : '';
+    why = market === '2up-home'
+      ? `Away to score is priced at ${awayTts.toFixed(2)} (over 1.70), so the Home 2UP win is booked.`
+      : `Away to score is priced at ${awayTts.toFixed(2)} (over 1.70). Home 2UP was not offered at 1.18 or more, so the Home win is booked.`;
+  } else if (awayTts > 1 && awayTts < HOME2PLUS_TTS_SHORT - 1e-9) {
+    branch = 'b';
+    market = 'over25';
+    why = `Away to score is priced at ${awayTts.toFixed(2)} (under 1.30), so match Over 2.5 is booked.`;
+  } else {
+    branch = 'c';
+    market = 'home-over15';
+    why = awayTts > 1
+      ? `Away to score is priced at ${awayTts.toFixed(2)}, so Home 2+ (team over 1.5) is booked.`
+      : 'Away to score was not priced in the 2UP or Over 2.5 bands, so Home 2+ (team over 1.5) is booked.';
+  }
+  if (!market || !pricedMarket(event, market, priceOf)) return null;
+  const homeName = event.home || 'Home';
+  return pickShape(event, market, {
+    confidence: branch === 'b' ? 0.72 : branch === 'a' ? 0.7 : 0.66,
+    reason: `${homeName} team Under 2.5 is priced at ${under.toFixed(2)} (≥1.32). ${why}`,
+    strategy: 'home2plus',
+    nowinLeg: branch,
+  });
+}
+
 const PICKERS = {
   fortress: pickFortress,
   lategoals: pickLateGoals,
@@ -1183,6 +1241,7 @@ const PICKERS = {
   totalgoals: pickTotalGoals,
   under25: pickUnder25,
   perfect: pickPerfectRecord,
+  home2plus: pickHomeWinOr2Plus,
 };
 
 export function eligibleEvent(event, strategy, { now = 0 } = {}) {
@@ -1408,6 +1467,17 @@ export function rulesForExtra(id) {
       'The booked market must be priced at 1.18 or more on SportyBet Ghana.',
       'On SportyBet prices from 28–30 Nov 2026 this hit 52.1% (114 of 219 decided), a little better than the either-pairing cut at 49.8% (141 of 283). That is under the usual 74% line, and it still ships so it can be evaluated day by day and week by week.',
       pack,
+    ];
+  }
+  if (id === 'home2plus') {
+    return [
+      standing,
+      'Home win or 2+ looks at the home side’s team total Under 2.5 (SportyBet market 19, specifier total=2.5). That price must be 1.32 or more, so the home side is not strongly expected to score 3 or more.',
+      'If the away side’s price to score (team-to-score Over 0.5) is over 1.70, the Home 2UP win is booked (market 60100). If 2UP is not offered or is priced under 1.18, the Home win is booked instead.',
+      'If the away side’s price to score is under 1.30, match Over 2.5 is booked.',
+      'Any other priced case books Home 2+ — the home side’s team Over 1.5 goals.',
+      'The booked market must be priced at 1.18 or more on SportyBet Ghana. Codes are packed in clean 25-tip slips, and a match never appears twice on one slip.',
+      'On SportyBet prices from 28–30 Nov 2026 this hit 61.8% (42 of 68 decided): (a) 2UP / win fallback 75.0% (9 of 12), (b) Over 2.5 90.0% (9 of 10), (c) Home 2+ 52.2% (24 of 46). Applying the same branches to the stronger team, home or away, was only 57.0% (57 of 100). 2UP itself had no archived prices, so branch (a) was priced and settled as a full-time win. The priced window is short, and the combined rate is below the usual 74% line.',
     ];
   }
   if (id === 'perfect') {

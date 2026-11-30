@@ -174,6 +174,10 @@ export function gradeScore(market: string, ft: { home: number; away: number } | 
   switch (market) {
     case 'home': return yes(h > a);
     case 'away': return yes(a > h);
+    case '2up-home': return yes(h > a);
+    case '2up-away': return yes(a > h);
+    case 'home-over15': return yes(h >= 2);
+    case 'away-over15': return yes(a >= 2);
     case 'draw': return yes(h === a);
     case 'dc-1x': return yes(h >= a);
     case 'dc-x2': return yes(a >= h);
