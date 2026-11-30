@@ -110,6 +110,7 @@ function screenTitle(pathname: string, search: string): string {
       movers: 'Market movers',
       nowin: 'No win',
       totalgoals: 'Total goals',
+      under25: 'Under 2.5',
     };
     return names[pathname.split('/')[2] || ''] || 'Codes';
   }
