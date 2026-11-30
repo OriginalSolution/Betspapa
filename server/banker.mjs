@@ -1383,8 +1383,9 @@ export function createBanker(options = {}) {
 
   async function ensureExtraStrategies(day) {
     if (!bookEnabled || !request) return;
-    const id = day || isoDay(now());
     const clock = now();
+    // After 21:00 GMT the next calendar day is due, same as the other dailies.
+    const id = day || dueDaily(clock) || isoDay(clock);
     let fixtures = [];
     try {
       if (typeof options.extraBoard === 'function') {
@@ -1409,6 +1410,7 @@ export function createBanker(options = {}) {
       log.error?.(`[codes] extra strategies history: ${error instanceof Error ? error.message : error}`);
       return;
     }
+    fixtures = todayEvents(fixtures, parseDay(id));
     state.ready = true;
     const indexes = buildIndexes(history);
     const priceOf = (event, market) => extraPriceOf(event, market);
@@ -1470,6 +1472,8 @@ export function createBanker(options = {}) {
       await queuedBothAgree(isoDay(clock));
       await queuedLeagueStats(isoDay(clock));
       await queuedExtraStrategies(isoDay(clock));
+      const nextDaily = dueDaily(clock);
+      if (nextDaily && nextDaily !== isoDay(clock)) await queuedExtraStrategies(nextDaily);
       await rebookDrifted();
       await rebookDuplicateEvents();
       if (options.results?.settle) await options.results.settle();
