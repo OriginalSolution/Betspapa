@@ -98,6 +98,14 @@ export function gradePick(market, ft, ht) {
     case 'fh-draw': return hasHt ? yes(ht.home === ht.away) : 'open';
     case 'sh-over05': return hasHt ? yes(g - fh >= 1) : 'open';
     case 'sh-over15': return hasHt ? yes(g - fh >= 2) : 'open';
+    case 'draw-or-under25': return yes(h === a || g <= 2);
+    case 'draw-either-half': {
+      if (!hasHt) return 'open';
+      const shH = h - ht.home;
+      const shA = a - ht.away;
+      if (shH < 0 || shA < 0) return 'open';
+      return yes(ht.home === ht.away || shH === shA);
+    }
     default: return 'open';
   }
 }

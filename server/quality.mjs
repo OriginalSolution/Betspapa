@@ -39,7 +39,7 @@ export function inspectBooks(books) {
   return { books: clean, retry, issues };
 }
 
-function scoreLeg(market, home, away, finished) {
+function scoreLeg(market, home, away, finished, htHome, htAway) {
   const total = home + away;
   if (market === 'over15') return total >= 2 ? 'won' : finished ? 'bust' : 'open';
   if (market === 'over25') return total >= 3 ? 'won' : finished ? 'bust' : 'open';
@@ -52,6 +52,15 @@ function scoreLeg(market, home, away, finished) {
   if (market === 'home') return finished ? (home > away ? 'won' : 'bust') : 'open';
   if (market === 'away') return finished ? (away > home ? 'won' : 'bust') : 'open';
   if (market === 'draw') return finished ? (home === away ? 'won' : 'bust') : 'open';
+  if (market === 'draw-or-under25') return (home === away || total <= 2) ? 'won' : finished ? 'bust' : 'open';
+  if (market === 'draw-either-half') {
+    if (!Number.isFinite(Number(htHome)) || !Number.isFinite(Number(htAway))) return 'open';
+    const shH = home - Number(htHome);
+    const shA = away - Number(htAway);
+    if (shH < 0 || shA < 0) return 'open';
+    const hit = Number(htHome) === Number(htAway) || shH === shA;
+    return hit ? 'won' : finished ? 'bust' : 'open';
+  }
   return 'open';
 }
 
@@ -69,7 +78,7 @@ export function repairSettlement(legs) {
     const home = Number(leg?.homeScore);
     const away = Number(leg?.awayScore);
     if (!Number.isFinite(home) || !Number.isFinite(away)) return { ...leg };
-    const status = scoreLeg(leg.market, home, away, Boolean(leg.finished));
+    const status = scoreLeg(leg.market, home, away, Boolean(leg.finished), leg.htHome, leg.htAway);
     if (status !== 'open' && leg.status !== status) {
       issues.push(`${leg.match || leg.eventId} ${leg.market} was ${leg.status || 'unset'} and is ${status}.`);
       return { ...leg, status };

@@ -286,6 +286,8 @@ const TREND_LABELS = {
   'fh-over05': 'First-half over 0.5',
   'fh-over15': 'First-half over 1.5',
   'sh-over05': 'Second-half over 0.5',
+  'draw-or-under25': 'Draw or Under 2.5',
+  'draw-either-half': 'Draw in either half',
 };
 
 function bothSrl(home, away) {
@@ -619,6 +621,15 @@ export function settleTrend(market, match) {
     if (away > home) return 'won';
     if (home > away) return 'bust';
     return 'open';
+  }
+  if (market === 'draw-or-under25') return (home === away || total <= 2) ? 'won' : finished ? 'bust' : 'open';
+  if (market === 'draw-either-half') {
+    if (match.htHome == null || match.htAway == null) return 'open';
+    const shH = home - match.htHome;
+    const shA = away - match.htAway;
+    if (shH < 0 || shA < 0) return 'open';
+    const hit = match.htHome === match.htAway || shH === shA;
+    return hit ? 'won' : finished ? 'bust' : 'open';
   }
   return scored > 0 && finished ? 'won' : 'open';
 }

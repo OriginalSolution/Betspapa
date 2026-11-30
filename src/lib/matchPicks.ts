@@ -220,6 +220,8 @@ const FILTER_LABEL: Record<string, string> = {
   over35: 'O3.5',
   under15: 'U1.5',
   under25: 'U2.5',
+  'draw-or-under25': 'Draw or U2.5',
+  'draw-either-half': 'Draw either half',
   under35: 'U3.5',
   btts: 'BTTS',
   'btts-no': 'BTTS no',

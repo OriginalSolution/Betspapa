@@ -28,6 +28,7 @@ export const EXTRA_STRATEGIES = [
   { id: 'nowin', code: 'S21', name: 'No win', week: false },
   { id: 'totalgoals', code: 'S22', name: 'Total goals', week: false },
   { id: 'under25', code: 'S23', name: 'Under 2.5', week: false },
+  { id: 'perfect', code: 'S24', name: 'Perfect record', week: false },
 ];
 
 export const EXTRA_BY_ID = new Map(EXTRA_STRATEGIES.map((row) => [row.id, row]));
@@ -47,6 +48,7 @@ export const SHIPPED_EXTRA = [
   { id: 'nowin', code: 'S21', name: 'No win', week: false },
   { id: 'totalgoals', code: 'S22', name: 'Total goals', week: false },
   { id: 'under25', code: 'S23', name: 'Under 2.5', week: false },
+  { id: 'perfect', code: 'S24', name: 'Perfect record', week: false },
 ];
 export const SHIPPED_EXTRA_IDS = SHIPPED_EXTRA.map((row) => row.id);
 export const SAFETY_PARENTS = ['fortress', 'lategoals', 'youth'];
@@ -76,6 +78,11 @@ export const UNDER25_SHARE = 0.6;
 /** Scored or conceded at most this many goals to support Under 2.5. */
 export const UNDER25_K = 2;
 export const UNDER25_MARKET = 'under25';
+/** Last finished games used to judge an unbeaten run. All competitions, not venue-only. */
+export const PERFECT_LAST_N = 5;
+export const PERFECT_VENUE = false;
+/** Combined average match goals below this books Draw or Under 2.5; otherwise Draw in either half. */
+export const PERFECT_GOALS_CUT = 2.5;
 /** When true, both score/concede pairings must fit before Under 2.5 is booked. */
 export const UNDER25_BOTH_PAIRS = true;
 
@@ -104,6 +111,23 @@ const H2H_MARKETS = [
 ];
 
 export function extraMarketHit(market, match) {
+  if (market === 'draw-or-under25') {
+    const h = Number(match?.ftHome);
+    const a = Number(match?.ftAway);
+    if (!Number.isFinite(h) || !Number.isFinite(a)) return null;
+    return h === a || h + a <= 2;
+  }
+  if (market === 'draw-either-half') {
+    const h = Number(match?.ftHome);
+    const a = Number(match?.ftAway);
+    const htH = Number(match?.htHome);
+    const htA = Number(match?.htAway);
+    if (!Number.isFinite(h) || !Number.isFinite(a) || !Number.isFinite(htH) || !Number.isFinite(htA)) return null;
+    const shH = h - htH;
+    const shA = a - htA;
+    if (!Number.isFinite(shH) || !Number.isFinite(shA) || shH < 0 || shA < 0) return null;
+    return htH === htA || shH === shA;
+  }
   if (market === 'sh-over15') {
     const h = Number(match?.ftHome);
     const a = Number(match?.ftAway);
@@ -123,6 +147,8 @@ export function extraMarketLabel(market) {
   if (market === 'dnb-away') return 'Away DNB';
   if (market === 'dc-1x') return 'DC 1X';
   if (market === 'dc-x2') return 'DC X2';
+  if (market === 'draw-or-under25') return 'Draw or Under 2.5';
+  if (market === 'draw-either-half') return 'Draw in either half';
   return labelFor(market) || market;
 }
 
@@ -1049,6 +1075,100 @@ export function pickUnder25(event, indexes, cutMs, priceOf, options = {}) {
   });
 }
 
+
+function pricedMarket(event, market, priceOf) {
+  const odds = typeof priceOf === 'function' ? priceOf(event, market) : extraPriceOf(event, market);
+  return Number.isFinite(odds) && odds >= EXTRA_MIN_ODDS - 1e-9 ? odds : 0;
+}
+
+function historyRows(indexes, event, teamId, cutMs, venue) {
+  const rows = teamRows(indexes, teamId, cutMs || kickMsOf(event));
+  if (!venue) return rows;
+  return venueRows(rows, teamId, uidKey(event.homeId) === uidKey(teamId));
+}
+
+/**
+ * Perfect record (S24). A side is unbeaten when it has no losses in its last
+ * 5 finished games, in all competitions. If exactly one side is unbeaten,
+ * back that team: double chance when that price is 1.18 or more, otherwise
+ * the win, otherwise DNB. If both sides are unbeaten, book Draw or Under 2.5
+ * when their combined recent average match goals are under 2.5, otherwise
+ * Draw in either half, falling back to the other market when it is not priced.
+ */
+export function pickPerfectRecord(event, indexes, cutMs, priceOf, options = {}) {
+  const last = Number.isFinite(Number(options.lastN)) ? Number(options.lastN) : PERFECT_LAST_N;
+  const venue = options.venue ?? PERFECT_VENUE;
+  const cut = Number.isFinite(Number(options.goalsCut)) ? Number(options.goalsCut) : PERFECT_GOALS_CUT;
+  const homeRows = historyRows(indexes, event, event.homeId, cutMs, venue);
+  const awayRows = historyRows(indexes, event, event.awayId, cutMs, venue);
+  const homeForm = formRecord(homeRows, event.homeId, last);
+  const awayForm = formRecord(awayRows, event.awayId, last);
+  const homeUnbeaten = homeForm.played >= last && homeForm.losses === 0;
+  const awayUnbeaten = awayForm.played >= last && awayForm.losses === 0;
+  if (!homeUnbeaten && !awayUnbeaten) return null;
+
+  const goalSample = (rows) => {
+    const sample = rows.length <= last ? rows : rows.slice(rows.length - last);
+    let games = 0;
+    let goals = 0;
+    for (const row of sample) {
+      if (!Number.isFinite(row.ftHome) || !Number.isFinite(row.ftAway)) continue;
+      games += 1;
+      goals += row.ftHome + row.ftAway;
+    }
+    return { avg: games ? goals / games : null, games };
+  };
+  const homeGoals = goalSample(homeRows);
+  const awayGoals = goalSample(awayRows);
+  const avgs = [homeGoals.avg, awayGoals.avg].filter((value) => value != null);
+  const combinedAvg = avgs.length ? avgs.reduce((sum, value) => sum + value, 0) / avgs.length : null;
+
+  if (homeUnbeaten && awayUnbeaten) {
+    const preferUnder = combinedAvg == null || combinedAvg < cut;
+    const first = preferUnder ? 'draw-or-under25' : 'draw-either-half';
+    const second = preferUnder ? 'draw-either-half' : 'draw-or-under25';
+    const market = pricedMarket(event, first, priceOf) ? first : pricedMarket(event, second, priceOf) ? second : '';
+    if (!market) return null;
+    const homeBit = `${event.home || 'Home'} is unbeaten in its last ${homeForm.played} (${homeForm.wins}W ${homeForm.draws}D)`;
+    const awayBit = `${event.away || 'Away'} is unbeaten in its last ${awayForm.played} (${awayForm.wins}W ${awayForm.draws}D)`;
+    const goalsBit = combinedAvg != null ? `their recent matches average ${combinedAvg.toFixed(1)} goals` : 'recent goal averages are thin';
+    const why = market === 'draw-or-under25'
+      ? `${goalsBit}, so Draw or Under 2.5 is booked`
+      : `${goalsBit}, so Draw in either half is booked`;
+    const fallback = market !== first ? ', after the first market was not priced at 1.18 or more' : '';
+    return pickShape(event, market, {
+      strategy: 'perfect',
+      confidence: 0.8,
+      sample: Math.min(homeForm.played, awayForm.played),
+      hits: Math.min(homeForm.wins + homeForm.draws, awayForm.wins + awayForm.draws),
+      reason: `${homeBit}. ${awayBit}. ${why}${fallback}.`,
+      nowinLeg: 'both',
+    });
+  }
+
+  const side = homeUnbeaten ? 'home' : 'away';
+  const form = side === 'home' ? homeForm : awayForm;
+  const name = side === 'home' ? (event.home || 'Home') : (event.away || 'Away');
+  const dc = side === 'home' ? 'dc-1x' : 'dc-x2';
+  const win = side === 'home' ? 'home' : 'away';
+  const dnb = side === 'home' ? 'dnb-home' : 'dnb-away';
+  const market = pricedMarket(event, dc, priceOf) ? dc : pricedMarket(event, win, priceOf) ? win : pricedMarket(event, dnb, priceOf) ? dnb : '';
+  if (!market) return null;
+  const why = market === dc
+    ? `Double chance on ${name} is booked`
+    : market === win
+      ? `Double chance was under 1.18, so the ${name} win is booked`
+      : `Double chance and the win were under 1.18, so ${name} draw no bet is booked`;
+  return pickShape(event, market, {
+    strategy: 'perfect',
+    confidence: market === dc ? 0.73 : 0.75,
+    sample: form.played,
+    hits: form.wins + form.draws,
+    reason: `${name} is unbeaten in its last ${form.played} (${form.wins}W ${form.draws}D). ${why}.`,
+    nowinLeg: 'one',
+  });
+}
+
 const PICKERS = {
   fortress: pickFortress,
   lategoals: pickLateGoals,
@@ -1062,6 +1182,7 @@ const PICKERS = {
   nowin: pickNoWin,
   totalgoals: pickTotalGoals,
   under25: pickUnder25,
+  perfect: pickPerfectRecord,
 };
 
 export function eligibleEvent(event, strategy, { now = 0 } = {}) {
@@ -1286,6 +1407,17 @@ export function rulesForExtra(id) {
       'Under 2.5 books Under 2.5 when one team scored 2 or fewer in at least 3 of its last 5 games at this venue, and the other team conceded 2 or fewer in at least 3 of its last 5 games at this venue. Both pairings must fit (home scores and away concedes, and away scores and home concedes), so both sides look quiet going forward and at the back.',
       'The booked market must be priced at 1.18 or more on SportyBet Ghana.',
       'On SportyBet prices from 28–30 Nov 2026 this hit 52.1% (114 of 219 decided), a little better than the either-pairing cut at 49.8% (141 of 283). That is under the usual 74% line, and it still ships so it can be evaluated day by day and week by week.',
+      pack,
+    ];
+  }
+  if (id === 'perfect') {
+    return [
+      standing,
+      'Perfect record looks at each side’s last 5 finished games, in all competitions. A side is unbeaten when those 5 games have no losses, so the sample must be a full 5.',
+      'If exactly one team is unbeaten, that team is backed. Double chance (the unbeaten team or a draw) is booked when it is priced at 1.18 or more. If double chance is under 1.18, the unbeaten team’s win is booked when that price is 1.18 or more, otherwise draw no bet.',
+      'If both teams are unbeaten, a draw-type market is booked. When the two teams’ recent matches average under 2.5 goals (goals scored and conceded in each side’s last 5, then averaged), the pick is SportyBet’s Draw or Under 2.5. When that average is 2.5 or more, the pick is Draw in either half. If the chosen market is not offered or is priced under 1.18, the other market is used.',
+      'The booked market must be priced at 1.18 or more on SportyBet Ghana. Codes are packed in clean 25-tip slips, and a match never appears twice on one slip.',
+      'On SportyBet prices from 28–30 Nov 2026 this hit 74.6% (50 of 67 decided): one-unbeaten 72.6% (45 of 62), and both-unbeaten 5 of 5 on the goals-profile chooser. Always backing the unbeaten team to win was only 48.4%. The priced window is short, and Draw or Under 2.5 / Draw in either half had no archived prices, so those five were settled from scores only.',
       pack,
     ];
   }
