@@ -109,6 +109,7 @@ function screenTitle(pathname: string, search: string): string {
       h2h: 'Head to head',
       movers: 'Market movers',
       nowin: 'No win',
+      totalgoals: 'Total goals',
     };
     return names[pathname.split('/')[2] || ''] || 'Codes';
   }

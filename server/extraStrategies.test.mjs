@@ -14,6 +14,7 @@ import {
   pickYouth,
   pickMovers,
   pickNoWin,
+  pickTotalGoals,
   pickStrategy,
   buildSafetySlip,
   isWomenOrYouth,
@@ -468,6 +469,68 @@ test('no win prefers the fade leg when a match also fits the over 2.5 favourite 
 test('safety slip does not take No win legs', () => {
   const picks = [
     { eventId: 'sr:match:1', confidence: 0.99, strategy: 'nowin', kickMs: start, market: 'away', reason: 'nowin' },
+    { eventId: 'sr:match:2', confidence: 0.99, strategy: 'fortress', kickMs: start, market: 'home', reason: 'fortress' },
+  ];
+  const slip = buildSafetySlip(picks);
+  assert.equal(slip.length, 1);
+  assert.equal(slip[0].source, 'fortress');
+  assert.equal(slip[0].strategy, 'safety');
+});
+
+function sideHistory(teamId, isHome, scores, startIndex, tournament = 'Premier League', country = 'England') {
+  const rows = [];
+  for (let i = 0; i < scores.length; i += 1) {
+    const [gf, ga] = scores[i];
+    rows.push(match(startIndex + i, {
+      homeId: isHome ? teamId : `sr:competitor:${800 + startIndex + i}`,
+      awayId: isHome ? `sr:competitor:${900 + startIndex + i}` : teamId,
+      home: isHome ? 'Scorer' : `Host ${i}`,
+      away: isHome ? `Visitor ${i}` : 'Scorer',
+      ftHome: isHome ? gf : ga,
+      ftAway: isHome ? ga : gf,
+      tournament,
+      country,
+    }));
+  }
+  return rows;
+}
+
+test('total goals books the highest over line both sides support', () => {
+  const history = [
+    ...sideHistory('sr:competitor:1', true, Array(10).fill([4, 1]), 1),
+    ...sideHistory('sr:competitor:2', false, Array(10).fill([0, 4]), 20),
+  ];
+  const event = match(40, { homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', home: 'Scorer', away: 'Leaker' });
+  event.odds = { 'over-35': 2.1, 'over-25': 1.45, 'over-15': 1.22 };
+  const pick = pickTotalGoals(event, buildIndexes(history), start + 40 * DAY, null);
+  assert.equal(pick.market, 'over35');
+  assert.match(pick.reason, /Over 3.5 is booked/);
+});
+
+test('total goals falls to a lower line when the higher one is not priced at 1.18+', () => {
+  const history = [
+    ...sideHistory('sr:competitor:1', true, Array(10).fill([3, 1]), 1),
+    ...sideHistory('sr:competitor:2', false, Array(10).fill([0, 3]), 20),
+  ];
+  const event = match(41, { homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', home: 'Scorer', away: 'Leaker' });
+  event.odds = { 'over-35': 1.1, 'over-25': 1.4, 'over-15': 1.2 };
+  const pick = pickTotalGoals(event, buildIndexes(history), start + 41 * DAY, null);
+  assert.equal(pick.market, 'over25');
+});
+
+test('total goals does not fire without enough venue games or a qualifying share', () => {
+  const history = [
+    ...sideHistory('sr:competitor:1', true, Array(10).fill([0, 0]), 1),
+    ...sideHistory('sr:competitor:2', false, Array(10).fill([0, 0]), 20),
+  ];
+  const event = match(42, { homeId: 'sr:competitor:1', awayId: 'sr:competitor:2' });
+  event.odds = { 'over-25': 1.5, 'over-15': 1.25, 'over-05': 1.2 };
+  assert.equal(pickTotalGoals(event, buildIndexes(history), start + 42 * DAY, null), null);
+});
+
+test('safety slip does not take Total goals legs', () => {
+  const picks = [
+    { eventId: 'sr:match:1', confidence: 0.99, strategy: 'totalgoals', kickMs: start, market: 'over25', reason: 'totalgoals' },
     { eventId: 'sr:match:2', confidence: 0.99, strategy: 'fortress', kickMs: start, market: 'home', reason: 'fortress' },
   ];
   const slip = buildSafetySlip(picks);

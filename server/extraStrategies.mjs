@@ -26,6 +26,7 @@ export const EXTRA_STRATEGIES = [
   { id: 'h2h', code: 'S19', name: 'Head to head', week: false },
   { id: 'movers', code: 'S20', name: 'Market movers', week: false },
   { id: 'nowin', code: 'S21', name: 'No win', week: false },
+  { id: 'totalgoals', code: 'S22', name: 'Total goals', week: false },
 ];
 
 export const EXTRA_BY_ID = new Map(EXTRA_STRATEGIES.map((row) => [row.id, row]));
@@ -43,6 +44,7 @@ export const SHIPPED_EXTRA = [
   { id: 'h2h', code: 'S19', name: 'Head to head', week: false },
   { id: 'movers', code: 'S20', name: 'Market movers', week: false },
   { id: 'nowin', code: 'S21', name: 'No win', week: false },
+  { id: 'totalgoals', code: 'S22', name: 'Total goals', week: false },
 ];
 export const SHIPPED_EXTRA_IDS = SHIPPED_EXTRA.map((row) => row.id);
 export const SAFETY_PARENTS = ['fortress', 'lategoals', 'youth'];
@@ -57,6 +59,18 @@ export const NOWIN_O25_UNDER = 2;
 export const NOWIN_WIN_UNDER = 1.45;
 /** Booked market for the fade leg: win, dc, or dnb on the opponent. */
 export const NOWIN_FADE_MARKET = 'win';
+/** Last finished games used to judge whether a side can score or concede k goals. */
+export const TOTAL_GOALS_LAST_N = 5;
+export const TOTAL_GOALS_VENUE = true;
+export const TOTAL_GOALS_MODE = 'share';
+export const TOTAL_GOALS_SHARE = 0.6;
+/** Highest first: k goals maps to over (k − 0.5). */
+export const TOTAL_GOALS_LINES = [
+  { k: 4, market: 'over35', line: '3.5' },
+  { k: 3, market: 'over25', line: '2.5' },
+  { k: 2, market: 'over15', line: '1.5' },
+  { k: 1, market: 'over05', line: '0.5' },
+];
 
 export function isExtraStrategy(id) {
   return SHIPPED_EXTRA_IDS.includes(id);
@@ -816,6 +830,102 @@ export function pickNoWin(event, indexes, cutMs, priceOf, options = {}) {
   return null;
 }
 
+function goalCuts(rows, teamId) {
+  const out = [];
+  for (const row of rows || []) {
+    const home = teamIsHome(row, teamId);
+    const scored = home ? row.ftHome : row.ftAway;
+    const conceded = home ? row.ftAway : row.ftHome;
+    if (!Number.isFinite(scored) || !Number.isFinite(conceded)) continue;
+    out.push({ scored, conceded });
+  }
+  return out;
+}
+
+function shareAtLeast(cuts, key, k) {
+  if (!cuts.length) return null;
+  let hits = 0;
+  let sum = 0;
+  for (const row of cuts) {
+    const value = row[key];
+    sum += value;
+    if (value >= k) hits += 1;
+  }
+  return { hits, sample: cuts.length, rate: hits / cuts.length, avg: sum / cuts.length };
+}
+
+function pairFits(attack, defense, k, mode, share, minSample) {
+  if (!attack || !defense || attack.sample < minSample || defense.sample < minSample) return false;
+  if (mode === 'average') return attack.avg >= k - 1e-9 && defense.avg >= k - 1e-9;
+  return attack.rate >= share - 1e-9 && defense.rate >= share - 1e-9;
+}
+
+function pairLabel(attack, defense, k, scorer, conceder, venue, scorerVenue, concederVenue, mode) {
+  if (mode === 'average') {
+    const whereS = venue ? ` ${scorerVenue}` : '';
+    const whereC = venue ? ` ${concederVenue}` : '';
+    return `${scorer} averages ${attack.avg.toFixed(2)} goals scored in its last ${attack.sample}${whereS} games, and ${conceder} averages ${defense.avg.toFixed(2)} conceded in its last ${defense.sample}${whereC} games`;
+  }
+  const whereS = venue ? ` ${scorerVenue}` : '';
+  const whereC = venue ? ` ${concederVenue}` : '';
+  return `${scorer} scored ${k}+ in ${attack.hits}/${attack.sample} last${whereS} games, and ${conceder} conceded ${k}+ in ${defense.hits}/${defense.sample} last${whereC} games`;
+}
+
+/**
+ * Total goals (S22). Book the highest over line (k − 0.5) where one side
+ * reliably scores at least k and the other reliably concedes at least k.
+ * Either pairing can qualify: home scores / away concedes, or away scores /
+ * home concedes. Over 0.5 is only used when SportyBet prices it at 1.18+.
+ */
+export function pickTotalGoals(event, indexes, cutMs, priceOf, options = {}) {
+  const lastNCount = options.lastN ?? TOTAL_GOALS_LAST_N;
+  const venue = options.venue ?? TOTAL_GOALS_VENUE;
+  const mode = options.mode || TOTAL_GOALS_MODE;
+  const share = options.share ?? TOTAL_GOALS_SHARE;
+  const minSample = options.minSample ?? lastNCount;
+  const homeAll = teamRows(indexes, event.homeId, cutMs);
+  const awayAll = teamRows(indexes, event.awayId, cutMs);
+  const homeRows = venue ? venueRows(homeAll, event.homeId, true) : homeAll;
+  const awayRows = venue ? venueRows(awayAll, event.awayId, false) : awayAll;
+  const homeCuts = goalCuts(lastN(homeRows, lastNCount), event.homeId);
+  const awayCuts = goalCuts(lastN(awayRows, lastNCount), event.awayId);
+  if (homeCuts.length < minSample || awayCuts.length < minSample) return null;
+
+  for (const line of TOTAL_GOALS_LINES) {
+    const price = priceOn(event, line.market, priceOf);
+    if (!(price >= EXTRA_MIN_ODDS)) continue;
+    const homeAttack = shareAtLeast(homeCuts, 'scored', line.k);
+    const awayDefend = shareAtLeast(awayCuts, 'conceded', line.k);
+    const awayAttack = shareAtLeast(awayCuts, 'scored', line.k);
+    const homeDefend = shareAtLeast(homeCuts, 'conceded', line.k);
+    const homePair = pairFits(homeAttack, awayDefend, line.k, mode, share, minSample);
+    const awayPair = pairFits(awayAttack, homeDefend, line.k, mode, share, minSample);
+    if (!homePair && !awayPair) continue;
+    const usedHome = homePair;
+    const attack = usedHome ? homeAttack : awayAttack;
+    const defense = usedHome ? awayDefend : homeDefend;
+    const detail = pairLabel(
+      attack,
+      defense,
+      line.k,
+      usedHome ? event.home : event.away,
+      usedHome ? event.away : event.home,
+      venue,
+      usedHome ? 'home' : 'away',
+      usedHome ? 'away' : 'home',
+      mode,
+    );
+    return pickShape(event, line.market, {
+      strategy: 'totalgoals',
+      confidence: mode === 'average' ? 0.7 : Math.min(attack.rate, defense.rate),
+      sample: Math.min(attack.sample, defense.sample),
+      hits: Math.min(attack.hits, defense.hits),
+      reason: `${detail}. Over ${line.line} is booked.`,
+    });
+  }
+  return null;
+}
+
 const PICKERS = {
   fortress: pickFortress,
   lategoals: pickLateGoals,
@@ -827,6 +937,7 @@ const PICKERS = {
   h2h: pickH2H,
   youth: pickYouth,
   nowin: pickNoWin,
+  totalgoals: pickTotalGoals,
 };
 
 export function eligibleEvent(event, strategy, { now = 0 } = {}) {
@@ -1033,6 +1144,15 @@ export function rulesForExtra(id) {
       'If over 2.5 is priced under 2.00 and the favourite’s 1X2 win is under 1.45, the favourite win is booked. If over 2.5 is under 2.00 and the favourite is 1.45 or longer, favourite draw no bet is booked. The favourite is the shorter 1X2 price. Equal prices are skipped.',
       'A match is booked only once, in that order (fade first, then the short favourite win, then favourite DNB). SportyBet Ghana prices are required, and the booked market must be 1.18 or more.',
       'On SportyBet prices from 28–30 Nov 2026 this hit 70.6% (127 of 180 decided): the fade 71.9% (23 of 32), the short favourite win 72.4% (21 of 29), and favourite DNB 69.7% (83 of 119). Opponent DC and DNB were also tested on the fade; most of those prices sat under 1.18, so the opponent win is the booked market.',
+      pack,
+    ];
+  }
+  if (id === 'totalgoals') {
+    return [
+      standing,
+      'Total goals books the highest match-goals line that both sides support: over 3.5, 2.5, 1.5, or 0.5. A line of over (k − 0.5) is used when one team scored at least k goals in 60% or more of its last 5 games at this venue, and the other team conceded at least k in 60% or more of its last 5 games at this venue. Either pairing can qualify (home scores and away concedes, or away scores and home concedes).',
+      'Over 0.5 is only booked when SportyBet Ghana prices it at 1.18 or more. The booked market must also be 1.18 or more.',
+      'On SportyBet prices from 28–30 Nov 2026 this hit 73.9% (34 of 46 decided): over 1.5 was 28 of 38, over 2.5 was 3 of 4, and over 0.5 was 3 of 4. Tighter last-10 or 70%+ cuts looked hotter but on much smaller samples, so the last-5 venue 60% cut is the one that ships.',
       pack,
     ];
   }

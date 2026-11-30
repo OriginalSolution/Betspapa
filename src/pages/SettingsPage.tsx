@@ -600,6 +600,7 @@ const BANKER = [
   { id: 'h2h', label: 'Head to head' },
   { id: 'movers', label: 'Market movers' },
   { id: 'nowin', label: 'No win' },
+  { id: 'totalgoals', label: 'Total goals' },
 ];
 
 function BankerSettings() {

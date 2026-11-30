@@ -136,6 +136,7 @@ export const STRATEGIES = [
   { id: 'h2h', code: 'S19', name: 'Head to head', week: false },
   { id: 'movers', code: 'S20', name: 'Market movers', week: false },
   { id: 'nowin', code: 'S21', name: 'No win', week: false },
+  { id: 'totalgoals', code: 'S22', name: 'Total goals', week: false },
 ];
 
 export function strategyById(id) {
