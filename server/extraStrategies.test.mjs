@@ -13,6 +13,7 @@ import {
   pickH2H,
   pickYouth,
   pickMovers,
+  pickNoWin,
   pickStrategy,
   buildSafetySlip,
   isWomenOrYouth,
@@ -418,4 +419,59 @@ test('sleepers needs a high under-3.5 league and two tight defences', () => {
   const pick = pickSleepers(fixture, buildIndexes(rows), fixture.kickMs);
   assert.ok(pick);
   assert.ok(['under35', 'under25'].includes(pick.market));
+});
+
+test('no win fades a 1.70 team-to-score side and books the opponent win', () => {
+  const event = match(40, {
+    home: 'Soft FC',
+    away: 'Strong FC',
+    homeId: 'sr:competitor:9',
+    awayId: 'sr:competitor:8',
+  });
+  event.odds = { 'home-over-05': 1.7, 'away-over-05': 1.2, home: 3.4, away: 1.35, 'over-25': 1.8 };
+  const pick = pickNoWin(event, buildIndexes([]), start + 40 * DAY, null);
+  assert.equal(pick.market, 'away');
+  assert.equal(pick.nowinLeg, 'a');
+  assert.match(pick.reason, /Soft FC is priced at 1.70/);
+});
+
+test('no win books the favourite win when over 2.5 is short and the favourite is under 1.45', () => {
+  const event = match(41, { home: 'Fav FC', away: 'Dog FC' });
+  event.odds = { home: 1.33, away: 8, 'over-25': 1.7, 'home-over-05': 1.12, 'away-over-05': 1.9 };
+  const pick = pickNoWin(event, buildIndexes([]), start + 41 * DAY, null);
+  assert.equal(pick.market, 'home');
+  assert.equal(pick.nowinLeg, 'b');
+});
+
+test('no win books favourite DNB when over 2.5 is short and the favourite is 1.45 or longer', () => {
+  const event = match(42, { home: 'Fav FC', away: 'Dog FC' });
+  event.odds = { home: 1.5, away: 5.5, 'over-25': 1.85, 'home-over-05': 1.2, 'away-over-05': 1.9 };
+  const pick = pickNoWin(event, buildIndexes([]), start + 42 * DAY, null);
+  assert.equal(pick.market, 'dnb-home');
+  assert.equal(pick.nowinLeg, 'c');
+});
+
+test('no win skips when both sides sit in the team-to-score band', () => {
+  const event = match(43, {});
+  event.odds = { 'home-over-05': 1.7, 'away-over-05': 1.65, home: 2.1, away: 3.2, 'over-25': 2.4 };
+  assert.equal(pickNoWin(event, buildIndexes([]), start + 43 * DAY, null), null);
+});
+
+test('no win prefers the fade leg when a match also fits the over 2.5 favourite rule', () => {
+  const event = match(44, { home: 'Soft FC', away: 'Strong FC' });
+  event.odds = { 'home-over-05': 1.7, 'away-over-05': 1.15, home: 3.8, away: 1.3, 'over-25': 1.6 };
+  const pick = pickNoWin(event, buildIndexes([]), start + 44 * DAY, null);
+  assert.equal(pick.nowinLeg, 'a');
+  assert.equal(pick.market, 'away');
+});
+
+test('safety slip does not take No win legs', () => {
+  const picks = [
+    { eventId: 'sr:match:1', confidence: 0.99, strategy: 'nowin', kickMs: start, market: 'away', reason: 'nowin' },
+    { eventId: 'sr:match:2', confidence: 0.99, strategy: 'fortress', kickMs: start, market: 'home', reason: 'fortress' },
+  ];
+  const slip = buildSafetySlip(picks);
+  assert.equal(slip.length, 1);
+  assert.equal(slip[0].source, 'fortress');
+  assert.equal(slip[0].strategy, 'safety');
 });
