@@ -836,7 +836,8 @@ export function createBanker(options = {}) {
   async function repackOpenSlots() {
     if (!bookEnabled || !request) return;
     const seen = new Set();
-    const rows = Object.values(state.codes || {});
+    const packedFirst = (row) => (isPackedDaily(row?.strategy) || row?.strategy === AGREE_STRATEGY || row?.strategy === STATS_STRATEGY ? 0 : 1);
+    const rows = Object.values(state.codes || {}).slice().sort((a, b) => packedFirst(a) - packedFirst(b));
     for (const row of rows) {
       if (!row?.readOk || row.superseded || row.seed || row.strategy === 'outsidebox') continue;
       const id = row.slot === 'week' ? row.week : row.day;
@@ -1212,18 +1213,32 @@ export function createBanker(options = {}) {
     }).filter((row) => row.code && row.legs.length);
   }
 
+  async function withTimeout(promise, ms, label) {
+    let timer;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function ensureBothAgree(day) {
     if (!bookEnabled || !request) return;
     const id = day || isoDay(now());
     let fixtures = [];
     try {
       if (typeof options.agreeBoard === 'function') {
-        fixtures = (await options.agreeBoard())?.fixtures || [];
+        fixtures = (await withTimeout(options.agreeBoard(), 20000, 'bothagree board'))?.fixtures || [];
       } else {
         const events = typeof options.coverage === 'function' ? options.coverage() || [] : [];
         if (events.length) {
           const { cachedBothAgree } = await import('./bothAgree.mjs');
-          const body = await cachedBothAgree({ events, fetchImpl, now: now() });
+          const body = await withTimeout(cachedBothAgree({ events, fetchImpl, now: now() }), 20000, 'bothagree board');
           fixtures = body?.fixtures || [];
         } else {
           fixtures = peekAgreeBoard()?.fixtures || [];
@@ -1416,6 +1431,7 @@ export function createBanker(options = {}) {
       }
       const clock = now();
       if (!state.ready || readDue(clock)) await readAll();
+      await repackOpenSlots();
       const week = dueWeek(clock);
       if (week) {
         const fromMs = Math.max(clock, parseDay(week));
@@ -1443,7 +1459,6 @@ export function createBanker(options = {}) {
       await queuedExtraStrategies(isoDay(clock));
       const nextDaily = dueDaily(clock);
       if (nextDaily && nextDaily !== isoDay(clock)) await queuedExtraStrategies(nextDaily);
-      await repackOpenSlots();
       await rebookDrifted();
       await rebookDuplicateEvents();
       if (options.results?.settle) await options.results.settle();
