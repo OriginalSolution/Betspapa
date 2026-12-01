@@ -16,6 +16,8 @@ import {
   pickNoWin,
   pickTotalGoals,
   pickUnder25,
+  UNDER25_RULES,
+  under25OpenLegs,
   pickPerfectRecord,
   pickHomeWinOr2Plus,
   pickStrategy,
@@ -866,4 +868,16 @@ test('fresh extra legs skip a match already booked on another market', () => {
     { eventId: 'sr:match:2', market: 'over25' },
   ], booked);
   assert.deepEqual(fresh.map((row) => `${row.eventId}|${row.market}`), ['sr:match:2|home-over15']);
+});
+
+test('under25OpenLegs drops unstarted leftover slips from the old Under 2.5 rule', () => {
+  const later = Date.parse('2026-12-01T11:00:00.000Z');
+  const earlier = Date.parse('2026-12-01T01:00:00.000Z');
+  const clock = Date.parse('2026-12-01T06:50:00.000Z');
+  const leftover = { code: 'ENJ92V', firstKick: later, legs: [{ eventId: 'sr:match:1', market: 'over25', kickMs: later }] };
+  const started = { code: 'FMF22W', firstKick: earlier, legs: [{ eventId: 'sr:match:2', market: 'under25', kickMs: earlier }], rulesVersion: 1 };
+  assert.deepEqual(under25OpenLegs(leftover, clock), []);
+  assert.equal(under25OpenLegs(started, clock).length, 1);
+  assert.equal(under25OpenLegs({ ...leftover, rulesVersion: UNDER25_RULES }, clock).length, 1);
+  assert.equal(UNDER25_RULES, 2);
 });

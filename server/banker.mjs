@@ -57,6 +57,7 @@ import {
 } from './leagueStats.mjs';
 import {
   SHIPPED_EXTRA,
+  UNDER25_RULES,
   extraLegKey,
   extraPriceOf,
   freshExtraLegs,
@@ -65,6 +66,7 @@ import {
   pickStrategy,
   buildSafetySlip,
   buildIndexes,
+  under25OpenLegs,
 } from './extraStrategies.mjs';
 import { loadDaySnapshots } from './oddsSnapshots.mjs';
 import { teamUid } from './occurrence.mjs';
@@ -646,7 +648,8 @@ export function createBanker(options = {}) {
     const filtered = filterCodesLegs(desired || [], { catalogue, minFloor, maxCap }).legs;
     const cleanedLive = live.map((row) => {
       if (row.seed || slipHasStarted(row, clock)) return row;
-      const legs = filterCodesLegs(row.legs || [], { catalogue, minFloor, maxCap }).legs;
+      const source = strategy === 'under25' ? under25OpenLegs(row, clock) : (row.legs || []);
+      const legs = filterCodesLegs(source, { catalogue, minFloor, maxCap }).legs;
       return legs.length === (row.legs || []).length ? row : { ...row, legs };
     });
     const plan = planPackedRebook(cleanedLive, filtered, { now: clock, size: CODES_PART });
@@ -1363,6 +1366,7 @@ export function createBanker(options = {}) {
       weekId: weekMonday(parseDay(day)),
       desired: open || [],
       emptyClosest: !open?.length && emptyWhy ? { match: name, reason: emptyWhy } : null,
+      extraFields: strategyId === 'under25' ? { rulesVersion: UNDER25_RULES } : {},
       placeGroup: (group) => placeAgree(group),
     });
   }

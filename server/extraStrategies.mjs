@@ -5,7 +5,7 @@
 import { isCupLeague, isSenior, dropReason } from './bankerFilters.mjs';
 import { marketHit as baseMarketHit, leagueKeyOf, displayLeague, matchesBefore, oddsKeyFor } from './leagueStats.mjs';
 import { excludeTableClashes, standingsNotes, MIN_TABLE_SIZE } from './standingsFilter.mjs';
-import { packCleanParts } from './packSlips.mjs';
+import { packCleanParts, slipHasStarted } from './packSlips.mjs';
 import { priceInRange } from './oddsRange.mjs';
 import { teamUid } from './occurrence.mjs';
 import { labelFor } from './occurrence.mjs';
@@ -86,6 +86,8 @@ export const UNDER25_READING = 'price';
 export const UNDER25_PRICE_MAX = 2;
 /** 'match', 'team', or 'either'. */
 export const UNDER25_FILTER = 'either';
+/** Bump when the booked markets change, so unstarted leftover slips are replaced. */
+export const UNDER25_RULES = 2;
 /** Last finished games used to judge an unbeaten run. All competitions, not venue-only. */
 export const PERFECT_LAST_N = 5;
 export const PERFECT_VENUE = false;
@@ -96,6 +98,14 @@ export const UNDER25_BOTH_PAIRS = true;
 
 export function isExtraStrategy(id) {
   return SHIPPED_EXTRA_IDS.includes(id);
+}
+
+/** Current Under 2.5 filter legs for an unstarted slip; older rule versions are dropped. Started slips stay as they are. */
+export function under25OpenLegs(row, now = Date.now()) {
+  if (!row) return [];
+  if (row.seed || slipHasStarted(row, now)) return row.legs || [];
+  if (Number(row.rulesVersion) !== UNDER25_RULES) return [];
+  return row.legs || [];
 }
 
 export function extraOddsKey(market) {
