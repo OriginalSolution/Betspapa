@@ -30,7 +30,7 @@ export const AH_1UP_FROM = 1.8;
 export const FAV_1X2_SKIP_UNDER = 1.3;
 export const MIN_LEG = 1.2;
 export const WEEK_MAX_LEGS = 50;
-export const DAILY_MAX_LEGS = 25;
+export const DAILY_MAX_LEGS = 50;
 export const DAILY_ODDS_TARGET = 25;
 export const HIGH_RISK_UNDER = 25;
 /** A match may sit on the week code and one daily of the same strategy. */
@@ -214,7 +214,7 @@ export function rulesFor(id) {
   const pool = 'Favourite on AH −1 at 2.00 or under. Skip a favourite under 1.30 on 1X2, an away favourite without 3 wins in its last 5 away games, top-5 v top-5, bottom-3 v bottom-3 (a cup with no league table is kept), and youth, reserve, women and SRL.';
   const floor = 'Every leg is 1.20 or more. No padding. A match sits on at most this strategy’s week code and one of its dailies.';
   if (id === 'classic') {
-    return [pool, 'AH −1 under 1.80: favourite 2UP. AH −1 from 1.80 to 2.00: favourite 1UP, or drop the game if 1UP is not offered.', 'No per-leg price cap. Up to 50 legs, lowest AH −1 first.', floor];
+    return [pool, 'AH −1 under 1.80: favourite 2UP. AH −1 from 1.80 to 2.00: favourite 1UP, or drop the game if 1UP is not offered.', 'No per-leg price cap. Packed into slips of 50 tips, lowest AH −1 first. SportyBet accepts up to 50 legs on one code.', floor];
   }
   if (id === 'gold') {
     return [pool, 'Same legs as Classic, and only when match Over 2.5 is under 1.40. Over 2.5 is a filter, not the leg.', floor];
@@ -267,7 +267,7 @@ export function rulesFor(id) {
       STANDING_RULE,
       'Both teams’ last 10 competitive games agree on the same line, at 80% or better from a sample of at least 8.',
       'Every tip on the board is booked. The lead market is used when SportyBet offers that selection; otherwise the next agreeing market on the card (for example Over 1.5, 2nd half over 0.5, or to score). There is no odds-band filter on this board.',
-      'Dailies only. The current board is packed into slips of 25 tips, with no match repeated on a slip, and the last slip holds the remainder. Already booked legs keep their code; new tips start a new part.',
+      'Dailies only. The current board is packed into slips of 50 tips, with no match repeated on a slip, and the last slip holds the remainder. An open slip with room and no kicked-off leg is rebooked when new tips arrive, instead of starting a tiny extra slip.',
       'SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
     ];
   }
@@ -278,14 +278,14 @@ export function rulesFor(id) {
       'League Stats first finds each league’s banker markets from settled results: 1X2, double chance, over/under 0.5–3.5, BTTS, home or away to score, and second-half over 0.5. A banker needs at least 30 matches and an 80% hit rate, counted only from games that had already finished.',
       'Some leagues have a favourite that often fails to win but rarely loses. In those leagues the booked market is double chance to the stronger side, from the league table or, if there is no table, from season-to-date form.',
       'Today’s fixtures are weighed against those bankers using each team’s own home and away record and the gap in strength. The best-fitting priced market is booked, with a short reason on the leg, for example “Ligue 2: DC 1X hits 86% when stronger at home”. A selection under 1.18 is skipped so a 1.02 Over 0.5 does not crowd out a real banker. Youth, reserve, women and SRL matches are skipped.',
-      'Dailies only. Selections that SportyBet Ghana prices are packed into slips of 25 tips, with no match repeated on a slip, and the last slip holds the remainder. Already booked legs keep their code; new tips start a new part. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
+      'Dailies only. Selections that SportyBet Ghana prices are packed into slips of 50 tips, with no match repeated on a slip, and the last slip holds the remainder. An open slip with room and no kicked-off leg is rebooked when new tips arrive, instead of starting a tiny extra slip. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
     ];
   }
   return [
     pool,
     `Weaker side scored in ${LADDER_WEAK_OFTEN} or more of its last ${LADDER_LAST_N}: match Over 2.5 from ${LADDER_O25_MIN.toFixed(2)} to under ${LADDER_O25_MAX_EXCL.toFixed(2)}. If Over 2.5 is ${LADDER_O25_MAX_EXCL.toFixed(2)} or more, fall through to 2UP when that qualifies, otherwise drop the game.`,
     `Weaker side scored in ${LADDER_WEAK_RARE_MAX} or fewer, and the favourite scored 2 or more in ${LADDER_FAV_TWO_PLUS} or more of its last ${LADDER_LAST_N}: favourite team Over 1.5. Otherwise favourite 2UP.`,
-    'Dailies only, up to 25 legs. There is no week code.',
+    'Dailies only, packed into slips of 50 tips. There is no week code.',
     floor,
   ];
 }

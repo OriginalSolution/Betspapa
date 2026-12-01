@@ -277,10 +277,8 @@ export function assemble(strategy, candidates, { slot = 'week', cap, counts = ne
     return { legs: kept, dropped, closest: misses[0] || null };
   }
   kept.sort((a, b) => a.ah - b.ah || a.kickMs - b.kickMs);
-  const limit = maxLegs(slot);
-  const cut = kept.slice(limit);
-  const legs = kept.slice(0, limit);
-  for (const row of cut) dropped.push({ eventId: row.eventId, match: `${row.home} v ${row.away}`, reason: `cut to ${limit}, higher AH −1`, ah: row.ah });
+  // Every qualifying tip is booked. packBankerParts splits them into 50-tip slips.
+  const legs = kept;
   const misses = dropped.filter((row) => row.ah != null && row.reason !== 'already on 2 codes in this strategy');
   misses.sort((a, b) => a.ah - b.ah);
   return { legs, dropped, closest: misses[0] || null };

@@ -111,13 +111,13 @@ test('League Stats is S10, daily only, with rules that name the league benchmark
   assert.match(rules, /banker/);
   assert.match(rules, /30 matches/);
   assert.match(rules, /stronger side/);
-  assert.match(rules, /slips of 25/);
+  assert.match(rules, /slips of 50/);
   assert.match(rules, /no bottom-3 versus bottom-3/i);
 });
 
-test('League Stats books slips of 25, keeps a reason on each leg, and does not rebook the same tips', async () => {
+test('League Stats books slips of 50, keeps a reason on each leg, and does not rebook the same tips', async () => {
   const board = [
-    ...Array.from({ length: 26 }, (_, index) => fixture(index)),
+    ...Array.from({ length: 51 }, (_, index) => fixture(index)),
     fixture(90, {}),
     { ...fixture(91), hpos: 2, apos: 3, tableN: 18 },
   ];
@@ -130,15 +130,15 @@ test('League Stats books slips of 25, keeps a reason on each leg, and does not r
   assert.equal(strategy.code, 'S10');
   assert.equal(strategy.week.parts.length, 0);
   assert.match(strategy.week.empty, /dailies only/);
-  assert.deepEqual(strategy.today.parts.map((part) => [part.code, part.legCount]), [['LS01', 25], ['LS02', 1]]);
+  assert.deepEqual(strategy.today.parts.map((part) => [part.code, part.legCount]), [['LS01', 50], ['LS02', 1]]);
   assert.equal(strategy.today.parts[0].football, true);
   const legs = strategy.today.parts.flatMap((part) => part.legs);
-  assert.equal(legs.length, 26);
+  assert.equal(legs.length, 51);
   assert.equal(hasDuplicateEvents(strategy.today.parts[0].legs), false);
   assert.equal(legs[0].market, 'over15');
   assert.match(legs[0].reason, /Ligue 2: Over 1\.5 goals hits \d+%/);
   assert.equal(legs.some((leg) => leg.eventId === 'sr:match:8090' || leg.eventId === 'sr:match:8091'), false);
-  assert.equal(view.record.strategies.find((row) => row.id === 'leaguestats').open, 26);
+  assert.equal(view.record.strategies.find((row) => row.id === 'leaguestats').open, 51);
 
   await engine.ensureLeagueStats('2026-11-29');
   assert.equal(calls(), 2);

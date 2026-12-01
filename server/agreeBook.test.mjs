@@ -25,7 +25,7 @@ function banker(fixtures, booked, clock = now) {
   let calls = 0;
   const engine = createBanker({
     dir: mkdtempSync(join(tmpdir(), 'agree-book-')),
-    now: () => clock,
+    now: () => (typeof clock === 'function' ? clock() : clock),
     book: true,
     request: async () => ({}),
     agreeBoard: async () => ({ fixtures }),
@@ -38,13 +38,13 @@ function banker(fixtures, booked, clock = now) {
   return { engine, calls: () => calls };
 }
 
-test('the both-agree board is booked in slips of 25, remainder on the last slip', async () => {
+test('the both-agree board is booked in slips of 50, remainder on the last slip', async () => {
   const fixtures = [
-    ...Array.from({ length: 26 }, (_, index) => fixture(`sr:match:${index + 1}`, { market: 'over15', odds: 1.25 })),
+    ...Array.from({ length: 51 }, (_, index) => fixture(`sr:match:${index + 1}`, { market: 'over15', odds: 1.25 })),
     fixture('sr:match:99', null),
   ];
   const { engine, calls } = banker(fixtures, async (group, call) => [{
-    code: call === 1 ? 'AGREE25' : 'AGREE01',
+    code: call === 1 ? 'AGREE50' : 'AGREE01',
     football: false,
     footballCode: '',
     legs: group.map((leg) => ({
@@ -67,16 +67,16 @@ test('the both-agree board is booked in slips of 25, remainder on the last slip'
   assert.equal(strategy.name, 'Both teams agree');
   assert.equal(strategy.week.parts.length, 0);
   assert.match(strategy.week.empty, /dailies only/);
-  assert.deepEqual(strategy.today.parts.map((part) => [part.code, part.legCount]), [['AGREE25', 25], ['AGREE01', 1]]);
+  assert.deepEqual(strategy.today.parts.map((part) => [part.code, part.legCount]), [['AGREE50', 50], ['AGREE01', 1]]);
   assert.equal(strategy.today.parts[0].legs[0].market, 'over15');
-  assert.equal(view.record.strategies.find((row) => row.id === 'bothagree').open, 26);
+  assert.equal(view.record.strategies.find((row) => row.id === 'bothagree').open, 51);
 
   await engine.ensureBothAgree('2026-11-29');
   assert.equal(calls(), 2);
   assert.equal(engine.view().strategies.find((row) => row.id === 'bothagree').today.parts.length, 2);
 });
 
-test('new priced tips after the first book start a new part and keep the old code', async () => {
+test('new priced tips rebook an open slip instead of starting a tiny extra part', async () => {
   let fixtures = [fixture('sr:match:1', { market: 'over15', odds: 1.25 })];
   const { engine, calls } = banker(fixtures, async (group, call) => [{
     code: `PART${call}`,
@@ -95,18 +95,50 @@ test('new priced tips after the first book start a new part and keep the old cod
       kickMs: leg.kickMs,
     })),
   }]);
-  engine.agreeBoard = null;
-  // recreate with a mutable board by writing to the first banker's options is hard;
-  // instead book once, then a second engine cannot see the first state. Use the same
-  // banker and mutate fixtures in place via a shared array already bound.
   await engine.ensureBothAgree('2026-11-29');
   fixtures.push(fixture('sr:match:2', { market: 'sh-over05', odds: 1.2 }));
   await engine.ensureBothAgree('2026-11-29');
   assert.equal(calls(), 2);
   const parts = engine.view().strategies.find((row) => row.id === 'bothagree').today.parts;
-  assert.deepEqual(parts.map((part) => [part.code, part.legCount, part.legs[0].eventId]), [
-    ['PART1', 1, 'sr:match:1'],
-    ['PART2', 1, 'sr:match:2'],
-  ]);
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].code, 'PART2');
+  assert.equal(parts[0].legCount, 2);
+  const events = parts[0].legs.map((leg) => leg.eventId).sort();
+  assert.deepEqual(events, ['sr:match:1', 'sr:match:2']);
+  assert.equal(engine.view().record.strategies.find((row) => row.id === 'bothagree').open, 2);
   assert.equal(slotKey('bothagree', 'daily', '2026-11-29'), 'bothagree:daily:2026-11-29');
+});
+
+test('a started slip is left alone and later tips go on a new slip', async () => {
+  let clock = Date.parse('2026-11-29T04:00:00.000Z');
+  const startedKick = '2026-11-29T05:00:00.000Z';
+  let fixtures = [fixture('sr:match:1', { market: 'over15', odds: 1.25 }, startedKick)];
+  const { engine, calls } = banker(fixtures, async (group, call) => [{
+    code: `LIVE${call}`,
+    football: false,
+    footballCode: '',
+    legs: group.map((leg) => ({
+      eventId: leg.eventId,
+      home: leg.home,
+      away: leg.away,
+      marketId: '18',
+      specifier: 'total=1.5',
+      outcomeId: '12',
+      label: leg.label,
+      grade: leg.market,
+      odds: leg.odds,
+      kickMs: leg.kickMs,
+    })),
+  }], () => clock);
+  await engine.ensureBothAgree('2026-11-29');
+  assert.equal(calls(), 1);
+  clock = Date.parse('2026-11-29T06:00:00.000Z');
+  fixtures.push(fixture('sr:match:2', { market: 'sh-over05', odds: 1.2 }, '2026-11-29T18:00:00.000Z'));
+  await engine.ensureBothAgree('2026-11-29');
+  assert.equal(calls(), 2);
+  const parts = engine.view().strategies.find((row) => row.id === 'bothagree').today.parts;
+  assert.deepEqual(parts.map((part) => [part.code, part.legCount, part.legs[0].eventId]), [
+    ['LIVE1', 1, 'sr:match:1'],
+    ['LIVE2', 1, 'sr:match:2'],
+  ]);
 });

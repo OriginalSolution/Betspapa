@@ -198,7 +198,7 @@ function selection(value: unknown): AgreeCodeSelection | null {
   };
 }
 
-/** Booking codes packed from the both-teams-agree board, 25 tips per slip. */
+/** Booking codes packed from the both-teams-agree board, 50 tips per slip. */
 export function readAgreeCodes(body: unknown): AgreeCodePart[] {
   const rows = body && typeof body === 'object' ? (body as { codes?: unknown }).codes : null;
   if (!Array.isArray(rows)) return [];

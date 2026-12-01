@@ -295,3 +295,33 @@ export function boardDirty(state, now = Date.now()) {
   }
   return false;
 }
+
+/**
+ * Central odds check for every Codes strategy. Listed markets use the
+ * published band. Unlisted markets (2UP, Draw or Under 2.5, and so on)
+ * only have to clear the lowest existing floor, currently 1.18. A caller
+ * may pass a tighter strategy floor or cap, never a looser one.
+ */
+export function priceAllowed(market, price, { minFloor, maxCap, leg } = {}) {
+  const value = Number(price);
+  if (!Number.isFinite(value) || value <= 1) return false;
+  const range = rangeFor(market);
+  let min = range ? range.min : MIN_ODDS;
+  if (Number.isFinite(Number(minFloor)) && Number(minFloor) > 1) min = Math.max(min, Number(minFloor));
+  if (value + 1e-9 < min) return false;
+  let max = range ? range.max : null;
+  let exclusive = Boolean(range?.maxExclusive);
+  if (Number.isFinite(Number(maxCap)) && Number(maxCap) > 1) {
+    const cap = Number(maxCap);
+    if (max == null || cap < max - 1e-12) {
+      max = cap;
+      exclusive = false;
+    }
+  }
+  if (max == null) return true;
+  if (range && perfectRecord(leg) && range.max < PERFECT_CEILING) {
+    max = Math.max(max, PERFECT_CEILING);
+    exclusive = false;
+  }
+  return exclusive ? value + 1e-9 < max : value <= max + 1e-9;
+}

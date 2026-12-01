@@ -90,7 +90,7 @@ function ligue2History() {
 
 test('League Stats uses the next free codes slot', () => {
   assert.equal(STATS_STRATEGY, 'leaguestats');
-  assert.equal(STATS_PART, 25);
+  assert.equal(STATS_PART, 50);
 });
 
 test('market hits use the full-time and half-time score', () => {
@@ -341,7 +341,7 @@ test('youth and reserve matches are not booked', () => {
   assert.equal(picks.length, 0);
 });
 
-test('a selection without a SportyBet price is skipped, and slips stay clean at 25', () => {
+test('a selection without a SportyBet price is skipped, and slips stay clean', () => {
   const history = ligue2History();
   const cut = START + 40 * DAY;
   const kick = new Date(cut + DAY).toISOString();
@@ -366,8 +366,8 @@ test('a selection without a SportyBet price is skipped, and slips stay clean at 
   assert.equal(picks.some((row) => row.eventId === 'sr:match:8000'), false);
   assert.ok(picks.length >= 25);
   const parts = packStatsParts(picks);
-  assert.equal(parts[0].length, 25);
-  assert.ok(parts[1].length >= 1);
+  assert.equal(parts[0].length, Math.min(STATS_PART, picks.length));
+  if (picks.length > STATS_PART) assert.ok(parts[1].length >= 1);
   assert.equal(parts.some((group) => hasDuplicateEvents(group)), false);
   const leftover = freshStatsLegs(picks, [statsLegKey(picks[0])]);
   assert.equal(leftover.length, picks.length - 1);

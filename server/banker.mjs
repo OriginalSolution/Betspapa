@@ -20,6 +20,9 @@ import {
   SEED_CODES,
   SPORTY_SHARE,
   STRATEGIES,
+  CAPPED_CAP,
+  MIN_LEG,
+  U45_LEG_MAX,
   U45_PART,
   U45_RULES,
   WEEK_BOOK_HOUR,
@@ -65,7 +68,8 @@ import {
 } from './extraStrategies.mjs';
 import { loadDaySnapshots } from './oddsSnapshots.mjs';
 import { teamUid } from './occurrence.mjs';
-import { hasDuplicateEvents, packCleanParts } from './packSlips.mjs';
+import { hasDuplicateEvents, packCleanParts, CODES_PART, planPackedRebook } from './packSlips.mjs';
+import { filterCodesLegs } from './codesFilters.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
 import { bookShare, readCode, readDesk, sameSelections } from './bankerRead.mjs';
@@ -551,7 +555,7 @@ export function createBanker(options = {}) {
     const record = options.results;
     if (!record?.recordBanker) return;
     for (const row of Object.values(state.codes)) {
-      if (!row.readOk || !row.legs?.length) continue;
+      if (!row.readOk || row.superseded || !row.legs?.length) continue;
       record.recordBanker({
         code: {
           id: `banker:${row.strategy}:${row.code}`,
@@ -615,8 +619,105 @@ export function createBanker(options = {}) {
   }
 
   function packBankerParts(strategy, legs, size) {
-    const width = Number.isFinite(Number(size)) && Number(size) > 0 ? Number(size) : (isUnder45Strategy(strategy) ? U45_PART : Math.max(legs.length, 1));
+    const width = Number.isFinite(Number(size)) && Number(size) > 0 ? Number(size) : CODES_PART;
     return packCleanParts(legs, width);
+  }
+
+  function liveRowsForKey(key) {
+    return uniqueCodes(state.order[key] || []).map((code) => state.codes[code]).filter((row) => row && row.readOk && !row.superseded);
+  }
+
+  function forgetBankerCode(strategy, code) {
+    if (!code || typeof options.results?.dropBankerCode !== 'function') return;
+    options.results.dropBankerCode(`banker:${strategy}:${code}`);
+  }
+
+  /**
+   * Book or rebook one strategy slot: fill open slips to 50 before starting
+   * another, and replace unstarted leftover slips with one fuller share code.
+   */
+  async function commitPacked({ strategy, slot, id, weekId, desired, emptyClosest, placeGroup, cap = null, extraFields = {} }) {
+    const key = slotKey(strategy, slot, id);
+    const clock = now();
+    const live = liveRowsForKey(key);
+    const catalogue = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
+    const minFloor = isUnder45Strategy(strategy) ? undefined : (strategy === 'classic' || strategy === 'gold' || strategy === 'shield' || strategy === 'ladder' || strategy === 'capped' ? MIN_LEG : undefined);
+    const maxCap = isUnder45Strategy(strategy) ? U45_LEG_MAX : (strategy === 'capped' ? (cap || CAPPED_CAP) : cap);
+    const filtered = filterCodesLegs(desired || [], { catalogue, minFloor, maxCap }).legs;
+    const cleanedLive = live.map((row) => {
+      if (row.seed || (row.firstKick && row.firstKick <= clock)) return row;
+      const legs = filterCodesLegs(row.legs || [], { catalogue, minFloor, maxCap }).legs;
+      return legs.length === (row.legs || []).length ? row : { ...row, legs };
+    });
+    const plan = planPackedRebook(cleanedLive, filtered, { now: clock, size: CODES_PART });
+    if (!plan.locked.length && !plan.groups.some((group) => group.length)) {
+      if (!(state.order[key] || []).length) {
+        state.order[key] = [];
+        if (emptyClosest) state.empty[key] = { closest: emptyClosest, at: new Date(clock).toISOString() };
+        save();
+      }
+      return [];
+    }
+    if (plan.unchanged) return [];
+    const placedAll = [];
+    for (const group of plan.groups) {
+      try {
+        const placed = await placeGroup(group);
+        const rows = Array.isArray(placed) ? placed : placed ? [placed] : [];
+        placedAll.push(...rows);
+      } catch (error) {
+        log.error?.(`[codes] ${strategy} book: ${error instanceof Error ? error.message : error}`);
+      }
+    }
+    if (plan.groups.length && placedAll.length < plan.groups.length) {
+      if (!live.length) {
+        state.order[key] = [];
+        state.empty[key] = { closest: { match: strategy, reason: 'the share booking did not return a code' }, at: new Date(clock).toISOString() };
+        save();
+      }
+      return placedAll;
+    }
+    const replaced = plan.unlocked[0]?.code || '';
+    for (const old of plan.unlocked) {
+      old.superseded = true;
+      old.readOk = false;
+      old.replaced = replaced;
+      forgetBankerCode(strategy, old.code);
+    }
+    const startPart = Math.max(0, ...plan.locked.map((row) => Number(row.part) || 0));
+    for (const [index, placed] of placedAll.entries()) {
+      const legs = placed.legs || [];
+      state.codes[placed.code] = {
+        code: placed.code,
+        strategy,
+        slot,
+        week: weekId,
+        day: slot === 'daily' ? id : '',
+        cap,
+        part: startPart + index + 1,
+        frozen: false,
+        seed: false,
+        readOk: true,
+        superseded: false,
+        replaced: plan.unlocked.length ? replaced : undefined,
+        football: placed.football,
+        footballCode: placed.footballCode,
+        legs,
+        totalOdds: productOdds(legs),
+        readAt: new Date(clock).toISOString(),
+        firstKick: Math.min(...legs.map((leg) => Number(leg.kickMs) || 0).filter(Boolean)),
+        lastKick: Math.max(...legs.map((leg) => Number(leg.kickMs) || 0).filter(Boolean)),
+        ...extraFields,
+      };
+      rememberNotice(state.codes[placed.code], plan.unlocked.length ? 'rebooked' : 'booked');
+    }
+    if (placedAll[0]?.code) {
+      for (const old of plan.unlocked) old.replaced = placedAll[0].code;
+    }
+    state.order[key] = [...plan.locked.map((row) => row.code), ...placedAll.map((row) => row.code)];
+    if (state.order[key].length) delete state.empty[key];
+    save();
+    return placedAll;
   }
 
   async function bookSlot(strategy, slot, id, fromMs, toMs) {
@@ -624,8 +725,6 @@ export function createBanker(options = {}) {
     if (strategy === 'outsidebox') return bookOutsideBox(slot, id, fromMs, toMs);
     if (isPackedDaily(strategy)) return;
     if (strategy === 'ladder' && slot === 'week') return;
-    const key = slotKey(strategy, slot, id);
-    if (Object.prototype.hasOwnProperty.call(state.order, key)) return;
     const weekId = slot === 'week' ? id : weekMonday(parseDay(id));
     let candidates = [];
     try {
@@ -637,26 +736,17 @@ export function createBanker(options = {}) {
       return;
     }
     const built = assemble(strategy, candidates, { slot, counts: eventCounts(strategy, weekId) });
-    if (!built.legs.length) {
-      state.order[key] = [];
-      state.empty[key] = { closest: built.closest, at: new Date(now()).toISOString() };
-      save();
-      return;
-    }
-    const groups = packBankerParts(strategy, built.legs, isUnder45Strategy(strategy) ? U45_PART : built.legs.length);
-    const placedAll = [];
-    for (const group of groups) {
-      const placed = await place(strategy, group, null);
-      if (placed) placedAll.push(placed);
-    }
-    if (!placedAll.length) {
-      state.empty[key] = { closest: { match: strategy, reason: 'the share readback did not match' }, at: new Date(now()).toISOString() };
-      state.order[key] = [];
-      save();
-      return;
-    }
-    rememberPlaced(strategy, slot, id, weekId, placedAll);
-    save();
+    await commitPacked({
+      strategy,
+      slot,
+      id,
+      weekId,
+      desired: built.legs || [],
+      emptyClosest: built.closest,
+      cap: strategy === 'capped' ? 1.45 : null,
+      extraFields: isUnder45Strategy(strategy) ? { rulesVersion: U45_RULES } : {},
+      placeGroup: (group) => place(strategy, group, strategy === 'capped' ? 1.45 : null),
+    });
   }
 
   async function place(strategy, legs, cap) {
@@ -758,7 +848,7 @@ export function createBanker(options = {}) {
       }
       const built = assemble(row.strategy, candidates, { slot: row.slot, cap: row.cap, counts: eventCounts(row.strategy, row.week, current) });
       if (!built.legs.length) continue;
-      const groups = packBankerParts(row.strategy, built.legs, isUnder45Strategy(row.strategy) ? U45_PART : built.legs.length);
+      const groups = packBankerParts(row.strategy, built.legs, CODES_PART);
       const placedAll = [];
       for (const group of groups) {
         const placed = await place(row.strategy, group, row.cap);
@@ -814,7 +904,7 @@ export function createBanker(options = {}) {
         row.frozen = true;
         continue;
       }
-      const size = isUnder45Strategy(row.strategy) ? U45_PART : (row.strategy === 'outsidebox' ? OUTSIDE_PART : (isPackedDaily(row.strategy) ? 25 : row.legs.length));
+      const size = CODES_PART;
       const groups = packCleanParts(row.legs, size);
       if (groups.length <= 1 && !hasDuplicateEvents(groups[0] || [])) continue;
       const placedAll = [];
@@ -988,7 +1078,7 @@ export function createBanker(options = {}) {
     }
     const built = assemble(id, candidates, { slot: 'week', counts: eventCounts(id, monday, new Set(currentCodes)) });
     if (!built.legs.length) return;
-    const groups = packBankerParts(id, built.legs, U45_PART);
+    const groups = packBankerParts(id, built.legs, CODES_PART);
     const placedAll = [];
     for (const group of groups) {
       const placed = await place(id, group, null);
@@ -1100,70 +1190,16 @@ export function createBanker(options = {}) {
     }
     state.ready = true;
     const open = agreeBookableLegs(fixtures, now());
-    const bookedKeys = new Set();
-    for (const row of Object.values(state.codes)) {
-      if (row.strategy !== AGREE_STRATEGY || !row.readOk || row.superseded) continue;
-      for (const leg of row.legs || []) bookedKeys.add(agreeLegKey({ eventId: leg.eventId, market: leg.grade || leg.market }));
-    }
-    const fresh = freshAgreeLegs(open, bookedKeys);
-    const key = slotKey(AGREE_STRATEGY, 'daily', id);
-    if (!fresh.length) {
-      if (!Object.prototype.hasOwnProperty.call(state.order, key)) {
-        state.order[key] = [];
-        if (!open.length) {
-          state.empty[key] = { closest: { match: 'Both teams agree', reason: 'no bookable legs on the board' }, at: new Date(now()).toISOString() };
-        }
-        save();
-      }
-      return;
-    }
-    const placedAll = [];
-    for (const group of packAgreeParts(fresh)) {
-      try {
-        const placed = await placeAgree(group);
-        placedAll.push(...placed);
-      } catch (error) {
-        log.error?.(`[codes] bothagree book: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-    if (!placedAll.length) {
-      if (!state.order[key]?.length) {
-        state.order[key] = [];
-        state.empty[key] = { closest: { match: 'Both teams agree', reason: 'the share booking did not return a code' }, at: new Date(now()).toISOString() };
-        save();
-      }
-      return;
-    }
-    const weekId = weekMonday(parseDay(id));
-    const existing = state.order[key] || [];
-    const startPart = existing.length;
-    for (const [index, placed] of placedAll.entries()) {
-      state.codes[placed.code] = {
-        code: placed.code,
-        strategy: AGREE_STRATEGY,
-        slot: 'daily',
-        week: weekId,
-        day: id,
-        cap: null,
-        part: startPart + index + 1,
-        frozen: false,
-        seed: false,
-        readOk: true,
-        football: placed.football,
-        footballCode: placed.footballCode,
-        legs: placed.legs,
-        totalOdds: productOdds(placed.legs),
-        readAt: new Date(now()).toISOString(),
-        firstKick: Math.min(...placed.legs.map((leg) => leg.kickMs).filter(Boolean)),
-        lastKick: Math.max(...placed.legs.map((leg) => leg.kickMs).filter(Boolean)),
-      };
-      rememberNotice(state.codes[placed.code], 'booked');
-    }
-    state.order[key] = [...existing, ...placedAll.map((row) => row.code)];
-    delete state.empty[key];
-    save();
+    await commitPacked({
+      strategy: AGREE_STRATEGY,
+      slot: 'daily',
+      id,
+      weekId: weekMonday(parseDay(id)),
+      desired: open,
+      emptyClosest: open.length ? null : { match: 'Both teams agree', reason: 'no bookable legs on the board' },
+      placeGroup: (group) => placeAgree(group),
+    });
   }
-
 
   async function loadStatsHistory(clock) {
     const fromMs = clock - HISTORY_DAYS * 86400000;
@@ -1229,80 +1265,26 @@ export function createBanker(options = {}) {
     state.ready = true;
     const picked = pickFixtures(fixtures, history, { now: clock, requireOdds: true });
     const open = picked.picks || [];
-    const bookedKeys = new Set();
-    for (const row of Object.values(state.codes)) {
-      if (row.strategy !== STATS_STRATEGY || !row.readOk || row.superseded) continue;
-      for (const leg of row.legs || []) {
-        bookedKeys.add(statsLegKey({ eventId: leg.eventId, market: leg.grade || leg.market }));
-        if (leg.eventId) bookedKeys.add(leg.eventId);
+    let emptyWhy = null;
+    if (!open.length) {
+      const counts = {};
+      for (const row of picked.skipped || []) {
+        const reason = row.reason || 'skipped';
+        counts[reason] = (counts[reason] || 0) + 1;
       }
+      const skip = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([reason, n]) => `${n} ${reason}`).slice(0, 3).join('; ');
+      const why = skip || picked.notes?.[0] || 'no fixtures fit a league banker with a SportyBet price';
+      emptyWhy = { match: 'League Stats', reason: why };
     }
-    const fresh = freshStatsLegs(open, bookedKeys);
-    const key = slotKey(STATS_STRATEGY, 'daily', id);
-    if (!fresh.length) {
-      if (!(state.order[key] || []).length) {
-        state.order[key] = [];
-        if (!open.length) {
-          const counts = {};
-          for (const row of picked.skipped || []) {
-            const reason = row.reason || 'skipped';
-            counts[reason] = (counts[reason] || 0) + 1;
-          }
-          const skip = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([reason, n]) => `${n} ${reason}`).slice(0, 3).join('; ');
-          const why = skip || picked.notes?.[0] || 'no fixtures fit a league banker with a SportyBet price';
-          state.empty[key] = { closest: { match: 'League Stats', reason: why }, at: new Date(now()).toISOString() };
-        }
-        save();
-      }
-      return;
-    }
-    const placedAll = [];
-    for (const group of packStatsParts(fresh)) {
-      try {
-        const placed = await placeAgree(group);
-        placedAll.push(...placed);
-      } catch (error) {
-        log.error?.(`[codes] leaguestats book: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-    if (!placedAll.length) {
-      if (!state.order[key]?.length) {
-        state.order[key] = [];
-        state.empty[key] = { closest: { match: 'League Stats', reason: 'the share booking did not return a code' }, at: new Date(now()).toISOString() };
-        save();
-      }
-      return;
-    }
-    const weekId = weekMonday(parseDay(id));
-    const existing = uniqueCodes(state.order[key] || []);
-    const newcomers = placedAll.filter((row) => row?.code && !existing.includes(row.code));
-    if (!newcomers.length) return;
-    const startPart = existing.length;
-    for (const [index, placed] of newcomers.entries()) {
-      state.codes[placed.code] = {
-        code: placed.code,
-        strategy: STATS_STRATEGY,
-        slot: 'daily',
-        week: weekId,
-        day: id,
-        cap: null,
-        part: startPart + index + 1,
-        frozen: false,
-        seed: false,
-        readOk: true,
-        football: placed.football,
-        footballCode: placed.footballCode,
-        legs: placed.legs,
-        totalOdds: productOdds(placed.legs),
-        readAt: new Date(now()).toISOString(),
-        firstKick: Math.min(...placed.legs.map((leg) => leg.kickMs).filter(Boolean)),
-        lastKick: Math.max(...placed.legs.map((leg) => leg.kickMs).filter(Boolean)),
-      };
-      rememberNotice(state.codes[placed.code], 'booked');
-    }
-    state.order[key] = uniqueCodes([...existing, ...newcomers.map((row) => row.code)]);
-    delete state.empty[key];
-    save();
+    await commitPacked({
+      strategy: STATS_STRATEGY,
+      slot: 'daily',
+      id,
+      weekId: weekMonday(parseDay(id)),
+      desired: open,
+      emptyClosest: emptyWhy,
+      placeGroup: (group) => placeAgree(group),
+    });
   }
 
   function extraSkipWhy(picked, name) {
@@ -1316,69 +1298,16 @@ export function createBanker(options = {}) {
   }
 
   async function bookPackedDaily(strategyId, day, open, emptyWhy) {
-    const bookedKeys = new Set();
-    for (const row of Object.values(state.codes)) {
-      if (row.strategy !== strategyId || !row.readOk || row.superseded) continue;
-      for (const leg of row.legs || []) bookedKeys.add(extraLegKey({ eventId: leg.eventId, market: leg.grade || leg.market }));
-    }
-    const fresh = freshExtraLegs(open, bookedKeys);
-    const key = slotKey(strategyId, 'daily', day);
     const name = strategyById(strategyId)?.name || strategyId;
-    if (!fresh.length) {
-      if (!(state.order[key] || []).length) {
-        state.order[key] = [];
-        if (!open.length && emptyWhy) {
-          state.empty[key] = { closest: { match: name, reason: emptyWhy }, at: new Date(now()).toISOString() };
-        }
-        save();
-      }
-      return [];
-    }
-    const placedAll = [];
-    for (const group of packExtraParts(fresh)) {
-      try {
-        placedAll.push(...await placeAgree(group));
-      } catch (error) {
-        log.error?.(`[codes] ${strategyId} book: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-    if (!placedAll.length) {
-      if (!state.order[key]?.length) {
-        state.order[key] = [];
-        state.empty[key] = { closest: { match: name, reason: 'the share booking did not return a code' }, at: new Date(now()).toISOString() };
-        save();
-      }
-      return [];
-    }
-    const weekId = weekMonday(parseDay(day));
-    const existing = state.order[key] || [];
-    const startPart = existing.length;
-    for (const [index, placed] of placedAll.entries()) {
-      state.codes[placed.code] = {
-        code: placed.code,
-        strategy: strategyId,
-        slot: 'daily',
-        week: weekId,
-        day,
-        cap: null,
-        part: startPart + index + 1,
-        frozen: false,
-        seed: false,
-        readOk: true,
-        football: placed.football,
-        footballCode: placed.footballCode,
-        legs: placed.legs,
-        totalOdds: productOdds(placed.legs),
-        readAt: new Date(now()).toISOString(),
-        firstKick: Math.min(...placed.legs.map((leg) => leg.kickMs).filter(Boolean)),
-        lastKick: Math.max(...placed.legs.map((leg) => leg.kickMs).filter(Boolean)),
-      };
-      rememberNotice(state.codes[placed.code], 'booked');
-    }
-    state.order[key] = [...existing, ...placedAll.map((row) => row.code)];
-    delete state.empty[key];
-    save();
-    return placedAll;
+    await commitPacked({
+      strategy: strategyId,
+      slot: 'daily',
+      id: day,
+      weekId: weekMonday(parseDay(day)),
+      desired: open || [],
+      emptyClosest: !open?.length && emptyWhy ? { match: name, reason: emptyWhy } : null,
+      placeGroup: (group) => placeAgree(group),
+    });
   }
 
   async function ensureExtraStrategies(day) {

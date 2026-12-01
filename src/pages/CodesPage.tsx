@@ -385,7 +385,7 @@ export function CodesPage() {
               );
             })}
           </div>
-          <p className="code-when">{gmtDay(selected).toUpperCase()} · one code per strategy · up to 25 legs · target {data.target}+</p>
+          <p className="code-when">{gmtDay(selected).toUpperCase()} · up to 50 legs per slip · target {data.target}+</p>
           {!quiet && dailyShown.length < data.strategies.length && (
             <NextBooking line={bookingLine(now, selected)} none={dailyShown.length === 0} title={`No codes for ${gmtDay(selected)} yet`} />
           )}

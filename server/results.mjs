@@ -503,6 +503,22 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
     return keys.length;
   }
 
+  /** Drop a superseded banker code so its legs are not counted twice. */
+  function dropBankerCode(id) {
+    const row = record.codes[id];
+    if (!row) return 0;
+    let n = 0;
+    for (const key of row.legs || []) {
+      if (record.picks[key]) {
+        delete record.picks[key];
+        n += 1;
+      }
+    }
+    delete record.codes[id];
+    save();
+    return n;
+  }
+
   function settleCodes() {
     for (const code of Object.values(record.codes)) {
       if (code.status !== 'open') continue;
@@ -661,7 +677,7 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
     };
   }
 
-  return { ingest, settle, view, days, recordBanker, file, get record() { return record; } };
+  return { ingest, settle, view, days, recordBanker, dropBankerCode, file, get record() { return record; } };
 }
 
 /**

@@ -82,7 +82,7 @@ describe('both teams agree copy', () => {
     expect(readAgreeBoard({ fixtures: [fixture] })).toHaveLength(1);
   });
 
-  it('reads board booking codes packed into slips of 25', () => {
+  it('reads board booking codes packed into slips of 50', () => {
     const payload = readAgreePayload({
       fixtures: [fixture],
       codes: [

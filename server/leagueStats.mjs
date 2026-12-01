@@ -13,7 +13,7 @@ import { strongerSide } from './strongerSide.mjs';
 export const STATS_STRATEGY = 'leaguestats';
 export const STATS_CODE = 'S10';
 export const STATS_NAME = 'League Stats';
-export const STATS_PART = 25;
+export const STATS_PART = 50;
 export const BANKER_MIN_SAMPLE = 30;
 export const BANKER_MIN_RATE = 0.8;
 export const FORM_N = 6;
