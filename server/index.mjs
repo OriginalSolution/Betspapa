@@ -250,7 +250,7 @@ const banker = createBanker({
   crestFor: (id, name) => crests.crestFor(id, name) || '',
   pastMatches: (fromMs, toMs) => pastFixtures.archivedInRange(fromMs, toMs),
   loadPast: (fromMs, toMs) => pastFixtures.fixturesForRange({ fromMs, toMs }),
-  loadHistories: (ids, opts = {}) => loadHistories(ids, { fetchImpl: opts.fetchImpl || fetch, now: opts.now }),
+  loadHistories: (ids, opts = {}) => loadHistories(ids, { fetchImpl: opts.fetchImpl || fetch, now: opts.now, cache: opts.cache, scoresOnly: opts.scoresOnly }),
 });
 async function publishCodes(forceRead = false) {
   try {

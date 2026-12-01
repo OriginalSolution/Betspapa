@@ -135,6 +135,9 @@ export async function loadHistories(teamIds, options = {}) {
     }
   });
   const histories = new Map(ids.map((uid) => [uid, (cache.teams.get(uid)?.rows || []).map((row) => ({ ...row }))]));
+  if (options.scoresOnly) {
+    return { histories, teamErrors, statsMissing: 0, statsDeferred: 0, teams: ids.length };
+  }
   const needed = new Set();
   for (const rows of histories.values()) for (const id of windowMatchIds(rows)) needed.add(id);
   const missing = [...needed].filter((id) => !cache.stats.has(id));
