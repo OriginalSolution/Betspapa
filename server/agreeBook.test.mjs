@@ -142,3 +142,75 @@ test('a started slip is left alone and later tips go on a new slip', async () =>
     ['LIVE2', 1, 'sr:match:2'],
   ]);
 });
+
+test('legs under the market floor are dropped, and the rest are packed onto one slip', async () => {
+  const fixtures = [
+    fixture('sr:match:1', { market: 'over15', odds: 1.25 }),
+    fixture('sr:match:2', { market: 'over15', odds: 1.25 }),
+    fixture('sr:match:3', { market: 'over15', odds: 1.25 }),
+  ];
+  const { engine, calls } = banker(fixtures, async (group, call) => [{
+    code: `KEEP${call}`,
+    football: false,
+    footballCode: '',
+    legs: group.map((leg) => ({
+      eventId: leg.eventId,
+      home: leg.home,
+      away: leg.away,
+      marketId: '18',
+      specifier: 'total=1.5',
+      outcomeId: '12',
+      label: leg.label,
+      grade: leg.market,
+      odds: leg.odds,
+      kickMs: leg.kickMs,
+    })),
+  }]);
+  await engine.ensureBothAgree('2026-11-29');
+  assert.equal(calls(), 1);
+  for (const row of Object.values(engine.state.codes)) {
+    for (const leg of row.legs || []) {
+      if (leg.eventId === 'sr:match:1' || leg.eventId === 'sr:match:2') leg.odds = 1.17;
+    }
+  }
+  fixtures[0].quote.odds = 1.17;
+  fixtures[1].quote.odds = 1.17;
+  await engine.ensureBothAgree('2026-11-29');
+  assert.equal(calls(), 2);
+  const parts = engine.view().strategies.find((row) => row.id === 'bothagree').today.parts;
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].code, 'KEEP2');
+  assert.deepEqual(parts[0].legs.map((leg) => [leg.eventId, leg.odds]), [['sr:match:3', 1.25]]);
+});
+
+test('an open slip is taken off the board when every leg is outside the market band', async () => {
+  const fixtures = [fixture('sr:match:1', { market: 'over15', odds: 1.25 })];
+  const { engine, calls } = banker(fixtures, async (group, call) => [{
+    code: `DROP${call}`,
+    football: false,
+    footballCode: '',
+    legs: group.map((leg) => ({
+      eventId: leg.eventId,
+      home: leg.home,
+      away: leg.away,
+      marketId: '18',
+      specifier: 'total=1.5',
+      outcomeId: '12',
+      label: leg.label,
+      grade: leg.market,
+      odds: leg.odds,
+      kickMs: leg.kickMs,
+    })),
+  }]);
+  await engine.ensureBothAgree('2026-11-29');
+  assert.equal(calls(), 1);
+  for (const row of Object.values(engine.state.codes)) {
+    for (const leg of row.legs || []) leg.odds = 1.17;
+  }
+  fixtures[0].quote.odds = 1.17;
+  await engine.ensureBothAgree('2026-11-29');
+  assert.equal(calls(), 1);
+  const strategy = engine.view().strategies.find((row) => row.id === 'bothagree');
+  assert.equal(strategy.today.parts.length, 0);
+  assert.equal(engine.state.codes.DROP1.superseded, true);
+});

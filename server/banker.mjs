@@ -68,7 +68,7 @@ import {
 } from './extraStrategies.mjs';
 import { loadDaySnapshots } from './oddsSnapshots.mjs';
 import { teamUid } from './occurrence.mjs';
-import { hasDuplicateEvents, packCleanParts, CODES_PART, planPackedRebook } from './packSlips.mjs';
+import { hasDuplicateEvents, packCleanParts, CODES_PART, planPackedRebook, slipHasStarted } from './packSlips.mjs';
 import { filterCodesLegs } from './codesFilters.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
@@ -645,20 +645,27 @@ export function createBanker(options = {}) {
     const maxCap = isUnder45Strategy(strategy) ? U45_LEG_MAX : (strategy === 'capped' ? (cap || CAPPED_CAP) : cap);
     const filtered = filterCodesLegs(desired || [], { catalogue, minFloor, maxCap }).legs;
     const cleanedLive = live.map((row) => {
-      if (row.seed || (row.firstKick && row.firstKick <= clock)) return row;
+      if (row.seed || slipHasStarted(row, clock)) return row;
       const legs = filterCodesLegs(row.legs || [], { catalogue, minFloor, maxCap }).legs;
       return legs.length === (row.legs || []).length ? row : { ...row, legs };
     });
     const plan = planPackedRebook(cleanedLive, filtered, { now: clock, size: CODES_PART });
+    const stripped = live.some((row, index) => (cleanedLive[index]?.legs || []).length !== (row.legs || []).length);
     if (!plan.locked.length && !plan.groups.some((group) => group.length)) {
-      if (!(state.order[key] || []).length) {
+      if (plan.unlocked.length || !(state.order[key] || []).length) {
+        for (const old of plan.unlocked) {
+          const row = state.codes[old.code] || old;
+          row.superseded = true;
+          row.readOk = false;
+          forgetBankerCode(strategy, row.code);
+        }
         state.order[key] = [];
         if (emptyClosest) state.empty[key] = { closest: emptyClosest, at: new Date(clock).toISOString() };
         save();
       }
       return [];
     }
-    if (plan.unchanged) return [];
+    if (plan.unchanged && !stripped) return [];
     const placedAll = [];
     for (const group of plan.groups) {
       try {
@@ -679,10 +686,11 @@ export function createBanker(options = {}) {
     }
     const replaced = plan.unlocked[0]?.code || '';
     for (const old of plan.unlocked) {
-      old.superseded = true;
-      old.readOk = false;
-      old.replaced = replaced;
-      forgetBankerCode(strategy, old.code);
+      const row = state.codes[old.code] || old;
+      row.superseded = true;
+      row.readOk = false;
+      row.replaced = replaced;
+      forgetBankerCode(strategy, row.code);
     }
     const startPart = Math.max(0, ...plan.locked.map((row) => Number(row.part) || 0));
     for (const [index, placed] of placedAll.entries()) {
@@ -712,7 +720,7 @@ export function createBanker(options = {}) {
       rememberNotice(state.codes[placed.code], plan.unlocked.length ? 'rebooked' : 'booked');
     }
     if (placedAll[0]?.code) {
-      for (const old of plan.unlocked) old.replaced = placedAll[0].code;
+      for (const old of plan.unlocked) (state.codes[old.code] || old).replaced = placedAll[0].code;
     }
     state.order[key] = [...plan.locked.map((row) => row.code), ...placedAll.map((row) => row.code)];
     if (state.order[key].length) delete state.empty[key];
