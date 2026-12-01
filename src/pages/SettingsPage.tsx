@@ -601,7 +601,7 @@ const BANKER = [
   { id: 'movers', label: 'Market movers' },
   { id: 'nowin', label: 'No win' },
   { id: 'totalgoals', label: 'Total goals' },
-  { id: 'under25', label: 'Under 2.5' },
+  { id: 'under25', label: 'Under 2.5 filter' },
   { id: 'perfect', label: 'Perfect record' },
   { id: 'home2plus', label: 'Home win or 2+' },
 ];

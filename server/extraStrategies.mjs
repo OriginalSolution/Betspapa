@@ -6,6 +6,7 @@ import { isCupLeague, isSenior, dropReason } from './bankerFilters.mjs';
 import { marketHit as baseMarketHit, leagueKeyOf, displayLeague, matchesBefore, oddsKeyFor } from './leagueStats.mjs';
 import { excludeTableClashes, standingsNotes, MIN_TABLE_SIZE } from './standingsFilter.mjs';
 import { packCleanParts } from './packSlips.mjs';
+import { priceInRange } from './oddsRange.mjs';
 import { teamUid } from './occurrence.mjs';
 import { labelFor } from './occurrence.mjs';
 
@@ -27,7 +28,7 @@ export const EXTRA_STRATEGIES = [
   { id: 'movers', code: 'S20', name: 'Market movers', week: false },
   { id: 'nowin', code: 'S21', name: 'No win', week: false },
   { id: 'totalgoals', code: 'S22', name: 'Total goals', week: false },
-  { id: 'under25', code: 'S23', name: 'Under 2.5', week: false },
+  { id: 'under25', code: 'S23', name: 'Under 2.5 filter', week: false },
   { id: 'perfect', code: 'S24', name: 'Perfect record', week: false },
   { id: 'home2plus', code: 'S25', name: 'Home win or 2+', week: false },
 ];
@@ -48,7 +49,7 @@ export const SHIPPED_EXTRA = [
   { id: 'movers', code: 'S20', name: 'Market movers', week: false },
   { id: 'nowin', code: 'S21', name: 'No win', week: false },
   { id: 'totalgoals', code: 'S22', name: 'Total goals', week: false },
-  { id: 'under25', code: 'S23', name: 'Under 2.5', week: false },
+  { id: 'under25', code: 'S23', name: 'Under 2.5 filter', week: false },
   { id: 'perfect', code: 'S24', name: 'Perfect record', week: false },
   { id: 'home2plus', code: 'S25', name: 'Home win or 2+', week: false },
 ];
@@ -77,15 +78,20 @@ export const UNDER25_LAST_N = 5;
 export const UNDER25_VENUE = true;
 export const UNDER25_MODE = 'share';
 export const UNDER25_SHARE = 0.6;
-/** Scored or conceded at most this many goals to support Under 2.5. */
+/** Scored or conceded at most this many goals to flag a quiet side (filter only). */
 export const UNDER25_K = 2;
-export const UNDER25_MARKET = 'under25';
+/** S23 uses Under 2.5 as a filter only. It never books Under 2.5. */
+export const UNDER25_READING = 'price';
+/** Filter: match or team Under 2.5 priced strictly under this. */
+export const UNDER25_PRICE_MAX = 2;
+/** 'match', 'team', or 'either'. */
+export const UNDER25_FILTER = 'either';
 /** Last finished games used to judge an unbeaten run. All competitions, not venue-only. */
 export const PERFECT_LAST_N = 5;
 export const PERFECT_VENUE = false;
 /** Combined average match goals below this books Draw or Under 2.5; otherwise Draw in either half. */
 export const PERFECT_GOALS_CUT = 2.5;
-/** When true, both score/concede pairings must fit before Under 2.5 is booked. */
+/** When true, the form filter requires both score/concede pairings. */
 export const UNDER25_BOTH_PAIRS = true;
 
 export function isExtraStrategy(id) {
@@ -1014,6 +1020,46 @@ export function pickTotalGoals(event, indexes, cutMs, priceOf, options = {}) {
  * Either pairing can qualify unless bothPairs is set, in which case both
  * pairings must fit (both sides quiet going forward and at the back).
  */
+function inBandPrice(event, market, priceOf) {
+  const price = priceOn(event, market, priceOf);
+  return priceInRange(market, price) ? price : 0;
+}
+
+function shortUnderPrice(event, market, priceOf, priceMax) {
+  const price = priceOn(event, market, priceOf);
+  return price > 1 && price < priceMax - 1e-9 ? price : 0;
+}
+
+function bookWinOrOver(event, priceOf, { side, reason, confidence, sample, hits }) {
+  const winMarket = side === 'home' ? 'home' : side === 'away' ? 'away' : '';
+  if (winMarket && inBandPrice(event, winMarket, priceOf)) {
+    const team = side === 'home' ? event.home : event.away;
+    return pickShape(event, winMarket, {
+      strategy: 'under25',
+      confidence,
+      sample,
+      hits,
+      reason: `${reason}. ${team} to win is booked.`,
+    });
+  }
+  if (inBandPrice(event, 'over25', priceOf)) {
+    return pickShape(event, 'over25', {
+      strategy: 'under25',
+      confidence,
+      sample,
+      hits,
+      reason: `${reason}. Over 2.5 is booked.`,
+    });
+  }
+  return null;
+}
+
+/**
+ * Under 2.5 filter (S23). Under 2.5 is only a selector — the booked market
+ * is never Under 2.5. When a particular side has the short / quiet Under 2.5
+ * profile, that side’s win is booked (if it sits in the shared odds band).
+ * Otherwise the match Over 2.5 is booked when that price is in band.
+ */
 export function pickUnder25(event, indexes, cutMs, priceOf, options = {}) {
   const lastNCount = options.lastN ?? UNDER25_LAST_N;
   const venue = options.venue ?? UNDER25_VENUE;
@@ -1021,69 +1067,96 @@ export function pickUnder25(event, indexes, cutMs, priceOf, options = {}) {
   const share = options.share ?? UNDER25_SHARE;
   const minSample = options.minSample ?? lastNCount;
   const k = options.k ?? UNDER25_K;
-  const market = options.market || UNDER25_MARKET;
   const bothPairs = options.bothPairs ?? UNDER25_BOTH_PAIRS;
-  const price = priceOn(event, market, priceOf);
-  if (!(price >= EXTRA_MIN_ODDS)) return null;
-  const { homeCuts, awayCuts } = goalsForm(event, indexes, cutMs, lastNCount, venue);
-  if (homeCuts.length < minSample || awayCuts.length < minSample) return null;
+  const reading = options.reading || UNDER25_READING;
+  const priceMax = options.priceMax ?? UNDER25_PRICE_MAX;
+  const filter = options.filter || UNDER25_FILTER;
+  const wantForm = reading === 'form' || reading === 'form-price';
+  const wantPrice = reading === 'price' || reading === 'form-price';
 
-  if (mode === 'involving') {
-    const homeInv = shareAtMost(homeCuts, 'involving', k);
-    const awayInv = shareAtMost(awayCuts, 'involving', k);
-    if (!pairFits(homeInv, awayInv, k, 'share', share, minSample, true)) return null;
-    return pickShape(event, market, {
-      strategy: 'under25',
-      confidence: Math.min(homeInv.rate, awayInv.rate),
-      sample: Math.min(homeInv.sample, awayInv.sample),
-      hits: Math.min(homeInv.hits, awayInv.hits),
-      reason: `${event.home} had ${k} or fewer total goals in ${homeInv.hits}/${homeInv.sample} last${venue ? ' home' : ''} games, and ${event.away} had ${k} or fewer total goals in ${awayInv.hits}/${awayInv.sample} last${venue ? ' away' : ''} games. Under 2.5 is booked.`,
-    });
+  let formOk = !wantForm;
+  let formSide = '';
+  let formReason = '';
+  let formConf = 0.7;
+  let formSample = null;
+  let formHits = null;
+  if (wantForm) {
+    const { homeCuts, awayCuts } = goalsForm(event, indexes, cutMs, lastNCount, venue);
+    if (homeCuts.length < minSample || awayCuts.length < minSample) return null;
+    const homeAttack = shareAtMost(homeCuts, 'scored', k);
+    const awayDefend = shareAtMost(awayCuts, 'conceded', k);
+    const awayAttack = shareAtMost(awayCuts, 'scored', k);
+    const homeDefend = shareAtMost(homeCuts, 'conceded', k);
+    const homePair = pairFits(homeAttack, awayDefend, k, mode, share, minSample, true);
+    const awayPair = pairFits(awayAttack, homeDefend, k, mode, share, minSample, true);
+    const homeTight = pairFits(homeAttack, homeDefend, k, mode, share, minSample, true);
+    const awayTight = pairFits(awayAttack, awayDefend, k, mode, share, minSample, true);
+    const pairOk = bothPairs ? (homePair && awayPair) : (homePair || awayPair);
+    formOk = pairOk || homeTight || awayTight;
+    if (!formOk) return null;
+    if (homeTight && !awayTight) formSide = 'home';
+    else if (awayTight && !homeTight) formSide = 'away';
+    if (formSide === 'home') {
+      formReason = `${event.home} scored ${k} or fewer in ${homeAttack.hits}/${homeAttack.sample} last${venue ? ' home' : ''} games and conceded ${k} or fewer in ${homeDefend.hits}/${homeDefend.sample}, so it carries the Under 2.5 form filter`;
+      formConf = Math.min(homeAttack.rate, homeDefend.rate);
+      formSample = Math.min(homeAttack.sample, homeDefend.sample);
+      formHits = Math.min(homeAttack.hits, homeDefend.hits);
+    } else if (formSide === 'away') {
+      formReason = `${event.away} scored ${k} or fewer in ${awayAttack.hits}/${awayAttack.sample} last${venue ? ' away' : ''} games and conceded ${k} or fewer in ${awayDefend.hits}/${awayDefend.sample}, so it carries the Under 2.5 form filter`;
+      formConf = Math.min(awayAttack.rate, awayDefend.rate);
+      formSample = Math.min(awayAttack.sample, awayDefend.sample);
+      formHits = Math.min(awayAttack.hits, awayDefend.hits);
+    } else {
+      formReason = 'The Under 2.5 form filter flags this matchup, with no single quiet side';
+      formConf = 0.66;
+    }
   }
 
-  const homeAttack = shareAtMost(homeCuts, 'scored', k);
-  const awayDefend = shareAtMost(awayCuts, 'conceded', k);
-  const awayAttack = shareAtMost(awayCuts, 'scored', k);
-  const homeDefend = shareAtMost(homeCuts, 'conceded', k);
-  const homePair = pairFits(homeAttack, awayDefend, k, mode, share, minSample, true);
-  const awayPair = pairFits(awayAttack, homeDefend, k, mode, share, minSample, true);
-  if (bothPairs) {
-    if (!homePair || !awayPair) return null;
-    const conf = mode === 'average'
-      ? 0.7
-      : Math.min(homeAttack.rate, awayDefend.rate, awayAttack.rate, homeDefend.rate);
-    const homeDetail = pairLabel(homeAttack, awayDefend, k, event.home, event.away, venue, 'home', 'away', mode, true);
-    const awayDetail = pairLabel(awayAttack, homeDefend, k, event.away, event.home, venue, 'away', 'home', mode, true);
-    return pickShape(event, market, {
-      strategy: 'under25',
-      confidence: conf,
-      sample: Math.min(homeAttack.sample, awayDefend.sample, awayAttack.sample, homeDefend.sample),
-      hits: Math.min(homeAttack.hits, awayDefend.hits, awayAttack.hits, homeDefend.hits),
-      reason: `Both sides fit a low-scoring pairing: ${homeDetail}; ${awayDetail}. Under 2.5 is booked.`,
-    });
+  let priceOk = !wantPrice;
+  let priceSide = '';
+  let priceReason = '';
+  let priceConf = 0.68;
+  if (wantPrice) {
+    const matchUnder = shortUnderPrice(event, 'under25', priceOf, priceMax);
+    const homeUnder = shortUnderPrice(event, 'home-under25', priceOf, priceMax);
+    const awayUnder = shortUnderPrice(event, 'away-under25', priceOf, priceMax);
+    const matchHit = Boolean(matchUnder);
+    const homeHit = Boolean(homeUnder);
+    const awayHit = Boolean(awayUnder);
+    if (filter === 'match') priceOk = matchHit;
+    else if (filter === 'team') priceOk = homeHit || awayHit;
+    else priceOk = matchHit || homeHit || awayHit;
+    if (!priceOk) return null;
+    if (homeHit && !awayHit) priceSide = 'home';
+    else if (awayHit && !homeHit) priceSide = 'away';
+    else if (homeHit && awayHit && homeUnder < awayUnder - 1e-9) priceSide = 'home';
+    else if (homeHit && awayHit && awayUnder < homeUnder - 1e-9) priceSide = 'away';
+    if (priceSide === 'home') {
+      priceReason = `${event.home} team Under 2.5 is priced at ${homeUnder.toFixed(2)} (under ${priceMax.toFixed(2)})`;
+      priceConf = 0.7;
+    } else if (priceSide === 'away') {
+      priceReason = `${event.away} team Under 2.5 is priced at ${awayUnder.toFixed(2)} (under ${priceMax.toFixed(2)})`;
+      priceConf = 0.7;
+    } else if (matchHit) {
+      priceReason = `Match Under 2.5 is priced at ${matchUnder.toFixed(2)} (under ${priceMax.toFixed(2)})`;
+      priceConf = 0.66;
+    } else {
+      priceReason = 'A team Under 2.5 price sits under the filter, but neither side is clearly shorter';
+    }
   }
-  if (!homePair && !awayPair) return null;
-  const usedHome = homePair;
-  const attack = usedHome ? homeAttack : awayAttack;
-  const defense = usedHome ? awayDefend : homeDefend;
-  const detail = pairLabel(
-    attack,
-    defense,
-    k,
-    usedHome ? event.home : event.away,
-    usedHome ? event.away : event.home,
-    venue,
-    usedHome ? 'home' : 'away',
-    usedHome ? 'away' : 'home',
-    mode,
-    true,
-  );
-  return pickShape(event, market, {
-    strategy: 'under25',
-    confidence: mode === 'average' ? 0.7 : Math.min(attack.rate, defense.rate),
-    sample: Math.min(attack.sample, defense.sample),
-    hits: Math.min(attack.hits, defense.hits),
-    reason: `${detail}. Under 2.5 is booked.`,
+
+  if (wantForm && !formOk) return null;
+  if (wantPrice && !priceOk) return null;
+
+  const side = (wantPrice && priceSide) || (wantForm && formSide) || '';
+  const reasonParts = [wantForm ? formReason : '', wantPrice ? priceReason : ''].filter(Boolean);
+  const reason = reasonParts.join('. ');
+  return bookWinOrOver(event, priceOf, {
+    side,
+    reason,
+    confidence: wantPrice ? priceConf : formConf,
+    sample: formSample,
+    hits: formHits,
   });
 }
 
@@ -1470,9 +1543,9 @@ export function rulesForExtra(id) {
   if (id === 'under25') {
     return [
       standing,
-      'Under 2.5 books Under 2.5 when one team scored 2 or fewer in at least 3 of its last 5 games at this venue, and the other team conceded 2 or fewer in at least 3 of its last 5 games at this venue. Both pairings must fit (home scores and away concedes, and away scores and home concedes), so both sides look quiet going forward and at the back.',
-      'The booked market must be priced at 1.18 or more on SportyBet Ghana.',
-      'On SportyBet prices from 28–30 Nov 2026 this hit 52.1% (114 of 219 decided), a little better than the either-pairing cut at 49.8% (141 of 283). That is under the usual 74% line, and it still ships so it can be evaluated day by day and week by week.',
+      'Under 2.5 filter uses an Under 2.5 price as a selector only. It never books Under 2.5.',
+      'If a side’s team Under 2.5 is priced under 2.00 and the other side’s is not (or is longer), that side’s win is booked when the win sits in the shared odds band (1.20–1.49). Otherwise, when the match Under 2.5 is under 2.00, match Over 2.5 is booked when that price is in the same band.',
+      'On SportyBet prices from 28 Nov–1 Dec 2026 this hit 50.0% (28 of 56 decided), average odds 1.40: the team win 2 of 5, and Over 2.5 26 of 51 (51.0%). A form-only filter was also tested and hit 55.8% (29 of 52), but Joe’s wording points to a short Under 2.5 price, so that is the cut that ships. The priced window is short, and the rate is under the usual 74% line, so it is evaluated day by day.',
       pack,
     ];
   }

@@ -137,7 +137,7 @@ export const STRATEGIES = [
   { id: 'movers', code: 'S20', name: 'Market movers', week: false },
   { id: 'nowin', code: 'S21', name: 'No win', week: false },
   { id: 'totalgoals', code: 'S22', name: 'Total goals', week: false },
-  { id: 'under25', code: 'S23', name: 'Under 2.5', week: false },
+  { id: 'under25', code: 'S23', name: 'Under 2.5 filter', week: false },
   { id: 'perfect', code: 'S24', name: 'Perfect record', week: false },
   { id: 'home2plus', code: 'S25', name: 'Home win or 2+', week: false },
 ];
