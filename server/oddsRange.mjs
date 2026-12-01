@@ -1,7 +1,7 @@
 /**
  * One odds table for every pick, tip, slip, flyer, notification, and booked leg.
  * Ranges are inclusive. A market that is not listed is not shown and not booked.
- * The board and the codes use this band. A price above the band is listed only as a 1.60 exception when both samples are 10/10.
+ * The board and the codes use this band. A price above the band is listed only as a 1.60 exception when both samples are 10/10, except Under 3.5, team to score 2+, both teams to score (GG), and DNB / DC 1X or X2, which stay inside their published caps.
  * MARKET_RULES_PATH or ENGINE_DATA_DIR/market-rules.json can replace one market's band.
  */
 import { meetsConfidence } from './thresholds.mjs';
@@ -27,6 +27,13 @@ export function rangeFor(market) {
 }
 
 export const PERFECT_CEILING = 1.6;
+/** The 10/10 vs 10/10 1.60 exception must not raise these published caps. */
+export const NO_PERFECT_RAISE = new Set(['under35', 'home-over15', 'away-over15', 'btts', 'dnb-home', 'dnb-away', 'dc-1x', 'dc-x2']);
+
+function allowsPerfectRaise(market) {
+  return !NO_PERFECT_RAISE.has(String(market || ''));
+}
+
 /** How far a catalogue price may sit outside the band before other books are not asked. */
 const NEAR_SLACK = 0.12;
 
@@ -38,19 +45,19 @@ const CATALOGUE_DESKS = new Set(['sportybet', 'footballcom']);
 export const ODDS_RANGES = {
   home: { min: 1.2, max: 1.49 },
   away: { min: 1.2, max: 1.49 },
-  'home-over15': { min: 1.2, max: 1.49 },
-  'away-over15': { min: 1.2, max: 1.49 },
-  'dnb-home': { min: 1.2, max: 1.33 },
-  'dnb-away': { min: 1.2, max: 1.33 },
-  'dc-1x': { min: 1.2, max: 1.33 },
-  'dc-x2': { min: 1.2, max: 1.33 },
+  'home-over15': { min: 1.2, max: 1.42 },
+  'away-over15': { min: 1.2, max: 1.42 },
+  'dnb-home': { min: 1.2, max: 1.3 },
+  'dnb-away': { min: 1.2, max: 1.3 },
+  'dc-1x': { min: 1.2, max: 1.3 },
+  'dc-x2': { min: 1.2, max: 1.3 },
   over15: { min: 1.2, max: 1.3 },
   under15: { min: 1.2, max: 1.3 },
   over25: { min: 1.2, max: 1.49 },
   under25: { min: 1.2, max: 1.49 },
   over35: { min: 1.2, max: 1.6 },
-  under35: { min: 1.2, max: 1.6 },
-  btts: { min: 1.2, max: 1.49 },
+  under35: { min: 1.18, max: 1.25 },
+  btts: { min: 1.18, max: 1.45 },
   'btts-no': { min: 1.2, max: 1.49 },
   'home-score': { min: 1.18, max: 1.3 },
   'away-score': { min: 1.18, max: 1.3 },
@@ -101,9 +108,9 @@ export function assertBookingRanges(legs) {
   throw error;
 }
 
-function ceiling(range, leg) {
+function ceiling(range, leg, market) {
   if (range.max == null) return { max: null, exclusive: false };
-  if (perfectRecord(leg) && range.max < PERFECT_CEILING) return { max: PERFECT_CEILING, exclusive: false };
+  if (perfectRecord(leg) && range.max < PERFECT_CEILING && allowsPerfectRaise(market)) return { max: PERFECT_CEILING, exclusive: false };
   return { max: range.max, exclusive: Boolean(range.maxExclusive) };
 }
 
@@ -118,7 +125,7 @@ export function priceInRange(market, price, leg) {
   const value = Number(price);
   if (!Number.isFinite(value) || value <= 1) return false;
   if (value + 1e-9 < range.min) return false;
-  const cap = ceiling(range, leg);
+  const cap = ceiling(range, leg, market);
   if (cap.max == null) return true;
   if (cap.exclusive) return value < cap.max - 1e-9;
   return value <= cap.max + 1e-9;
@@ -131,7 +138,7 @@ export function priceNearRange(market, price, leg) {
   if (!range) return false;
   const value = Number(price);
   if (!Number.isFinite(value) || value <= 1) return false;
-  const cap = ceiling(range, leg);
+  const cap = ceiling(range, leg, market);
   const max = (cap.max ?? range.max) + NEAR_SLACK;
   return value + 1e-9 >= range.min - NEAR_SLACK && value <= max + 1e-9;
 }
@@ -319,7 +326,7 @@ export function priceAllowed(market, price, { minFloor, maxCap, leg } = {}) {
     }
   }
   if (max == null) return true;
-  if (range && perfectRecord(leg) && range.max < PERFECT_CEILING) {
+  if (range && perfectRecord(leg) && range.max < PERFECT_CEILING && allowsPerfectRaise(market)) {
     max = Math.max(max, PERFECT_CEILING);
     exclusive = false;
   }

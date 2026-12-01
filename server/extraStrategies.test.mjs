@@ -674,12 +674,24 @@ test('perfect record books double chance when only the home side is unbeaten in 
     ...formHistory('sr:competitor:2', ['W', 'L', 'W', 'D', 'W'], 20),
   ];
   const event = match(40, { home: 'Unbeaten FC', away: 'Beaten FC' });
-  event.odds = { 'dc-1x': 1.32, home: 1.85, 'home-dnb': 1.4 };
+  event.odds = { 'dc-1x': 1.28, home: 1.85, 'home-dnb': 1.4 };
   const pick = pickPerfectRecord(event, buildIndexes(history), start + 40 * DAY, null);
   assert.equal(pick.market, 'dc-1x');
   assert.equal(pick.nowinLeg, 'one');
   assert.match(pick.reason, /Unbeaten FC is unbeaten in its last 5/);
   assert.match(pick.reason, /Double chance on Unbeaten FC is booked/);
+});
+
+test('perfect record skips a double chance above 1.30 and books the win when that price is in band', () => {
+  const history = [
+    ...formHistory('sr:competitor:1', ['W', 'D', 'W', 'W', 'D'], 1),
+    ...formHistory('sr:competitor:2', ['W', 'L', 'W', 'D', 'W'], 20),
+  ];
+  const event = match(48, { home: 'Unbeaten FC', away: 'Beaten FC' });
+  event.odds = { 'dc-1x': 1.32, home: 1.4, 'home-dnb': 1.22 };
+  const pick = pickPerfectRecord(event, buildIndexes(history), start + 48 * DAY, null);
+  assert.equal(pick.market, 'home');
+  assert.match(pick.reason, /Double chance was outside the 1.20–1.30 band, so the Unbeaten FC win is booked/);
 });
 
 test('perfect record books the unbeaten win when double chance is under 1.18', () => {
@@ -691,7 +703,7 @@ test('perfect record books the unbeaten win when double chance is under 1.18', (
   event.odds = { 'dc-1x': 1.12, home: 1.28, 'home-dnb': 1.2 };
   const pick = pickPerfectRecord(event, buildIndexes(history), start + 41 * DAY, null);
   assert.equal(pick.market, 'home');
-  assert.match(pick.reason, /Double chance was under 1.18, so the Fav FC win is booked/);
+  assert.match(pick.reason, /Double chance was outside the 1.20–1.30 band, so the Fav FC win is booked/);
 });
 
 test('perfect record books DNB when double chance and the win are both under 1.18', () => {
@@ -712,7 +724,7 @@ test('perfect record backs an unbeaten away side with DC X2', () => {
     ...formHistory('sr:competitor:2', ['D', 'W', 'W', 'D', 'W'], 20),
   ];
   const event = match(43, { home: 'Host FC', away: 'Traveller FC' });
-  event.odds = { 'dc-x2': 1.45, away: 2.1 };
+  event.odds = { 'dc-x2': 1.29, away: 2.1 };
   const pick = pickPerfectRecord(event, buildIndexes(history), start + 43 * DAY, null);
   assert.equal(pick.market, 'dc-x2');
   assert.match(pick.reason, /Traveller FC is unbeaten/);

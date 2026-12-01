@@ -63,14 +63,18 @@ test('listed markets keep the published bands', () => {
   const bands = {
     home: [1.2, 1.49],
     away: [1.2, 1.49],
-    'dnb-home': [1.2, 1.33],
-    'dnb-away': [1.2, 1.33],
-    'home-over15': [1.2, 1.49],
-    'away-over15': [1.2, 1.49],
+    'dnb-home': [1.2, 1.3],
+    'dnb-away': [1.2, 1.3],
+    'dc-1x': [1.2, 1.3],
+    'dc-x2': [1.2, 1.3],
+    'home-over15': [1.2, 1.42],
+    'away-over15': [1.2, 1.42],
     'btts-no': [1.2, 1.49],
+    btts: [1.18, 1.45],
     under15: [1.2, 1.3],
     under25: [1.2, 1.49],
-    under35: [1.2, 1.6],
+    under35: [1.18, 1.25],
+    over35: [1.2, 1.6],
   };
   for (const [market, [min, max]] of Object.entries(bands)) {
     assert.equal(priceInRange(market, min), true, market);
@@ -141,4 +145,26 @@ test('a finished board is not served, and the note says so', () => {
   assert.equal(served.master.books.sportybet, undefined);
   assert.match(served.cycleNotes[0], /Finished matches are not shown/);
   assert.equal(JSON.stringify(served).includes('1.20'), false);
+});
+
+test('the 10/10 exception does not raise Under 3.5, team 2+, BTTS, or DNB/DC above their caps', () => {
+  const perfect = { sample: '10/10', opponentSample: '10/10' };
+  assert.equal(priceInRange('under35', 1.18), true);
+  assert.equal(priceInRange('under35', 1.25), true);
+  assert.equal(priceInRange('under35', 1.26, perfect), false);
+  assert.equal(priceInRange('over35', 1.6), true);
+  assert.equal(priceInRange('home-over15', 1.42), true);
+  assert.equal(priceInRange('home-over15', 1.43, perfect), false);
+  assert.equal(priceInRange('away-over15', 1.6, perfect), false);
+  assert.equal(priceInRange('btts', 1.18), true);
+  assert.equal(priceInRange('btts', 1.45), true);
+  assert.equal(priceInRange('btts', 1.46, perfect), false);
+  assert.equal(priceInRange('btts-no', 1.49), true);
+  assert.equal(priceInRange('btts-no', 1.6, perfect), true);
+  assert.equal(priceInRange('dnb-home', 1.3), true);
+  assert.equal(priceInRange('dnb-home', 1.31, perfect), false);
+  assert.equal(priceInRange('dc-1x', 1.3), true);
+  assert.equal(priceInRange('dc-x2', 1.31, perfect), false);
+  assert.equal(priceInRange('dc-12', 1.25), true);
+  assert.equal(priceInRange('dc-12', 1.27, perfect), true);
 });

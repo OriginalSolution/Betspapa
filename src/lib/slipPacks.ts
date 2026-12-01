@@ -8,19 +8,19 @@ import { formatCompactOdds, formatFullOdds } from './oddsFormat';
 const RANGES: Record<string, { min: number; max: number; exclusive?: boolean }> = {
   home: { min: 1.2, max: 1.49 },
   away: { min: 1.2, max: 1.49 },
-  'home-over15': { min: 1.2, max: 1.49 },
-  'away-over15': { min: 1.2, max: 1.49 },
-  'dnb-home': { min: 1.2, max: 1.33 },
-  'dnb-away': { min: 1.2, max: 1.33 },
-  'dc-1x': { min: 1.2, max: 1.33 },
-  'dc-x2': { min: 1.2, max: 1.33 },
+  'home-over15': { min: 1.2, max: 1.42 },
+  'away-over15': { min: 1.2, max: 1.42 },
+  'dnb-home': { min: 1.2, max: 1.3 },
+  'dnb-away': { min: 1.2, max: 1.3 },
+  'dc-1x': { min: 1.2, max: 1.3 },
+  'dc-x2': { min: 1.2, max: 1.3 },
   over15: { min: 1.2, max: 1.3 },
   under15: { min: 1.2, max: 1.3 },
   over25: { min: 1.2, max: 1.49 },
   under25: { min: 1.2, max: 1.49 },
   over35: { min: 1.2, max: 1.6 },
-  under35: { min: 1.2, max: 1.6 },
-  btts: { min: 1.2, max: 1.49 },
+  under35: { min: 1.18, max: 1.25 },
+  btts: { min: 1.18, max: 1.45 },
   'btts-no': { min: 1.2, max: 1.49 },
   'home-score': { min: 1.18, max: 1.3 },
   'away-score': { min: 1.18, max: 1.3 },
@@ -61,12 +61,15 @@ export type GradedLeg = BuilderLeg & {
   ht: string | null;
 };
 
+const NO_PERFECT_RAISE = new Set(['under35', 'home-over15', 'away-over15', 'btts', 'dnb-home', 'dnb-away', 'dc-1x', 'dc-x2']);
+
 export function priceAllowed(market: string, odds: number, exception = false): boolean {
   const range = RANGES[market];
   if (!range || !Number.isFinite(odds) || odds <= 1) return false;
   if (odds + 1e-9 < range.min) return false;
-  const max = exception && range.max < 1.6 ? 1.6 : range.max;
-  const exclusive = exception && range.max < 1.6 ? false : Boolean(range.exclusive);
+  const raise = exception && range.max < 1.6 && !NO_PERFECT_RAISE.has(market);
+  const max = raise ? 1.6 : range.max;
+  const exclusive = raise ? false : Boolean(range.exclusive);
   if (exclusive) return odds < max - 1e-9;
   return odds <= max + 1e-9;
 }
