@@ -110,7 +110,7 @@ function screenTitle(pathname: string, search: string): string {
       movers: 'Market movers',
       nowin: 'No win',
       totalgoals: 'Total goals',
-      under25: 'Under 2.5',
+      under25: 'Under 2.5 filter',
       perfect: 'Perfect record',
       home2plus: 'Home win or 2+',
     };
