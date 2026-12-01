@@ -1185,8 +1185,9 @@ function historyRows(indexes, event, teamId, cutMs, venue) {
 /**
  * Perfect record (S24). A side is unbeaten when it has no losses in its last
  * 5 finished games, in all competitions. If exactly one side is unbeaten,
- * back that team: double chance when that price is 1.18 or more, otherwise
- * the win, otherwise DNB. If both sides are unbeaten, book Draw or Under 2.5
+ * back that team: double chance when that price sits in the shared DC band
+ * (1.20–1.30), otherwise the win when it sits in the win band, otherwise DNB
+ * when that price sits in the shared DNB band (1.20–1.30). If both sides are unbeaten, book Draw or Under 2.5
  * when their combined recent average match goals are under 2.5, otherwise
  * Draw in either half, falling back to the other market when it is not priced.
  */
@@ -1247,13 +1248,13 @@ export function pickPerfectRecord(event, indexes, cutMs, priceOf, options = {}) 
   const dc = side === 'home' ? 'dc-1x' : 'dc-x2';
   const win = side === 'home' ? 'home' : 'away';
   const dnb = side === 'home' ? 'dnb-home' : 'dnb-away';
-  const market = pricedMarket(event, dc, priceOf) ? dc : pricedMarket(event, win, priceOf) ? win : pricedMarket(event, dnb, priceOf) ? dnb : '';
+  const market = inBandPrice(event, dc, priceOf) ? dc : inBandPrice(event, win, priceOf) ? win : inBandPrice(event, dnb, priceOf) ? dnb : '';
   if (!market) return null;
   const why = market === dc
     ? `Double chance on ${name} is booked`
     : market === win
-      ? `Double chance was under 1.18, so the ${name} win is booked`
-      : `Double chance and the win were under 1.18, so ${name} draw no bet is booked`;
+      ? `Double chance was outside the 1.20–1.30 band, so the ${name} win is booked`
+      : `Double chance and the win were outside their odds bands, so ${name} draw no bet is booked`;
   return pickShape(event, market, {
     strategy: 'perfect',
     confidence: market === dc ? 0.73 : 0.75,
@@ -1574,7 +1575,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       'Perfect record looks at each side’s last 5 finished games, in all competitions. A side is unbeaten when those 5 games have no losses, so the sample must be a full 5.',
-      'If exactly one team is unbeaten, that team is backed. Double chance (the unbeaten team or a draw) is booked when it is priced at 1.18 or more. If double chance is under 1.18, the unbeaten team’s win is booked when that price is 1.18 or more, otherwise draw no bet.',
+      'If exactly one team is unbeaten, that team is backed. Double chance (the unbeaten team or a draw) is booked when it sits in the shared 1.20–1.30 band. If double chance is outside that band, the unbeaten team’s win is booked when that price sits in the win band (1.20–1.49), otherwise draw no bet when it sits in the 1.20–1.30 DNB band.',
       'If both teams are unbeaten, a draw-type market is booked. When the two teams’ recent matches average under 2.5 goals (goals scored and conceded in each side’s last 5, then averaged), the pick is SportyBet’s Draw or Under 2.5. When that average is 2.5 or more, the pick is Draw in either half. If the chosen market is not offered or is priced under 1.18, the other market is used.',
       'The booked market must be priced at 1.18 or more on SportyBet Ghana. Codes are packed in clean 50-tip slips, and a match never appears twice on one slip.',
       'On SportyBet prices from 28–30 Nov 2026 this hit 74.6% (50 of 67 decided): one-unbeaten 72.6% (45 of 62), and both-unbeaten 5 of 5 on the goals-profile chooser. Always backing the unbeaten team to win was only 48.4%. The priced window is short, and Draw or Under 2.5 / Draw in either half had no archived prices, so those five were settled from scores only.',

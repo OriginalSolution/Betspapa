@@ -94,13 +94,29 @@ test('listed markets use the published band; unlisted markets only need the 1.18
   assert.equal(priceAllowed('home', 1.2), true);
   assert.equal(priceAllowed('home', 1.49), true);
   assert.equal(priceAllowed('home', 1.5), false);
-  assert.equal(priceAllowed('dc-1x', 1.33), true);
-  assert.equal(priceAllowed('dc-1x', 1.34), false);
+  assert.equal(priceAllowed('dc-1x', 1.30), true);
+  assert.equal(priceAllowed('dc-1x', 1.31), false);
   assert.equal(priceAllowed('2up-home', 1.18), true);
   assert.equal(priceAllowed('2up-home', 1.17), false);
   assert.equal(priceAllowed('2up-home', 1.99), true);
   assert.equal(priceAllowed('draw-or-under25', 1.7), true);
   assert.equal(priceAllowed('home', 1.7, { maxCap: 1.45 }), false);
+  assert.equal(priceAllowed('under35', 1.18), true);
+  assert.equal(priceAllowed('under35', 1.25), true);
+  assert.equal(priceAllowed('under35', 1.26), false);
+  assert.equal(priceAllowed('home-over15', 1.42), true);
+  assert.equal(priceAllowed('home-over15', 1.43), false);
+  assert.equal(priceAllowed('btts', 1.18), true);
+  assert.equal(priceAllowed('btts', 1.45), true);
+  assert.equal(priceAllowed('btts', 1.46), false);
+  assert.equal(priceAllowed('btts-no', 1.49), true);
+  assert.equal(priceAllowed('dnb-home', 1.3), true);
+  assert.equal(priceAllowed('dnb-home', 1.31), false);
+  assert.equal(priceAllowed('dc-1x', 1.3), true);
+  assert.equal(priceAllowed('dc-x2', 1.31), false);
+  assert.equal(priceAllowed('dc-12', 1.25), true);
+  assert.equal(priceAllowed('dc-12', 1.26), false);
+
   assert.equal(Object.keys(ODDS_RANGES).length > 10, true);
 });
 

@@ -64,6 +64,20 @@ describe('slip packs', () => {
     expect(priceAllowed('fh-over15', 1.79)).toBe(true);
     expect(priceAllowed('fh-over15', 1.8)).toBe(false);
     expect(priceAllowed('over35', 1.6, true)).toBe(true);
+    expect(priceAllowed('under35', 1.18)).toBe(true);
+    expect(priceAllowed('under35', 1.25)).toBe(true);
+    expect(priceAllowed('under35', 1.26, true)).toBe(false);
+    expect(priceAllowed('home-over15', 1.42)).toBe(true);
+    expect(priceAllowed('home-over15', 1.43, true)).toBe(false);
+    expect(priceAllowed('btts', 1.18)).toBe(true);
+    expect(priceAllowed('btts', 1.45)).toBe(true);
+    expect(priceAllowed('btts', 1.46, true)).toBe(false);
+    expect(priceAllowed('btts-no', 1.6, true)).toBe(true);
+    expect(priceAllowed('dnb-home', 1.3)).toBe(true);
+    expect(priceAllowed('dnb-home', 1.31, true)).toBe(false);
+    expect(priceAllowed('dc-1x', 1.3)).toBe(true);
+    expect(priceAllowed('dc-x2', 1.31, true)).toBe(false);
+    expect(priceAllowed('dc-12', 1.25)).toBe(true);
   });
 
   it('multiplies the slip and splits every 50 legs', () => {

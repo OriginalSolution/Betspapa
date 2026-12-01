@@ -99,17 +99,21 @@ Source: `server/oddsRange.mjs`. Inclusive unless noted.
 
 | Market | Price |
 | --- | --- |
-| Win, and team to score 2+ | 1.20–1.49 |
-| Draw no bet, and double chance 1X / X2 | 1.20–1.33 |
+| Win (home / away) | 1.20–1.49 |
+| Team to score 2+ | 1.20–1.42 |
+| Draw no bet, and double chance 1X / X2 | 1.20–1.30 |
 | Over/Under 1.5 | 1.20–1.30 |
 | Over/Under 2.5 | 1.20–1.49 |
-| Over/Under 3.5 | 1.20–1.60 |
-| Both teams to score, and both teams not to score | 1.20–1.49 |
+| Over 3.5 | 1.20–1.60 |
+| Under 3.5 | 1.18–1.25 |
+| Both teams to score (GG) | 1.18–1.45 |
+| Both teams not to score | 1.20–1.49 |
 | Team to score over 0.5 | 1.18–1.30 |
 | First-half over 0.5 | 1.18–1.25 |
 | First-half over 1.5 | under 1.80 |
 | Second-half over 0.5 | 1.18–1.25 |
-| Exception | Up to **1.60** only when both samples are **10/10** (100%) on that market. An 80% "held" flag is not enough |
+| Double chance 12 | 1.18–1.25 |
+| Exception | Up to **1.60** only when both samples are **10/10** (100%) on that market. An 80% "held" flag is not enough. This exception does not raise Under 3.5, team to score 2+, both teams to score (GG), or DNB / DC 1X or X2 above their caps. |
 
 Double chance 12 is never picked or recommended (PR #162). The Last 10 table may still show the 12 column as information.
 
