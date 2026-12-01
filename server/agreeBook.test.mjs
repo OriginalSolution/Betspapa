@@ -214,3 +214,129 @@ test('an open slip is taken off the board when every leg is outside the market b
   assert.equal(strategy.today.parts.length, 0);
   assert.equal(engine.state.codes.DROP1.superseded, true);
 });
+
+test('a both-agree board failure still drops out-of-band leftover slips and packs the rest', async () => {
+  const fixtures = [
+    fixture('sr:match:1', { market: 'over15', odds: 1.25 }),
+    fixture('sr:match:2', { market: 'over15', odds: 1.25 }),
+    fixture('sr:match:3', { market: 'over15', odds: 1.25 }),
+  ];
+  let fail = false;
+  let calls = 0;
+  const engine = createBanker({
+    dir: mkdtempSync(join(tmpdir(), 'agree-fail-')),
+    now: () => now,
+    book: true,
+    request: async () => ({}),
+    agreeBoard: async () => {
+      if (fail) throw new Error('board down');
+      return { fixtures };
+    },
+    bookAgree: async (group) => {
+      calls += 1;
+      return [{
+        code: `KEEP${calls}`,
+        football: false,
+        footballCode: '',
+        legs: group.map((leg) => ({
+          eventId: leg.eventId,
+          home: leg.home,
+          away: leg.away,
+          marketId: '18',
+          specifier: 'total=1.5',
+          outcomeId: '12',
+          label: leg.label,
+          grade: leg.market,
+          odds: leg.odds,
+          kickMs: leg.kickMs,
+        })),
+      }];
+    },
+  });
+  await engine.ensureBothAgree('2026-11-29');
+  assert.equal(calls, 1);
+  for (const row of Object.values(engine.state.codes)) {
+    for (const leg of row.legs || []) {
+      if (leg.eventId === 'sr:match:1' || leg.eventId === 'sr:match:2') leg.odds = 1.17;
+    }
+  }
+  fixtures[0].quote.odds = 1.17;
+  fixtures[1].quote.odds = 1.17;
+  fail = true;
+  await engine.ensureBothAgree('2026-11-29');
+  assert.equal(calls, 2);
+  const parts = engine.view().strategies.find((row) => row.id === 'bothagree').today.parts;
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].code, 'KEEP2');
+  assert.deepEqual(parts[0].legs.map((leg) => [leg.eventId, leg.odds]), [['sr:match:3', 1.25]]);
+});
+
+test('a down both-agree board still packs leftover 1-leg slips onto one code', async () => {
+  const fixtures = [fixture('sr:match:1', { market: 'over15', odds: 1.25 })];
+  let fail = false;
+  let calls = 0;
+  const engine = createBanker({
+    dir: mkdtempSync(join(tmpdir(), 'agree-merge-')),
+    now: () => now,
+    book: true,
+    request: async () => ({}),
+    agreeBoard: async () => {
+      if (fail) throw new Error('board down');
+      return { fixtures };
+    },
+    bookAgree: async (group) => {
+      calls += 1;
+      return [{
+        code: `TICK${calls}`,
+        football: false,
+        footballCode: '',
+        legs: group.map((leg) => ({
+          eventId: leg.eventId,
+          home: leg.home,
+          away: leg.away,
+          marketId: '18',
+          specifier: 'total=1.5',
+          outcomeId: '12',
+          label: leg.label,
+          grade: leg.market,
+          odds: leg.odds,
+          kickMs: Date.parse(leg.kickoff || '') || leg.kickMs,
+        })),
+      }];
+    },
+  });
+  await engine.ensureBothAgree('2026-11-29');
+  assert.equal(calls, 1);
+  const first = engine.state.codes.TICK1;
+  engine.state.codes.TICK0 = {
+    ...first,
+    code: 'TICK0',
+    readOk: true,
+    superseded: false,
+    seed: false,
+    frozen: false,
+    firstKick: Date.parse('2026-11-29T12:00:00.000Z'),
+    legs: [{
+      eventId: 'sr:match:2',
+      home: 'Home 02',
+      away: 'Away 02',
+      grade: 'over15',
+      market: 'over15',
+      label: 'Over 1.5',
+      odds: 1.22,
+      kickMs: Date.parse('2026-11-29T12:00:00.000Z'),
+      open: true,
+    }],
+  };
+  const key = slotKey('bothagree', 'daily', '2026-11-29');
+  engine.state.order[key] = ['TICK1', 'TICK0'];
+  fail = true;
+  await engine.ensureBothAgree('2026-11-29');
+  assert.equal(calls, 2);
+  const parts = engine.view().strategies.find((row) => row.id === 'bothagree').today.parts;
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].code, 'TICK2');
+  assert.equal(parts[0].legCount, 2);
+  const events = parts[0].legs.map((leg) => leg.eventId).sort();
+  assert.deepEqual(events, ['sr:match:1', 'sr:match:2']);
+});

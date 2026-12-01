@@ -828,6 +828,35 @@ export function createBanker(options = {}) {
     }
   }
 
+  /**
+   * Every tick, re-filter and pack open (not yet kicked-off) slips for every
+   * already-booked slot. This applies the market odds band and the 50-tip pack
+   * even when a strategy board failed, and even before the 21:00 daily book.
+   */
+  async function repackOpenSlots() {
+    if (!bookEnabled || !request) return;
+    const seen = new Set();
+    const rows = Object.values(state.codes || {});
+    for (const row of rows) {
+      if (!row?.readOk || row.superseded || row.seed || row.strategy === 'outsidebox') continue;
+      const id = row.slot === 'week' ? row.week : row.day;
+      if (!id) continue;
+      const key = slotKey(row.strategy, row.slot, id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      await commitPacked({
+        strategy: row.strategy,
+        slot: row.slot,
+        id,
+        weekId: row.week || weekMonday(parseDay(id)),
+        desired: [],
+        cap: row.cap,
+        extraFields: isUnder45Strategy(row.strategy) ? { rulesVersion: U45_RULES } : {},
+        placeGroup: packedPlaceGroup(row.strategy, row.cap),
+      });
+    }
+  }
+
   async function rebookDrifted() {
     if (!bookEnabled) return;
     const seen = new Set();
@@ -1152,13 +1181,21 @@ export function createBanker(options = {}) {
     };
   }
 
+  function packedPlaceGroup(strategy, cap = null) {
+    if (isPackedDaily(strategy) || strategy === AGREE_STRATEGY || strategy === STATS_STRATEGY) {
+      return (group) => placeAgree(group);
+    }
+    return (group) => place(strategy, group, strategy === 'capped' ? (cap || CAPPED_CAP) : cap);
+  }
+
   async function placeAgree(group) {
+    const bookable = (group || []).map((leg) => ({ ...leg, market: leg.market || leg.grade || '' }));
     if (typeof options.bookAgree === 'function') {
-      const placed = await options.bookAgree(group);
+      const placed = await options.bookAgree(bookable);
       return Array.isArray(placed) ? placed : placed ? [placed] : [];
     }
     const { bookAll } = await import('./bookers.mjs');
-    const books = await bookAll(group, request, undefined, ['sportybet', 'footballcom'], { ignoreRange: true });
+    const books = await bookAll(bookable, request, undefined, ['sportybet', 'footballcom'], { ignoreRange: true });
     const sportyParts = (books?.sportybet?.parts || []).filter((part) => part?.code);
     const footballParts = (books?.footballcom?.parts || []).filter((part) => part?.code);
     const footballByMatches = new Map(footballParts.map((part) => [(part.matches || []).slice().sort().join(','), part]));
@@ -1194,7 +1231,6 @@ export function createBanker(options = {}) {
       }
     } catch (error) {
       log.error?.(`[codes] bothagree: ${error instanceof Error ? error.message : error}`);
-      return;
     }
     state.ready = true;
     const open = agreeBookableLegs(fixtures, now());
@@ -1257,7 +1293,6 @@ export function createBanker(options = {}) {
       }
     } catch (error) {
       log.error?.(`[codes] leaguestats: ${error instanceof Error ? error.message : error}`);
-      return;
     }
     let history = [];
     try {
@@ -1268,7 +1303,6 @@ export function createBanker(options = {}) {
       }
     } catch (error) {
       log.error?.(`[codes] leaguestats history: ${error instanceof Error ? error.message : error}`);
-      return;
     }
     state.ready = true;
     const picked = pickFixtures(fixtures, history, { now: clock, requireOdds: true });
@@ -1334,7 +1368,6 @@ export function createBanker(options = {}) {
       }
     } catch (error) {
       log.error?.(`[codes] extra strategies: ${error instanceof Error ? error.message : error}`);
-      return;
     }
     let history = [];
     try {
@@ -1345,7 +1378,6 @@ export function createBanker(options = {}) {
       }
     } catch (error) {
       log.error?.(`[codes] extra strategies history: ${error instanceof Error ? error.message : error}`);
-      return;
     }
     fixtures = todayEvents(fixtures, parseDay(id));
     state.ready = true;
@@ -1361,7 +1393,7 @@ export function createBanker(options = {}) {
         });
       } catch (error) {
         log.error?.(`[codes] ${row.id}: ${error instanceof Error ? error.message : error}`);
-        continue;
+        picked = { picks: [], skipped: [], notes: [] };
       }
       await bookPackedDaily(row.id, id, picked.picks || [], extraSkipWhy(picked, row.name));
       combined.push(...(picked.picks || []));
@@ -1411,6 +1443,7 @@ export function createBanker(options = {}) {
       await queuedExtraStrategies(isoDay(clock));
       const nextDaily = dueDaily(clock);
       if (nextDaily && nextDaily !== isoDay(clock)) await queuedExtraStrategies(nextDaily);
+      await repackOpenSlots();
       await rebookDrifted();
       await rebookDuplicateEvents();
       if (options.results?.settle) await options.results.settle();
