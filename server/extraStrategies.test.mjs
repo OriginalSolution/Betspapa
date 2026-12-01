@@ -304,12 +304,13 @@ test('safety slip keeps 10 unique matches at 90%+ from Fortress, Late goals, or 
   assert.ok(!safety.some((row) => row.eventId === 'sr:match:200' || row.eventId === 'sr:match:201'));
 });
 
-test('slips pack to 25 with no repeated match', () => {
+test('slips pack to 50 with no repeated match', () => {
   const legs = [];
   for (let i = 0; i < 30; i += 1) legs.push({ eventId: `sr:match:${i}`, market: 'over15' });
   legs.push({ eventId: 'sr:match:0', market: 'home-score' });
   const parts = packExtraParts(legs, EXTRA_PART);
-  assert.ok(parts[0].length <= 25);
+  assert.equal(parts[0].length, 30);
+  assert.ok(parts[0].length <= EXTRA_PART);
   assert.equal(parts[0].filter((leg) => leg.eventId === 'sr:match:0').length, 1);
   assert.ok(parts.some((part) => part.some((leg) => leg.market === 'home-score')));
 });

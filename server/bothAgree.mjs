@@ -1,6 +1,6 @@
 /**
  * Fixtures where both teams' real last 10 agree. Nothing here is invented.
- * Every board tip is packed into booking codes of 25, with no odds-band filter.
+ * Every board tip is packed into booking codes of 50, with no odds-band filter.
  */
 import { agreedRows, nearestMiss, quoteAgreeCard } from './agreeMarkets.mjs';
 import { withoutDc12 } from './dc12.mjs';

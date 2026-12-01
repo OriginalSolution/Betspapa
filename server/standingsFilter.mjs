@@ -97,3 +97,24 @@ export function logStandingsMisses(missing, log) {
   }
   if (missing.length > 12) log(`[standings] ${missing.length - 12} more fixtures had no league table.`);
 }
+
+/** Enrich legs from a fixture catalogue, then drop standing-rule clashes. */
+export function applyStandingRule(legs, catalogue = []) {
+  const byId = new Map();
+  for (const event of catalogue || []) {
+    const id = String(event?.eventId || event?.id || '');
+    if (id) byId.set(id, event);
+  }
+  const enriched = (Array.isArray(legs) ? legs : []).map((leg) => {
+    const event = byId.get(String(leg?.eventId || ''));
+    if (!event) return leg;
+    return {
+      ...leg,
+      hpos: leg.hpos || event.hpos,
+      apos: leg.apos || event.apos,
+      tableN: leg.tableN || event.tableN,
+      tournament: leg.tournament || leg.league || event.tournament || event.league,
+    };
+  });
+  return excludeTableClashes(enriched);
+}

@@ -34,18 +34,18 @@ test('only open priced fixtures become legs, in board order', () => {
   assert.equal(agreeLegKey(legs[0]), 'sr:match:1|over15');
 });
 
-test('slips are 25 tips each and the last slip holds the remainder', () => {
-  assert.equal(AGREE_PART, 25);
+test('slips are 50 tips each and the last slip holds the remainder', () => {
+  assert.equal(AGREE_PART, 50);
   assert.equal(AGREE_STRATEGY, 'bothagree');
   assert.deepEqual(packAgreeParts([]), []);
   const six = Array.from({ length: 6 }, (_, index) => ({ eventId: `sr:match:${index + 1}` }));
   assert.deepEqual(packAgreeParts(six).map((part) => part.length), [6]);
   const fifty = Array.from({ length: 50 }, (_, index) => ({ eventId: `sr:match:${index + 1}` }));
-  assert.deepEqual(packAgreeParts(fifty).map((part) => part.length), [25, 25]);
+  assert.deepEqual(packAgreeParts(fifty).map((part) => part.length), [50]);
   const fiftyOne = Array.from({ length: 51 }, (_, index) => ({ eventId: `sr:match:${index + 1}` }));
   const parts = packAgreeParts(fiftyOne);
-  assert.deepEqual(parts.map((part) => part.length), [25, 25, 1]);
-  assert.equal(parts[2][0].eventId, 'sr:match:51');
+  assert.deepEqual(parts.map((part) => part.length), [50, 1]);
+  assert.equal(parts[1][0].eventId, 'sr:match:51');
 });
 
 test('already booked legs stay off a new slip', () => {
