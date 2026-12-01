@@ -124,6 +124,8 @@ Both-teams-agree sits on Picks under the 10/10, 9/10+, and 8/10+ rings (PR #159)
 A published pick still has to clear the trend (last 10, at least 8 scored, at least 80%), the team check, and the league check in `server/research.mjs`. Reasons for a drop are on `GET /api/engine`.
 
 ## 5. Codes strategies
+The shared Codes booking path (`filterCodesLegs` in `server/codesFilters.mjs`) also applies a form rule from `server/lastFiveFilter.mjs`: a team we back must not have lost 3 or more of its last 5 finished games, in all competitions. Team-backed markets (win, DC 1X/X2, DNB, 2UP, 1UP, team to score / 2+) are checked on that side. Match-level markets (totals, GG, half totals, DC 12, Draw or Under 2.5, Draw in either half) are only checked when the strategy has already named a stronger or favourite side on the leg. A side with fewer than 5 finished games, or with no history, is kept.
+
 
 The Codes tab reads `GET /api/codes`. Booking is inside the API process (`server/banker.mjs`), not a separate cron. Week codes are built Sunday 21:00 GMT. Dailies are built at 21:00 GMT the day before. A refresh only reads codes back. It does not book.
 

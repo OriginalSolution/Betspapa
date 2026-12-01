@@ -271,6 +271,59 @@ export function createBanker(options = {}) {
   let state = readState(file, now());
   let busy = false;
   let coverageSet = new Set();
+  const formHistoryCache = { teams: new Map(), stats: new Map() };
+  let formHistories = new Map();
+  let formHistoriesAt = 0;
+
+  function collectFormTeamIds() {
+    const ids = new Set();
+    const add = (value) => {
+      const uid = teamUid(value);
+      if (Number.isFinite(uid)) ids.add(uid);
+    };
+    try {
+      for (const event of (typeof options.coverage === 'function' ? options.coverage() || [] : [])) {
+        add(event.homeId);
+        add(event.awayId);
+      }
+    } catch { /* coverage is best-effort */ }
+    for (const row of Object.values(state.codes || {})) {
+      for (const leg of row.legs || []) {
+        add(leg.homeId);
+        add(leg.awayId);
+      }
+    }
+    return [...ids];
+  }
+
+  async function ensureFormHistories(clock) {
+    if (formHistoriesAt === clock && formHistories) return formHistories;
+    if (typeof options.loadHistories !== 'function') {
+      formHistories = new Map();
+      formHistoriesAt = clock;
+      return formHistories;
+    }
+    const ids = collectFormTeamIds();
+    if (!ids.length) {
+      formHistories = new Map();
+      formHistoriesAt = clock;
+      return formHistories;
+    }
+    try {
+      const loaded = await options.loadHistories(ids, {
+        now: clock,
+        fetchImpl,
+        cache: formHistoryCache,
+        scoresOnly: true,
+      });
+      formHistories = loaded?.histories || loaded || new Map();
+    } catch (error) {
+      log.error?.(`[codes] form history: ${error instanceof Error ? error.message : error}`);
+      if (!formHistories) formHistories = new Map();
+    }
+    formHistoriesAt = clock;
+    return formHistories;
+  }
 
   function save() {
     try {
@@ -318,6 +371,10 @@ export function createBanker(options = {}) {
         confidence: prior?.confidence ?? leg.confidence,
         grade: prior?.grade || leg.grade,
         label: prior?.label || leg.label,
+        homeId: prior?.homeId || leg.homeId || '',
+        awayId: prior?.awayId || leg.awayId || '',
+        side: prior?.side || leg.side || '',
+        backedSide: prior?.backedSide || leg.backedSide || '',
       };
     });
     row.totalOdds = productOdds(row.legs);
@@ -645,11 +702,12 @@ export function createBanker(options = {}) {
     const catalogue = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
     const minFloor = isUnder45Strategy(strategy) ? undefined : (strategy === 'classic' || strategy === 'gold' || strategy === 'shield' || strategy === 'ladder' || strategy === 'capped' ? MIN_LEG : undefined);
     const maxCap = isUnder45Strategy(strategy) ? U45_LEG_MAX : (strategy === 'capped' ? (cap || CAPPED_CAP) : cap);
-    const filtered = filterCodesLegs(desired || [], { catalogue, minFloor, maxCap }).legs;
+    const histories = await ensureFormHistories(clock);
+    const filtered = filterCodesLegs(desired || [], { catalogue, minFloor, maxCap, histories, now: clock }).legs;
     const cleanedLive = live.map((row) => {
       if (row.seed || slipHasStarted(row, clock)) return row;
       const source = strategy === 'under25' ? under25OpenLegs(row, clock) : (row.legs || []);
-      const legs = filterCodesLegs(source, { catalogue, minFloor, maxCap }).legs;
+      const legs = filterCodesLegs(source, { catalogue, minFloor, maxCap, histories, now: clock }).legs;
       return legs.length === (row.legs || []).length ? row : { ...row, legs };
     });
     const plan = planPackedRebook(cleanedLive, filtered, { now: clock, size: CODES_PART });
@@ -1435,6 +1493,7 @@ export function createBanker(options = {}) {
       }
       const clock = now();
       if (!state.ready || readDue(clock)) await readAll();
+      await ensureFormHistories(clock);
       await repackOpenSlots();
       const week = dueWeek(clock);
       if (week) {
