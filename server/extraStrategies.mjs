@@ -5,11 +5,12 @@
 import { isCupLeague, isSenior, dropReason } from './bankerFilters.mjs';
 import { marketHit as baseMarketHit, leagueKeyOf, displayLeague, matchesBefore, oddsKeyFor } from './leagueStats.mjs';
 import { excludeTableClashes, standingsNotes, MIN_TABLE_SIZE } from './standingsFilter.mjs';
-import { packCleanParts, slipHasStarted } from './packSlips.mjs';
+import { packCleanParts, slipHasStarted, MIN_SLIP_RULE } from './packSlips.mjs';
 import { priceInRange } from './oddsRange.mjs';
 import { teamUid } from './occurrence.mjs';
 import { labelFor } from './occurrence.mjs';
 import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
+import { STANDING_RULE, dcBacksLeader } from './standingsFilter.mjs';
 
 export const EXTRA_PART = 50;
 export const SAFETY_SIZE = 10;
@@ -1252,12 +1253,15 @@ export function pickPerfectRecord(event, indexes, cutMs, priceOf, options = {}) 
   const dc = side === 'home' ? 'dc-1x' : 'dc-x2';
   const win = side === 'home' ? 'home' : 'away';
   const dnb = side === 'home' ? 'dnb-home' : 'dnb-away';
-  const market = inBandPrice(event, dc, priceOf) ? dc : inBandPrice(event, win, priceOf) ? win : inBandPrice(event, dnb, priceOf) ? dnb : '';
+  const dcOk = inBandPrice(event, dc, priceOf) && dcBacksLeader(dc, event.hpos, event.apos);
+  const market = dcOk ? dc : inBandPrice(event, win, priceOf) ? win : inBandPrice(event, dnb, priceOf) ? dnb : '';
   if (!market) return null;
   const why = market === dc
     ? `Double chance on ${name} is booked`
     : market === win
-      ? `Double chance was outside the 1.20–1.30 band, so the ${name} win is booked`
+      ? (inBandPrice(event, dc, priceOf)
+        ? `Double chance did not back the higher side on the table, so the ${name} win is booked`
+        : `Double chance was outside the 1.20–1.30 band, so the ${name} win is booked`)
       : `Double chance and the win were outside their odds bands, so ${name} draw no bet is booked`;
   return pickShape(event, market, {
     strategy: 'perfect',
@@ -1479,13 +1483,15 @@ export function packExtraParts(legs, size = EXTRA_PART) {
 }
 
 export function rulesForExtra(id) {
-  const pack = 'Dailies only. Selections that SportyBet Ghana prices at 1.18 or more are packed into slips of 50 tips, with no match repeated on a slip, and the last slip holds the remainder. An open slip with room and no kicked-off leg is rebooked when new tips arrive, instead of starting a tiny extra slip. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.';
-  const standing = 'Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. A match with no league table is kept.';
+  const pack = 'Dailies only. Selections that SportyBet Ghana prices at 1.18 or more are packed into slips of at least 5 and at most 50 tips, with no match repeated on a slip. If fewer than 5 games qualify, no slip is published. A last slip is rebalanced so it never has fewer than 5 picks. An open slip with room and no kicked-off leg is rebooked when new tips arrive, instead of starting a tiny extra slip. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.';
+  const standing = STANDING_RULE;
   const form = LAST_FIVE_RULE;
+  const minSlip = MIN_SLIP_RULE;
   if (id === 'fortress') {
     return [
       standing,
       form,
+      minSlip,
       'Fortress home: the home side has won at least 8 of its last 10 home games, and the visitor has won at most 2 of its last 10 away games. Both samples must be 10 games, counted only from matches that had already finished.',
       'The booked market is the home win when the home side has 9 or 10 home wins and the visitor has at most 1 away win; otherwise DC 1X.',
       pack,
@@ -1495,6 +1501,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       form,
+      minSlip,
       'Late goals uses second-half scores (full time minus half time), not minute 60+, because stored history carries half-time and full-time only.',
       'The league’s 2nd half over 0.5 must have hit at least 80% over 30 earlier games, and both teams at least 70% in their last 10. If 2nd half over 1.5 also hits 80% in the league and both teams fit, that is the booked market instead.',
       pack,
@@ -1504,6 +1511,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       form,
+      minSlip,
       'Defensive sleepers: the league’s under 3.5 has hit at least 80% over 30 earlier games, both teams’ last 10 also fit, and both have conceded at most 1.1 goals a game. Under 2.5 is booked when that line also hits the same bars.',
       'On 36 days of past results this hit 86.7% (13 of 15).',
       pack,
@@ -1513,6 +1521,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       form,
+      minSlip,
       'Draw no bet is used in leagues where a clear favourite often draws. The favourite is the higher team on the reconstructed table by 3 or more places, or, with no table, the side with at least 0.5 more points per game over its last 10.',
       'The league must show a favourite-draw rate of 28% or more, and the favourite’s DNB hit rate (excluding draws) must be at least 78% from 30 earlier favourite matches.',
       'On 36 days of past results this had 2 decided picks (1 won, 1 lost).',
@@ -1523,6 +1532,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       form,
+      minSlip,
       'Bounce-back: a side in the top half of the reconstructed table, coming off a loss, against a side at least 3 places below. The booked market is the win at home when the gap is 5 or more places; otherwise that side to score.',
       'On 36 days of past results this hit 69.5% (299 of 430).',
       pack,
@@ -1532,6 +1542,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       form,
+      minSlip,
       'Fixture congestion: a side on its third game in 7 days. If only the away side is congested, the fresher home side is booked as DC 1X. If the home side is congested, or both are, the booked market is under 3.5.',
       'On 36 days of past results this hit 61.7% (325 of 527).',
       pack,
@@ -1541,6 +1552,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       form,
+      minSlip,
       'Market movers books the SportyBet Ghana market whose price has dropped 10% or more from the first snapshot of the day, and is still 1.18 or more. The first snapshot is kept in the morning when one exists, otherwise the first later snapshot that day. There was no historical series to score before this went live.',
       pack,
     ];
@@ -1549,6 +1561,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       form,
+      minSlip,
       'No win: a side priced between 1.60 and 1.80 (inclusive) to score — team to score over 0.5 — is faded, and the opponent’s win is booked. If both sides sit in that band, the match is skipped for this leg.',
       'If over 2.5 is priced under 2.00 and the favourite’s 1X2 win is under 1.45, the favourite win is booked. If over 2.5 is under 2.00 and the favourite is 1.45 or longer, favourite draw no bet is booked. The favourite is the shorter 1X2 price. Equal prices are skipped.',
       'A match is booked only once, in that order (fade first, then the short favourite win, then favourite DNB). SportyBet Ghana prices are required, and the booked market must be 1.18 or more.',
@@ -1560,6 +1573,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       form,
+      minSlip,
       'Total goals books Over 2.5 when one team scored 3 or more in at least 3 of its last 5 games at this venue, and the other team conceded 3 or more in at least 3 of its last 5 games at this venue. Either pairing can qualify (home scores and away concedes, or away scores and home concedes).',
       'The booked market must be priced at 1.18 or more on SportyBet Ghana.',
       'On SportyBet prices from 28–30 Nov 2026 this hit 75.0% (3 of 4 decided), with 2 still open. The sample is small because the 3+ / 3-of-5 venue cut is tight. A looser “goals involving” cut (both teams’ last 5 venue games often had 3+ total goals) had 113 decided picks but only 56.6%, so the exact rule is the one that ships.',
@@ -1570,6 +1584,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       form,
+      minSlip,
       'Under 2.5 filter uses an Under 2.5 price as a selector only. It never books Under 2.5.',
       'If a side’s team Under 2.5 is priced under 2.00 and the other side’s is not (or is longer), that side’s win is booked when the win sits in the shared odds band (1.20–1.49). Otherwise, when the match Under 2.5 is under 2.00, match Over 2.5 is booked when that price is in the same band.',
       'On SportyBet prices from 28 Nov–1 Dec 2026 this hit 50.0% (28 of 56 decided), average odds 1.40: the team win 2 of 5, and Over 2.5 26 of 51 (51.0%). A form-only filter was also tested and hit 55.8% (29 of 52), but Joe’s wording points to a short Under 2.5 price, so that is the cut that ships. The priced window is short, and the rate is under the usual 74% line, so it is evaluated day by day.',
@@ -1580,6 +1595,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       form,
+      minSlip,
       'Home win or 2+ looks at the home side’s team total Under 2.5 (SportyBet market 19, specifier total=2.5). That price must be 1.32 or more, so the home side is not strongly expected to score 3 or more.',
       'If the away side’s price to score (team-to-score Over 0.5) is over 1.70, the Home 2UP win is booked (market 60100). If 2UP is not offered or is priced under 1.18, the Home win is booked instead.',
       'If the away side’s price to score is under 1.30, match Over 2.5 is booked.',
@@ -1592,8 +1608,9 @@ export function rulesForExtra(id) {
     return [
       standing,
       form,
+      minSlip,
       'Perfect record looks at each side’s last 5 finished games, in all competitions. A side is unbeaten when those 5 games have no losses, so the sample must be a full 5.',
-      'If exactly one team is unbeaten, that team is backed. Double chance (the unbeaten team or a draw) is booked when it sits in the shared 1.20–1.30 band. If double chance is outside that band, the unbeaten team’s win is booked when that price sits in the win band (1.20–1.49), otherwise draw no bet when it sits in the 1.20–1.30 DNB band.',
+      'If exactly one team is unbeaten, that team is backed. Double chance (the unbeaten team or a draw) is booked when it sits in the shared 1.20–1.30 band and that team sits higher on the league table. If there is no table, or the unbeaten team is not higher, or double chance is outside that band, the unbeaten team’s win is booked when that price sits in the win band (1.20–1.49), otherwise draw no bet when it sits in the 1.20–1.30 DNB band.',
       'If both teams are unbeaten, a draw-type market is booked. When the two teams’ recent matches average under 2.5 goals (goals scored and conceded in each side’s last 5, then averaged), the pick is SportyBet’s Draw or Under 2.5. When that average is 2.5 or more, the pick is Draw in either half. If the chosen market is not offered or is priced under 1.18, the other market is used.',
       'The booked market must be priced at 1.18 or more on SportyBet Ghana. Codes are packed in clean 50-tip slips, and a match never appears twice on one slip.',
       'On SportyBet prices from 28–30 Nov 2026 this hit 74.6% (50 of 67 decided): one-unbeaten 72.6% (45 of 62), and both-unbeaten 5 of 5 on the goals-profile chooser. Always backing the unbeaten team to win was only 48.4%. The priced window is short, and Draw or Under 2.5 / Draw in either half had no archived prices, so those five were settled from scores only.',
@@ -1604,6 +1621,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       form,
+      minSlip,
       'Head to head: a market that has hit in at least 80% of 6 or more previous meetings between these two sides, counted only from matches that had already finished. Side markets are taken from the current home side’s point of view. The strongest qualifying market is booked.',
       'On 36 days of past results this hit 80.0% (12 of 15).',
       pack,
@@ -1613,6 +1631,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       form,
+      minSlip,
       'Women’s & youth: only women’s, youth, reserve or academy fixtures that SportyBet Ghana prices, never virtual or SRL. The league’s over / BTTS / to-score market must have hit at least 80% over 16 earlier games, and both sides must fit.',
       pack,
     ];
@@ -1621,6 +1640,7 @@ export function rulesForExtra(id) {
     return [
       standing,
       form,
+      minSlip,
       'Safety slip: each day the top 10 legs from Fortress home, Late goals, or Women’s & youth at 90% or higher confidence, one match per slip, packed as one short code.',
       'Dailies only. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
     ];

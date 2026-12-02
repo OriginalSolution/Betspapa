@@ -4,8 +4,11 @@ import { STRATEGIES, rulesFor } from './bankerConfig.mjs';
 import { tableClash } from './bankerFilters.mjs';
 import { pickLeg } from './bankerRules.mjs';
 import {
+  applyStandingRule,
+  dcStandingsVerdict,
   excludeTableClashes,
   hasLeagueTable,
+  isTopLeague,
   standingsCoverage,
   standingsNotes,
   standingsVerdict,
@@ -25,7 +28,7 @@ function event(patch = {}) {
   };
 }
 
-test('top-5 v top-5 and bottom-3 v bottom-3 are dropped, mid-table and missing tables are kept', () => {
+test('top-5 v top-5 and bottom-3 v bottom-3 are dropped; a missing table is kept only outside a top league', () => {
   assert.equal(tableClash(2, 4, 20), 'top-5 v top-5');
   assert.equal(tableClash(18, 20, 20), 'bottom-3 v bottom-3');
   assert.equal(tableClash(16, 18, 18), 'bottom-3 v bottom-3');
@@ -34,10 +37,20 @@ test('top-5 v top-5 and bottom-3 v bottom-3 are dropped, mid-table and missing t
   assert.equal(standingsVerdict(event({ hpos: 1, apos: 5, tableN: 20 })).drop, true);
   assert.equal(standingsVerdict(event({ hpos: 18, apos: 19, tableN: 20 })).reason, 'bottom-3 v bottom-3');
   assert.equal(standingsVerdict(event()).drop, false);
-  const missing = standingsVerdict(event({ hpos: null, apos: null, tableN: 0 }));
-  assert.equal(missing.drop, false);
-  assert.equal(missing.missing, true);
-  assert.equal(missing.reason, 'no league table');
+  const missingTop = standingsVerdict(event({ hpos: null, apos: null, tableN: 0 }));
+  assert.equal(missingTop.drop, true);
+  assert.equal(missingTop.missing, true);
+  assert.equal(missingTop.reason, 'no league table for a top league');
+  const missingLower = standingsVerdict(event({ tournament: 'League One', hpos: null, apos: null, tableN: 0 }));
+  assert.equal(missingLower.drop, false);
+  assert.equal(missingLower.missing, true);
+  assert.equal(missingLower.reason, 'no league table');
+  const ghana = standingsVerdict(event({ tournament: 'Ghana Premier League', country: 'Ghana', hpos: null, apos: null, tableN: 0 }));
+  assert.equal(ghana.drop, false);
+  assert.equal(ghana.missing, true);
+  assert.equal(isTopLeague('Ghana Premier League', 'Ghana'), false);
+  assert.equal(isTopLeague('Premier League', 'England'), true);
+  assert.equal(isTopLeague('Premier League'), true);
   assert.equal(hasLeagueTable(event({ tableN: 6, hpos: 1, apos: 2 })), false);
   const small = standingsVerdict(event({ tableN: 6, hpos: 1, apos: 2 }));
   assert.equal(small.drop, false);
@@ -100,4 +113,45 @@ test('every strategy lists the standing rule, and a cup with a league table is d
   };
   assert.equal(pickLeg('classic', candidate).label, 'Home 2UP');
   assert.equal(pickLeg('classic', { ...candidate, hpos: 1, apos: 2, tableN: 20 }).drop, 'top-5 v top-5');
+});
+
+test('a LaLiga top-5 clash is dropped, and a missing LaLiga table does not pass', () => {
+  const clash = standingsVerdict(event({
+    home: 'Barcelona',
+    away: 'Atletico Madrid',
+    tournament: 'LaLiga',
+    hpos: 1,
+    apos: 2,
+    tableN: 20,
+  }));
+  assert.equal(clash.drop, true);
+  assert.equal(clash.reason, 'top-5 v top-5');
+  const missing = standingsVerdict(event({
+    home: 'Barcelona',
+    away: 'Atletico Madrid',
+    tournament: 'LaLiga',
+    hpos: null,
+    apos: null,
+    tableN: 0,
+  }));
+  assert.equal(missing.drop, true);
+  assert.equal(missing.reason, 'no league table for a top league');
+});
+
+test('DC 1X and X2 only back the side that sits higher on the table', () => {
+  assert.equal(dcStandingsVerdict('dc-1x', 3, 10).drop, false);
+  assert.equal(dcStandingsVerdict('dc-1x', 10, 3).drop, true);
+  assert.equal(dcStandingsVerdict('dc-x2', 10, 3).drop, false);
+  assert.equal(dcStandingsVerdict('dc-x2', 3, 10).drop, true);
+  assert.equal(dcStandingsVerdict('dc-1x', null, null).drop, true);
+  assert.equal(dcStandingsVerdict('dc-x2', 5, 5).drop, true);
+  assert.equal(dcStandingsVerdict('home', 10, 3).drop, false);
+  const catalogue = [event({ eventId: 'sr:match:9', hpos: 12, apos: 4, tableN: 20, tournament: 'League One' })];
+  const result = applyStandingRule([
+    { eventId: '9', market: 'dc-1x', odds: 1.22, home: 'Low FC', away: 'High FC' },
+    { eventId: 'sr:match:9', market: 'dc-x2', odds: 1.22, home: 'Low FC', away: 'High FC' },
+    { eventId: 'sr:match:9', market: 'home', odds: 1.3, home: 'Low FC', away: 'High FC' },
+  ], catalogue);
+  assert.equal(result.events.map((leg) => leg.market).join(','), 'dc-x2,home');
+  assert.equal(result.dropped.some((row) => /DC 1X/.test(row.reason)), true);
 });

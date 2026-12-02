@@ -31,7 +31,7 @@ import {
 const DAY = 86_400_000;
 const start = Date.parse('2026-09-01T15:00:00.000Z');
 
-function match(index, { home = 'Home FC', away = 'Away FC', homeId = 'sr:competitor:1', awayId = 'sr:competitor:2', ftHome, ftAway, htHome = 0, htAway = 0, tournament = 'Premier League', country = 'England', kickMs } = {}) {
+function match(index, { home = 'Home FC', away = 'Away FC', homeId = 'sr:competitor:1', awayId = 'sr:competitor:2', ftHome, ftAway, htHome = 0, htAway = 0, tournament = 'Premier League', country = 'England', kickMs, hpos, apos, tableN } = {}) {
   const kick = kickMs ?? start + index * DAY;
   return {
     matchId: 1000 + index,
@@ -48,6 +48,9 @@ function match(index, { home = 'Home FC', away = 'Away FC', homeId = 'sr:competi
     away,
     homeId,
     awayId,
+    ...(hpos != null ? { hpos } : {}),
+    ...(apos != null ? { apos } : {}),
+    ...(tableN != null ? { tableN } : {}),
   };
 }
 
@@ -90,7 +93,7 @@ test('sh-over15 grades from half-time and full-time', () => {
 });
 
 test('fortress books DC 1X at 8/10 home wins vs 2/10 away wins, and home win when 9/10 vs 1/10', () => {
-  const fixture = match(40, { ftHome: 1, ftAway: 0, kickMs: start + 40 * DAY });
+  const fixture = match(40, { ftHome: 1, ftAway: 0, kickMs: start + 40 * DAY, hpos: 6, apos: 12, tableN: 20 });
   const soft = buildIndexes([...homeWins(10, 8), ...awayRecord(10, 2)]);
   const softPick = pickFortress(fixture, soft, fixture.kickMs);
   assert.equal(softPick.market, 'dc-1x');
@@ -271,6 +274,9 @@ test('market movers books the market with a 10%+ SportyBet drop', () => {
     kickoff: new Date(start + 40 * DAY).toISOString(),
     tournament: 'Premier League',
     country: 'England',
+    hpos: 8,
+    apos: 12,
+    tableN: 20,
     odds: { 'over-15': 1.35 },
   };
   const snapshots = [{
@@ -311,7 +317,7 @@ test('slips pack to 50 with no repeated match', () => {
   for (let i = 0; i < 30; i += 1) legs.push({ eventId: `sr:match:${i}`, market: 'over15' });
   legs.push({ eventId: 'sr:match:0', market: 'home-score' });
   const parts = packExtraParts(legs, EXTRA_PART);
-  assert.equal(parts[0].length, 30);
+  assert.deepEqual(parts.map((part) => part.length), [26, 5]);
   assert.ok(parts[0].length <= EXTRA_PART);
   assert.equal(parts[0].filter((leg) => leg.eventId === 'sr:match:0').length, 1);
   assert.ok(parts.some((part) => part.some((leg) => leg.market === 'home-score')));
@@ -444,7 +450,7 @@ test('no win fades a 1.70 team-to-score side and books the opponent win', () => 
 });
 
 test('no win books the favourite win when over 2.5 is short and the favourite is under 1.45', () => {
-  const event = match(41, { home: 'Fav FC', away: 'Dog FC' });
+  const event = match(41, { home: 'Fav FC', away: 'Dog FC' , hpos: 6, apos: 12, tableN: 20 });
   event.odds = { home: 1.33, away: 8, 'over-25': 1.7, 'home-over-05': 1.12, 'away-over-05': 1.9 };
   const pick = pickNoWin(event, buildIndexes([]), start + 41 * DAY, null);
   assert.equal(pick.market, 'home');
@@ -673,7 +679,7 @@ test('perfect record books double chance when only the home side is unbeaten in 
     ...formHistory('sr:competitor:1', ['W', 'D', 'W', 'W', 'D'], 1),
     ...formHistory('sr:competitor:2', ['W', 'L', 'W', 'D', 'W'], 20),
   ];
-  const event = match(40, { home: 'Unbeaten FC', away: 'Beaten FC' });
+  const event = match(40, { home: 'Unbeaten FC', away: 'Beaten FC' , hpos: 6, apos: 12, tableN: 20 });
   event.odds = { 'dc-1x': 1.28, home: 1.85, 'home-dnb': 1.4 };
   const pick = pickPerfectRecord(event, buildIndexes(history), start + 40 * DAY, null);
   assert.equal(pick.market, 'dc-1x');
@@ -687,7 +693,7 @@ test('perfect record skips a double chance above 1.30 and books the win when tha
     ...formHistory('sr:competitor:1', ['W', 'D', 'W', 'W', 'D'], 1),
     ...formHistory('sr:competitor:2', ['W', 'L', 'W', 'D', 'W'], 20),
   ];
-  const event = match(48, { home: 'Unbeaten FC', away: 'Beaten FC' });
+  const event = match(48, { home: 'Unbeaten FC', away: 'Beaten FC' , hpos: 6, apos: 12, tableN: 20 });
   event.odds = { 'dc-1x': 1.32, home: 1.4, 'home-dnb': 1.22 };
   const pick = pickPerfectRecord(event, buildIndexes(history), start + 48 * DAY, null);
   assert.equal(pick.market, 'home');
@@ -711,11 +717,23 @@ test('perfect record books DNB when double chance and the win are both under 1.1
     ...formHistory('sr:competitor:1', ['W', 'W', 'D', 'W', 'W'], 1),
     ...formHistory('sr:competitor:2', ['L', 'W', 'L', 'D', 'L'], 20),
   ];
-  const event = match(42, { home: 'Short FC', away: 'Dog FC' });
+  const event = match(42, { home: 'Short FC', away: 'Dog FC' , hpos: 6, apos: 12, tableN: 20 });
   event.odds = { 'dc-1x': 1.08, home: 1.15, 'home-dnb': 1.22 };
   const pick = pickPerfectRecord(event, buildIndexes(history), start + 42 * DAY, null);
   assert.equal(pick.market, 'dnb-home');
   assert.match(pick.reason, /draw no bet is booked/);
+});
+
+test('perfect record skips DC 1X when the unbeaten home side sits lower on the table and books the win', () => {
+  const history = [
+    ...formHistory('sr:competitor:1', ['W', 'D', 'W', 'W', 'D'], 1),
+    ...formHistory('sr:competitor:2', ['W', 'L', 'W', 'D', 'W'], 20),
+  ];
+  const event = match(49, { home: 'Unbeaten FC', away: 'Leaders FC', hpos: 11, apos: 3 });
+  event.odds = { 'dc-1x': 1.28, home: 1.4, 'home-dnb': 1.22 };
+  const pick = pickPerfectRecord(event, buildIndexes(history), start + 49 * DAY, null);
+  assert.equal(pick.market, 'home');
+  assert.match(pick.reason, /Double chance did not back the higher side on the table, so the Unbeaten FC win is booked/);
 });
 
 test('perfect record backs an unbeaten away side with DC X2', () => {
@@ -723,7 +741,7 @@ test('perfect record backs an unbeaten away side with DC X2', () => {
     ...formHistory('sr:competitor:1', ['W', 'L', 'D', 'W', 'L'], 1),
     ...formHistory('sr:competitor:2', ['D', 'W', 'W', 'D', 'W'], 20),
   ];
-  const event = match(43, { home: 'Host FC', away: 'Traveller FC' });
+  const event = match(43, { home: 'Host FC', away: 'Traveller FC', hpos: 12, apos: 4 });
   event.odds = { 'dc-x2': 1.29, away: 2.1 };
   const pick = pickPerfectRecord(event, buildIndexes(history), start + 43 * DAY, null);
   assert.equal(pick.market, 'dc-x2');

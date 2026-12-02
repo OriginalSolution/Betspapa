@@ -1,6 +1,6 @@
 /**
  * Booking packs for the both-teams-agree board. Each slip holds 50 tips;
- * the last slip holds the remainder.
+ * a last slip is rebalanced so it has at least 5 tips.
  */
 import { packCleanParts } from './packSlips.mjs';
 import { agreeEngineId } from './agreeMarkets.mjs';
@@ -43,7 +43,7 @@ export function agreeBookableLegs(fixtures, now = Date.now()) {
   return legs;
 }
 
-/** Blocks of 50, with no match repeated on a slip. The last slip holds the remainder. */
+/** Blocks of 50, with no match repeated on a slip, and no published slip under 5 tips. */
 export function packAgreeParts(legs, size = AGREE_PART) {
   return packCleanParts(legs, Math.max(1, Number(size) || AGREE_PART));
 }

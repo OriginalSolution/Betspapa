@@ -1,21 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CODES_PART, hasDuplicateEvents, packCleanParts, planPackedRebook, slipHasStarted } from './packSlips.mjs';
+import { CODES_PART, MIN_SLIP_LEGS, hasDuplicateEvents, packCleanParts, planPackedRebook, slipHasStarted } from './packSlips.mjs';
 
 const leg = (eventId, market = 'over15', kickMs = 0) => ({ eventId, market, kickMs });
 
-test('CODES_PART is SportyBet’s 50-leg maximum', () => {
+test('CODES_PART is SportyBet’s 50-leg maximum, and a slip has at least 5 tips', () => {
   assert.equal(CODES_PART, 50);
+  assert.equal(MIN_SLIP_LEGS, 5);
 });
 
-test('unique legs fill slips of 50, and the last slip holds the remainder', () => {
+test('unique legs fill slips of 50, and a last slip is rebalanced to at least 5 tips', () => {
   assert.deepEqual(packCleanParts([], CODES_PART), []);
+  const four = Array.from({ length: 4 }, (_, index) => leg(`sr:match:${index + 1}`));
+  assert.deepEqual(packCleanParts(four, CODES_PART), []);
+  const five = Array.from({ length: 5 }, (_, index) => leg(`sr:match:${index + 1}`));
+  assert.deepEqual(packCleanParts(five, CODES_PART).map((part) => part.length), [5]);
   const six = Array.from({ length: 6 }, (_, index) => leg(`sr:match:${index + 1}`));
   assert.deepEqual(packCleanParts(six, CODES_PART).map((part) => part.length), [6]);
   const fifty = Array.from({ length: 50 }, (_, index) => leg(`sr:match:${index + 1}`));
   assert.deepEqual(packCleanParts(fifty, CODES_PART).map((part) => part.length), [50]);
   const fiftyOne = Array.from({ length: 51 }, (_, index) => leg(`sr:match:${index + 1}`));
-  assert.deepEqual(packCleanParts(fiftyOne, CODES_PART).map((part) => part.length), [50, 1]);
+  assert.deepEqual(packCleanParts(fiftyOne, CODES_PART).map((part) => part.length), [46, 5]);
+  const fiftyFive = Array.from({ length: 55 }, (_, index) => leg(`sr:match:${index + 1}`));
+  assert.deepEqual(packCleanParts(fiftyFive, CODES_PART).map((part) => part.length), [50, 5]);
 });
 
 test('a second market for the same match goes on a later slip, so every slip is clean', () => {
@@ -26,11 +33,13 @@ test('a second market for the same match goes on a later slip, so every slip is 
     leg('sr:match:3', 'btts'),
     leg('sr:match:2', 'away-score'),
   ];
-  const parts = packCleanParts(legs, CODES_PART);
-  assert.deepEqual(parts.map((part) => part.map((row) => `${row.eventId}|${row.market}`)), [
+  const placed = packCleanParts(legs, CODES_PART, 0);
+  assert.deepEqual(placed.map((part) => part.map((row) => `${row.eventId}|${row.market}`)), [
     ['sr:match:1|over15', 'sr:match:2|over15', 'sr:match:3|btts'],
     ['sr:match:1|home-score', 'sr:match:2|away-score'],
   ]);
+  const parts = packCleanParts(legs, CODES_PART);
+  assert.deepEqual(parts, []);
   for (const part of parts) assert.equal(hasDuplicateEvents(part), false);
   assert.equal(hasDuplicateEvents(legs), true);
   assert.equal(hasDuplicateEvents(parts[0]), false);
@@ -39,10 +48,14 @@ test('a second market for the same match goes on a later slip, so every slip is 
 test('a full slip of 50 unique matches will not take a second market for one of them', () => {
   const first = Array.from({ length: 50 }, (_, index) => leg(`sr:match:${index + 1}`, 'over15'));
   const extra = leg('sr:match:1', 'home-score');
+  const placed = packCleanParts([...first, extra], CODES_PART, 0);
+  assert.deepEqual(placed.map((part) => part.length), [50, 1]);
+  assert.equal(placed[1][0].market, 'home-score');
   const parts = packCleanParts([...first, extra], CODES_PART);
-  assert.deepEqual(parts.map((part) => part.length), [50, 1]);
-  assert.equal(parts[1][0].market, 'home-score');
+  assert.deepEqual(parts.map((part) => part.length), [46, 5]);
   assert.equal(hasDuplicateEvents(parts[0]), false);
+  assert.equal(hasDuplicateEvents(parts[1]), false);
+  assert.equal(parts[1].some((row) => row.market === 'home-score'), true);
 });
 
 test('open leftover slips are merged to one 50-tip slip, but a started slip stays put', () => {
@@ -82,6 +95,19 @@ test('open leftover slips are merged to one 50-tip slip, but a started slip stay
   ], [], { now: clock });
   assert.equal(stable.unchanged, true);
 });
+
+test('fewer than 5 qualifying tips produce no slip', () => {
+  const later = Date.parse('2026-12-01T18:00:00.000Z');
+  const leftover = {
+    code: 'TINY',
+    readOk: true,
+    firstKick: later,
+    legs: Array.from({ length: 4 }, (_, index) => leg(`sr:match:${index + 1}`, 'home', later)),
+  };
+  const plan = planPackedRebook([leftover], [], { now: Date.parse('2026-12-01T06:00:00.000Z') });
+  assert.deepEqual(plan.groups, []);
+});
+
 
 import { priceAllowed, ODDS_RANGES, MIN_ODDS } from './oddsRange.mjs';
 import { filterCodesLegs } from './codesFilters.mjs';

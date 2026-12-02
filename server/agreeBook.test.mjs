@@ -38,7 +38,7 @@ function banker(fixtures, booked, clock = now) {
   return { engine, calls: () => calls };
 }
 
-test('the both-agree board is booked in slips of 50, remainder on the last slip', async () => {
+test('the both-agree board is booked in slips of 50, with a last slip of at least 5 tips', async () => {
   const fixtures = [
     ...Array.from({ length: 51 }, (_, index) => fixture(`sr:match:${index + 1}`, { market: 'over15', odds: 1.25 })),
     fixture('sr:match:99', null),
@@ -67,7 +67,7 @@ test('the both-agree board is booked in slips of 50, remainder on the last slip'
   assert.equal(strategy.name, 'Both teams agree');
   assert.equal(strategy.week.parts.length, 0);
   assert.match(strategy.week.empty, /dailies only/);
-  assert.deepEqual(strategy.today.parts.map((part) => [part.code, part.legCount]), [['AGREE50', 50], ['AGREE01', 1]]);
+  assert.deepEqual(strategy.today.parts.map((part) => [part.code, part.legCount]), [['AGREE50', 46], ['AGREE01', 5]]);
   assert.equal(strategy.today.parts[0].legs[0].market, 'over15');
   assert.equal(view.record.strategies.find((row) => row.id === 'bothagree').open, 51);
 
@@ -77,7 +77,7 @@ test('the both-agree board is booked in slips of 50, remainder on the last slip'
 });
 
 test('new priced tips rebook an open slip instead of starting a tiny extra part', async () => {
-  let fixtures = [fixture('sr:match:1', { market: 'over15', odds: 1.25 })];
+  let fixtures = Array.from({ length: 5 }, (_, index) => fixture(`sr:match:${index + 1}`, { market: 'over15', odds: 1.25 }));
   const { engine, calls } = banker(fixtures, async (group, call) => [{
     code: `PART${call}`,
     football: false,
@@ -96,23 +96,23 @@ test('new priced tips rebook an open slip instead of starting a tiny extra part'
     })),
   }]);
   await engine.ensureBothAgree('2026-11-29');
-  fixtures.push(fixture('sr:match:2', { market: 'sh-over05', odds: 1.2 }));
+  fixtures.push(fixture('sr:match:6', { market: 'sh-over05', odds: 1.2 }));
   await engine.ensureBothAgree('2026-11-29');
   assert.equal(calls(), 2);
   const parts = engine.view().strategies.find((row) => row.id === 'bothagree').today.parts;
   assert.equal(parts.length, 1);
   assert.equal(parts[0].code, 'PART2');
-  assert.equal(parts[0].legCount, 2);
+  assert.equal(parts[0].legCount, 6);
   const events = parts[0].legs.map((leg) => leg.eventId).sort();
-  assert.deepEqual(events, ['sr:match:1', 'sr:match:2']);
-  assert.equal(engine.view().record.strategies.find((row) => row.id === 'bothagree').open, 2);
+  assert.deepEqual(events, ['sr:match:1', 'sr:match:2', 'sr:match:3', 'sr:match:4', 'sr:match:5', 'sr:match:6']);
+  assert.equal(engine.view().record.strategies.find((row) => row.id === 'bothagree').open, 6);
   assert.equal(slotKey('bothagree', 'daily', '2026-11-29'), 'bothagree:daily:2026-11-29');
 });
 
 test('a started slip is left alone and later tips go on a new slip', async () => {
   let clock = Date.parse('2026-11-29T04:00:00.000Z');
   const startedKick = '2026-11-29T05:00:00.000Z';
-  let fixtures = [fixture('sr:match:1', { market: 'over15', odds: 1.25 }, startedKick)];
+  let fixtures = Array.from({ length: 5 }, (_, index) => fixture(`sr:match:${index + 1}`, { market: 'over15', odds: 1.25 }, startedKick));
   const { engine, calls } = banker(fixtures, async (group, call) => [{
     code: `LIVE${call}`,
     football: false,
@@ -133,22 +133,20 @@ test('a started slip is left alone and later tips go on a new slip', async () =>
   await engine.ensureBothAgree('2026-11-29');
   assert.equal(calls(), 1);
   clock = Date.parse('2026-11-29T06:00:00.000Z');
-  fixtures.push(fixture('sr:match:2', { market: 'sh-over05', odds: 1.2 }, '2026-11-29T18:00:00.000Z'));
+  fixtures.push(...Array.from({ length: 5 }, (_, index) => fixture(`sr:match:${index + 11}`, { market: 'sh-over05', odds: 1.2 }, '2026-11-29T18:00:00.000Z')));
   await engine.ensureBothAgree('2026-11-29');
   assert.equal(calls(), 2);
   const parts = engine.view().strategies.find((row) => row.id === 'bothagree').today.parts;
-  assert.deepEqual(parts.map((part) => [part.code, part.legCount, part.legs[0].eventId]), [
-    ['LIVE1', 1, 'sr:match:1'],
-    ['LIVE2', 1, 'sr:match:2'],
+  assert.deepEqual(parts.map((part) => [part.code, part.legCount]), [
+    ['LIVE1', 5],
+    ['LIVE2', 5],
   ]);
+  assert.equal(parts[0].legs.some((leg) => leg.eventId === 'sr:match:1'), true);
+  assert.equal(parts[1].legs.some((leg) => leg.eventId === 'sr:match:11'), true);
 });
 
 test('legs under the market floor are dropped, and the rest are packed onto one slip', async () => {
-  const fixtures = [
-    fixture('sr:match:1', { market: 'over15', odds: 1.25 }),
-    fixture('sr:match:2', { market: 'over15', odds: 1.25 }),
-    fixture('sr:match:3', { market: 'over15', odds: 1.25 }),
-  ];
+  const fixtures = Array.from({ length: 7 }, (_, index) => fixture(`sr:match:${index + 1}`, { market: 'over15', odds: 1.25 }));
   const { engine, calls } = banker(fixtures, async (group, call) => [{
     code: `KEEP${call}`,
     football: false,
@@ -180,11 +178,17 @@ test('legs under the market floor are dropped, and the rest are packed onto one 
   const parts = engine.view().strategies.find((row) => row.id === 'bothagree').today.parts;
   assert.equal(parts.length, 1);
   assert.equal(parts[0].code, 'KEEP2');
-  assert.deepEqual(parts[0].legs.map((leg) => [leg.eventId, leg.odds]), [['sr:match:3', 1.25]]);
+  assert.deepEqual(parts[0].legs.map((leg) => [leg.eventId, leg.odds]), [
+    ['sr:match:3', 1.25],
+    ['sr:match:4', 1.25],
+    ['sr:match:5', 1.25],
+    ['sr:match:6', 1.25],
+    ['sr:match:7', 1.25],
+  ]);
 });
 
 test('an open slip is taken off the board when every leg is outside the market band', async () => {
-  const fixtures = [fixture('sr:match:1', { market: 'over15', odds: 1.25 })];
+  const fixtures = Array.from({ length: 5 }, (_, index) => fixture(`sr:match:${index + 1}`, { market: 'over15', odds: 1.25 }));
   const { engine, calls } = banker(fixtures, async (group, call) => [{
     code: `DROP${call}`,
     football: false,
@@ -216,11 +220,7 @@ test('an open slip is taken off the board when every leg is outside the market b
 });
 
 test('a both-agree board failure still drops out-of-band leftover slips and packs the rest', async () => {
-  const fixtures = [
-    fixture('sr:match:1', { market: 'over15', odds: 1.25 }),
-    fixture('sr:match:2', { market: 'over15', odds: 1.25 }),
-    fixture('sr:match:3', { market: 'over15', odds: 1.25 }),
-  ];
+  const fixtures = Array.from({ length: 7 }, (_, index) => fixture(`sr:match:${index + 1}`, { market: 'over15', odds: 1.25 }));
   let fail = false;
   let calls = 0;
   const engine = createBanker({
@@ -268,11 +268,17 @@ test('a both-agree board failure still drops out-of-band leftover slips and pack
   const parts = engine.view().strategies.find((row) => row.id === 'bothagree').today.parts;
   assert.equal(parts.length, 1);
   assert.equal(parts[0].code, 'KEEP2');
-  assert.deepEqual(parts[0].legs.map((leg) => [leg.eventId, leg.odds]), [['sr:match:3', 1.25]]);
+  assert.deepEqual(parts[0].legs.map((leg) => [leg.eventId, leg.odds]), [
+    ['sr:match:3', 1.25],
+    ['sr:match:4', 1.25],
+    ['sr:match:5', 1.25],
+    ['sr:match:6', 1.25],
+    ['sr:match:7', 1.25],
+  ]);
 });
 
 test('a down both-agree board still packs leftover 1-leg slips onto one code', async () => {
-  const fixtures = [fixture('sr:match:1', { market: 'over15', odds: 1.25 })];
+  const fixtures = Array.from({ length: 5 }, (_, index) => fixture(`sr:match:${index + 1}`, { market: 'over15', odds: 1.25 }));
   let fail = false;
   let calls = 0;
   const engine = createBanker({
@@ -317,9 +323,9 @@ test('a down both-agree board still packs leftover 1-leg slips onto one code', a
     frozen: false,
     firstKick: Date.parse('2026-11-29T12:00:00.000Z'),
     legs: [{
-      eventId: 'sr:match:2',
-      home: 'Home 02',
-      away: 'Away 02',
+      eventId: 'sr:match:6',
+      home: 'Home 06',
+      away: 'Away 06',
       grade: 'over15',
       market: 'over15',
       label: 'Over 1.5',
@@ -336,7 +342,7 @@ test('a down both-agree board still packs leftover 1-leg slips onto one code', a
   const parts = engine.view().strategies.find((row) => row.id === 'bothagree').today.parts;
   assert.equal(parts.length, 1);
   assert.equal(parts[0].code, 'TICK2');
-  assert.equal(parts[0].legCount, 2);
+  assert.equal(parts[0].legCount, 6);
   const events = parts[0].legs.map((leg) => leg.eventId).sort();
-  assert.deepEqual(events, ['sr:match:1', 'sr:match:2']);
+  assert.deepEqual(events, ['sr:match:1', 'sr:match:2', 'sr:match:3', 'sr:match:4', 'sr:match:5', 'sr:match:6']);
 });

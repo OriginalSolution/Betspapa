@@ -111,7 +111,8 @@ test('League Stats is S10, daily only, with rules that name the league benchmark
   assert.match(rules, /banker/);
   assert.match(rules, /30 matches/);
   assert.match(rules, /stronger side/);
-  assert.match(rules, /slips of 50/);
+  assert.match(rules, /at least 5/);
+  assert.match(rules, /50/);
   assert.match(rules, /no bottom-3 versus bottom-3/i);
 });
 
@@ -130,7 +131,7 @@ test('League Stats books slips of 50, keeps a reason on each leg, and does not r
   assert.equal(strategy.code, 'S10');
   assert.equal(strategy.week.parts.length, 0);
   assert.match(strategy.week.empty, /dailies only/);
-  assert.deepEqual(strategy.today.parts.map((part) => [part.code, part.legCount]), [['LS01', 50], ['LS02', 1]]);
+  assert.deepEqual(strategy.today.parts.map((part) => [part.code, part.legCount]), [['LS01', 46], ['LS02', 5]]);
   assert.equal(strategy.today.parts[0].football, true);
   const legs = strategy.today.parts.flatMap((part) => part.legs);
   assert.equal(legs.length, 51);
@@ -173,7 +174,7 @@ test('League Stats does not list the same share code twice after a later book of
 });
 
 test('League Stats keeps one card when a readback changes the grade key, and it keeps the reason', async () => {
-  const board = [fixture(0, { 'home-over-05': 1.3 })];
+  const board = Array.from({ length: 5 }, (_, index) => fixture(index, { 'home-over-05': 1.3 }));
   const { engine, calls } = banker(board, (group) => [{
     code: 'F416ZS',
     football: true,

@@ -80,9 +80,9 @@ export function orderForTier(legs, tier) {
   return [...priority, ...higher];
 }
 
-/** Blocks of `size`, with no match repeated on a slip. The last slip holds the remainder. */
+/** Blocks of `size`, with no match repeated on a slip. Codes min-5 is not applied here. */
 export function packGroups(legs, size = PART_SIZE) {
-  return packCleanParts(legs, Math.max(1, size));
+  return packCleanParts(legs, Math.max(1, size), 0);
 }
 
 /** Every in-range leg on a tier, in that tier's order, packed into bookable codes. */
@@ -98,7 +98,7 @@ export function codeGroups(legs, tier) {
 export function bookingGroups(slip, open) {
   if (slip?.tier) return codeGroups(open, slip.tier);
   if (slip?.id === 'master') return packGroups(open);
-  return packCleanParts(codeLegs(open), CODE_LIMIT);
+  return packCleanParts(codeLegs(open), CODE_LIMIT, 0);
 }
 
 export function legRate(leg) {

@@ -310,7 +310,7 @@ test('double chance 12 is replaced by the next qualifying tip for that match', (
   assert.equal(picked[0].market, 'over15');
 });
 
-test('the standing rule drops top-5 v top-5 and bottom-3 v bottom-3, and keeps a match with no table', () => {
+test('the standing rule drops top-5 v top-5 and bottom-3 v bottom-3, and drops a missing table only in a top league', () => {
   const homeRows = played(10, (index) => row({ matchId: index + 1, uts: 100 - index, ftHome: 2, ftAway: 0 }));
   const awayRows = played(10, (index) => row({ matchId: index + 50, uts: 100 - index, teamIsHome: false, ftHome: 0, ftAway: 2 }));
   const histories = new Map([[1, homeRows], [2, awayRows]]);
@@ -332,6 +332,10 @@ test('the standing rule drops top-5 v top-5 and bottom-3 v bottom-3, and keeps a
   assert.match(bottom.notes.join('\n'), /bottom-3 v bottom-3/);
 
   const noTable = buildOccurrenceBoard([{ ...base, eventId: 'sr:match:32' }], histories, now);
-  assert.equal(noTable.legs.some((leg) => leg.eventId === 'sr:match:32' && leg.market === 'over15'), true);
-  assert.match(noTable.notes.join('\n'), /no league table, so the standing rule was not applied/);
+  assert.equal(noTable.legs.some((leg) => leg.eventId === 'sr:match:32'), false);
+  assert.match(noTable.notes.join('\n'), /no league table for a top league/);
+  const lower = buildOccurrenceBoard([{ ...base, eventId: 'sr:match:33', tournament: 'League One' }], histories, now);
+  assert.equal(lower.legs.some((leg) => leg.eventId === 'sr:match:33' && leg.market === 'over15'), true);
+  assert.match(lower.notes.join('\n'), /no league table, so the standing rule was not applied/);
 });
+

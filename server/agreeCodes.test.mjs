@@ -34,7 +34,7 @@ test('only open priced fixtures become legs, in board order', () => {
   assert.equal(agreeLegKey(legs[0]), 'sr:match:1|over15');
 });
 
-test('slips are 50 tips each and the last slip holds the remainder', () => {
+test('slips are 50 tips each and a last slip is rebalanced to at least 5 tips', () => {
   assert.equal(AGREE_PART, 50);
   assert.equal(AGREE_STRATEGY, 'bothagree');
   assert.deepEqual(packAgreeParts([]), []);
@@ -44,8 +44,8 @@ test('slips are 50 tips each and the last slip holds the remainder', () => {
   assert.deepEqual(packAgreeParts(fifty).map((part) => part.length), [50]);
   const fiftyOne = Array.from({ length: 51 }, (_, index) => ({ eventId: `sr:match:${index + 1}` }));
   const parts = packAgreeParts(fiftyOne);
-  assert.deepEqual(parts.map((part) => part.length), [50, 1]);
-  assert.equal(parts[1][0].eventId, 'sr:match:51');
+  assert.deepEqual(parts.map((part) => part.length), [46, 5]);
+  assert.equal(parts[1].some((leg) => leg.eventId === 'sr:match:51'), true);
 });
 
 test('already booked legs stay off a new slip', () => {
@@ -90,8 +90,8 @@ test('a second market for the same match is packed onto the next agree slip', ()
     ...Array.from({ length: 24 }, (_, index) => ({ eventId: `sr:match:${index + 2}`, market: 'over15' })),
   ];
   const parts = packAgreeParts(legs);
-  assert.deepEqual(parts.map((part) => part.length), [25, 1]);
+  assert.deepEqual(parts.map((part) => part.length), [21, 5]);
   assert.equal(parts[0].some((leg) => leg.eventId === 'sr:match:1' && leg.market === 'over15'), true);
   assert.equal(parts[0].some((leg) => leg.eventId === 'sr:match:1' && leg.market === 'home-score'), false);
-  assert.deepEqual(parts[1][0], { eventId: 'sr:match:1', market: 'home-score' });
+  assert.equal(parts[1].some((leg) => leg.eventId === 'sr:match:1' && leg.market === 'home-score'), true);
 });

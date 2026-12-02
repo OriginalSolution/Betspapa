@@ -124,12 +124,12 @@ Both-teams-agree sits on Picks under the 10/10, 9/10+, and 8/10+ rings (PR #159)
 A published pick still has to clear the trend (last 10, at least 8 scored, at least 80%), the team check, and the league check in `server/research.mjs`. Reasons for a drop are on `GET /api/engine`.
 
 ## 5. Codes strategies
-The shared Codes booking path (`filterCodesLegs` in `server/codesFilters.mjs`) also applies a form rule from `server/lastFiveFilter.mjs`: a team we back must not have lost 3 or more of its last 5 finished games, in all competitions. Team-backed markets (win, DC 1X/X2, DNB, 2UP, 1UP, team to score / 2+) are checked on that side. Match-level markets (totals, GG, half totals, DC 12, Draw or Under 2.5, Draw in either half) are only checked when the strategy has already named a stronger or favourite side on the leg. A side with fewer than 5 finished games, or with no history, is kept.
+The shared Codes booking path (`filterCodesLegs`) attaches league tables at book time and then applies every standing rule: no top-5 v top-5, no bottom-3 v bottom-3, and a missing table in a top league such as LaLiga is left off rather than allowed to pass. Double chance 1X or X2 is only booked when the backed team sits higher on the table; if there is no table, DC is not booked. A team we back must not have lost 3 or more of its last 5 finished games. Team-backed markets are checked on that side. Match-level markets are only checked when the strategy has already named a stronger or favourite side. A side with fewer than 5 finished games, or with no history, is kept. A published slip has at least 5 picks and at most 50. If fewer than 5 games qualify, no slip is published. When packing, a last slip is rebalanced so it never has fewer than 5 picks.
 
 
 The Codes tab reads `GET /api/codes`. Booking is inside the API process (`server/banker.mjs`), not a separate cron. Week codes are built Sunday 21:00 GMT. Dailies are built at 21:00 GMT the day before. A refresh only reads codes back. It does not book.
 
-SportyBet and Football.com only. Parts of 50, each with its own copy button. Never invent a code. Never call Predict2u. Betway is not used. A blacklisted team, competition, or market is hidden on that phone. Youth, reserve, women, and simulated matches are skipped.
+SportyBet and Football.com only. Parts of at least 5 and at most 50, each with its own copy button. If fewer than 5 games qualify, the board shows no slip. Never invent a code. Never call Predict2u. Betway is not used. A blacklisted team, competition, or market is hidden on that phone. Youth, reserve, women, and simulated matches are skipped.
 
 | Id | Name | Own rules |
 | --- | --- | --- |
