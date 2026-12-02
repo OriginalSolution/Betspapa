@@ -118,7 +118,8 @@ test('listed markets use the published band; unlisted markets only need the 1.18
   assert.equal(priceAllowed('over15', 1.31), false);
   assert.equal(priceAllowed('home', 1.19), false);
   assert.equal(priceAllowed('home', 1.2), true);
-  assert.equal(priceAllowed('home', 1.49), true);
+  assert.equal(priceAllowed('home', 1.45), true);
+  assert.equal(priceAllowed('home', 1.46), false);
   assert.equal(priceAllowed('home', 1.5), false);
   assert.equal(priceAllowed('dc-1x', 1.30), true);
   assert.equal(priceAllowed('dc-1x', 1.31), false);

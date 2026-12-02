@@ -1,3 +1,4 @@
+import { guardPublishedLegs } from './slipValidator.mjs';
 /** Read a Ghana share code back. Booking is a separate, opt-in call. */
 import { BOOK_MARKETS, FOOTBALL_SHARE, SPORTY_SHARE } from './bankerConfig.mjs';
 import { gradeKey, isOpenStatus, marketLabel, sideOf } from './bankerMarkets.mjs';
@@ -109,10 +110,11 @@ export function bookBody(legs) {
 /** POST one share code. Only the two Ghana desks. Never a stake, never another book. */
 export async function bookShare(request, base, legs) {
   if (base !== SPORTY_SHARE && base !== FOOTBALL_SHARE) return { code: '', status: 'desk not used for Banker codes' };
-  if (!legs.length) return { code: '', status: 'empty' };
-  if (legs.length > 50) return { code: '', status: 'over 50 legs' };
-  if (legs.some((leg) => !BOOK_MARKETS.has(String(leg.marketId)))) return { code: '', status: 'market not allowed' };
-  const body = await request('POST', base, { body: bookBody(legs) });
+  const guarded = guardPublishedLegs(legs || [], { kind: 'codes' });
+  if (!guarded.length) return { code: '', status: 'blocked by standing rules' };
+  if (guarded.length > 50) return { code: '', status: 'over 50 legs' };
+  if (guarded.some((leg) => !BOOK_MARKETS.has(String(leg.marketId)))) return { code: '', status: 'market not allowed' };
+  const body = await request('POST', base, { body: bookBody(guarded) });
   if (body?.bizCode !== 10000 || !body?.data?.shareCode) return { code: '', status: body?.message || 'refused' };
   return { code: String(body.data.shareCode), status: 'ok' };
 }

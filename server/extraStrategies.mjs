@@ -1598,7 +1598,7 @@ export function rulesForExtra(id) {
       form,
       minSlip,
       'Under 2.5 filter uses an Under 2.5 price as a selector only. It never books Under 2.5.',
-      'If a side’s team Under 2.5 is priced under 2.00 and the other side’s is not (or is longer), that side’s win is booked when the win sits in the shared odds band (1.20–1.49). Otherwise, when the match Under 2.5 is under 2.00, match Over 2.5 is booked when that price is in the same band.',
+      'If a side’s team Under 2.5 is priced under 2.00 and the other side’s is not (or is longer), that side’s win is booked when the win sits in the shared win band (1.20–1.45). Otherwise, when the match Under 2.5 is under 2.00, match Over 2.5 is booked when that price is in the same band.',
       'On SportyBet prices from 28 Nov–1 Dec 2026 this hit 50.0% (28 of 56 decided), average odds 1.40: the team win 2 of 5, and Over 2.5 26 of 51 (51.0%). A form-only filter was also tested and hit 55.8% (29 of 52), but Joe’s wording points to a short Under 2.5 price, so that is the cut that ships. The priced window is short, and the rate is under the usual 74% line, so it is evaluated day by day.',
       pack,
     ];
@@ -1622,7 +1622,7 @@ export function rulesForExtra(id) {
       form,
       minSlip,
       'Perfect record looks at each side’s last 5 finished games, in all competitions. A side is unbeaten when those 5 games have no losses, so the sample must be a full 5.',
-      'If exactly one team is unbeaten, that team is backed. Double chance (the unbeaten team or a draw) is booked when it sits in the shared 1.20–1.30 band and that team sits higher on the league table. If there is no table, or the unbeaten team is not higher, or double chance is outside that band, the unbeaten team’s win is booked when that price sits in the win band (1.20–1.49), otherwise draw no bet when it sits in the 1.20–1.30 DNB band.',
+      'If exactly one team is unbeaten, that team is backed. Double chance (the unbeaten team or a draw) is booked when it sits in the shared 1.20–1.30 band and that team sits higher on the league table. If there is no table, or the unbeaten team is not higher, or double chance is outside that band, the unbeaten team’s win is booked when that price sits in the win band (1.20–1.45), otherwise draw no bet when it sits in the 1.20–1.30 DNB band.',
       'If both teams are unbeaten, a draw-type market is booked. When the two teams’ recent matches average under 2.5 goals (goals scored and conceded in each side’s last 5, then averaged), the pick is SportyBet’s Draw or Under 2.5. When that average is 2.5 or more, the pick is Draw in either half. If the chosen market is not offered or is priced under 1.18, the other market is used.',
       'The booked market must be priced at 1.18 or more on SportyBet Ghana. Codes are packed in clean 50-tip slips, and a match never appears twice on one slip.',
       'On SportyBet prices from 28–30 Nov 2026 this hit 74.6% (50 of 67 decided): one-unbeaten 72.6% (45 of 62), and both-unbeaten 5 of 5 on the goals-profile chooser. Always backing the unbeaten team to win was only 48.4%. The priced window is short, and Draw or Under 2.5 / Draw in either half had no archived prices, so those five were settled from scores only.',

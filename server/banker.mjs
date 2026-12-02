@@ -73,6 +73,7 @@ import { teamUid } from './occurrence.mjs';
 import { hasDuplicateEvents, packCleanParts, CODES_PART, MIN_SLIP_LEGS, planPackedRebook, slipHasStarted } from './packSlips.mjs';
 import { isMasterStrategy, collectSourceLegs, buildMasterGroups } from './masterSlips.mjs';
 import { filterCodesLegs } from './codesFilters.mjs';
+import { guardPublishedLegs } from './slipValidator.mjs';
 import { attachTableSides } from './tableSides.mjs';
 import { hasLeagueTable } from './standingsFilter.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
@@ -750,11 +751,11 @@ export function createBanker(options = {}) {
     const liveLegs = live.flatMap((row) => (strategy === 'under25' && !row.seed && !slipHasStarted(row, clock) ? under25OpenLegs(row, clock) : (row.legs || [])));
     const tableRows = await attachMissingTables([...(catalogue || []), ...(desired || []), ...liveLegs]);
     const tables = [...(catalogue || []), ...(desired || []), ...tableRows];
-    const filtered = filterCodesLegs(desired || [], { catalogue: tables, minFloor, maxCap, histories, now: clock }).legs;
+    const filtered = guardPublishedLegs(filterCodesLegs(desired || [], { catalogue: tables, minFloor, maxCap, histories, now: clock }).legs, { kind: 'pool', catalogue: tables, minFloor, maxCap, histories, now: clock });
     const cleanedLive = live.map((row) => {
       if (row.seed || slipHasStarted(row, clock)) return row;
       const source = strategy === 'under25' ? under25OpenLegs(row, clock) : (row.legs || []);
-      const legs = filterCodesLegs(source, { catalogue: tables, minFloor, maxCap, histories, now: clock }).legs;
+      const legs = guardPublishedLegs(filterCodesLegs(source, { catalogue: tables, minFloor, maxCap, histories, now: clock }).legs, { kind: 'pool', catalogue: tables, minFloor, maxCap, histories, now: clock });
       return legs.length === (row.legs || []).length ? row : { ...row, legs };
     });
     const plan = planPackedRebook(cleanedLive, filtered, { now: clock, size: CODES_PART });
@@ -870,6 +871,9 @@ export function createBanker(options = {}) {
   }
 
   async function place(strategy, legs, cap) {
+    const guarded = guardPublishedLegs(legs, { kind: 'codes', maxCap: cap || (strategy === 'capped' ? 1.45 : null) });
+    if (!guarded.length) return null;
+    legs = guarded;
     const sporty = await bookShare(request, SPORTY_SHARE, legs);
     if (!sporty.code) return null;
     let read = await readCode(request, sporty.code);
@@ -1323,13 +1327,15 @@ export function createBanker(options = {}) {
       return Array.isArray(placed) ? placed : placed ? [placed] : [];
     }
     const { bookAll } = await import('./bookers.mjs');
-    const books = await bookAll(bookable, request, undefined, ['sportybet', 'footballcom'], { ignoreRange: true });
+    const guarded = guardPublishedLegs(bookable, { kind: 'codes' });
+    if (!guarded.length) return [];
+    const books = await bookAll(guarded, request, undefined, ['sportybet', 'footballcom']);
     const sportyParts = (books?.sportybet?.parts || []).filter((part) => part?.code);
     const footballParts = (books?.footballcom?.parts || []).filter((part) => part?.code);
     const footballByMatches = new Map(footballParts.map((part) => [(part.matches || []).slice().sort().join(','), part]));
     return sportyParts.map((part) => {
       const ids = new Set(part.matches || []);
-      const used = ids.size ? group.filter((leg) => ids.has(leg.eventId)) : group;
+      const used = ids.size ? guarded.filter((leg) => ids.has(leg.eventId)) : guarded;
       const football = footballByMatches.get([...(part.matches || [])].sort().join(','));
       return {
         code: part.code,

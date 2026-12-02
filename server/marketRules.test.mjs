@@ -127,7 +127,8 @@ test('a rules file can raise one market without moving the others', () => {
     assert.equal(minConfidence('btts'), 0.8);
     assert.equal(priceInRange('over15', 1.25), false);
     assert.equal(priceInRange('over15', 1.22), true);
-    assert.equal(priceInRange('home', 1.49), true);
+    assert.equal(priceInRange('home', 1.45), true);
+    assert.equal(priceInRange('home', 1.46), false);
     const board = boardFor(8, 8, { 'over-15': 1.22, 'btts-yes': 1.4 });
     assert.equal(board.legs.some((leg) => leg.market === 'over15'), false);
     assert.equal(board.legs.some((leg) => leg.market === 'btts' && leg.rate === 0.8), true);

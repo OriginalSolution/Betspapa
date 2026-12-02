@@ -99,7 +99,7 @@ Source: `server/oddsRange.mjs`. Inclusive unless noted.
 
 | Market | Price |
 | --- | --- |
-| Win (home / away) | 1.20–1.49 |
+| Win (home / away) | 1.20–1.45 |
 | Team to score 2+ | 1.20–1.42 |
 | Draw no bet, and double chance 1X / X2 | 1.20–1.30 |
 | Over/Under 1.5 | 1.20–1.30 |
@@ -113,7 +113,8 @@ Source: `server/oddsRange.mjs`. Inclusive unless noted.
 | First-half over 1.5 | under 1.80 |
 | Second-half over 0.5 | 1.18–1.25 |
 | Double chance 12 | 1.18–1.25 |
-| Exception | Up to **1.60** only when both samples are **10/10** (100%) on that market. An 80% "held" flag is not enough. This exception does not raise Under 3.5, team to score 2+, both teams to score (GG), or DNB / DC 1X or X2 above their caps. |
+| 2UP, 1UP, Draw or Under 2.5, Draw in either half | 1.18 minimum, no maximum |
+| Exception | None. A 10/10 sample does not raise a published cap. |
 
 Double chance 12 is never picked or recommended (PR #162). The Last 10 table may still show the 12 column as information.
 
@@ -124,7 +125,7 @@ Both-teams-agree sits on Picks under the 10/10, 9/10+, and 8/10+ rings (PR #159)
 A published pick still has to clear the trend (last 10, at least 8 scored, at least 80%), the team check, and the league check in `server/research.mjs`. Reasons for a drop are on `GET /api/engine`.
 
 ## 5. Codes strategies
-The shared Codes booking path (`filterCodesLegs`) attaches league tables at book time and then applies every standing rule: no top-5 v top-5, no bottom-3 v bottom-3, and a missing table in a top league such as LaLiga is left off rather than allowed to pass. Double chance 1X or X2 is only booked when the backed team sits higher on an official league table; if there is no table, DC is not booked. Cup ties have no league table, so DC is not booked. A table reconstructed from match history is not used for DC. Book-time table places (hpos, apos, tableN, tableSource) are stored on the legs and shown on the codes API. A team we back must not have lost 3 or more of its last 5 finished games. Team-backed markets are checked on that side. Match-level markets are only checked when the strategy has already named a stronger or favourite side. A side with fewer than 5 finished games, or with no history, is kept. A published slip has at least 5 picks and at most 50. If fewer than 5 games qualify, no slip is published. When packing, a last slip is rebalanced so it never has fewer than 5 picks.
+Every booked slip is checked a last time by `guardPublishedLegs` in `server/slipValidator.mjs` before a share code is requested. The shared Codes booking path (`filterCodesLegs`) attaches league tables at book time and then applies every standing rule: no top-5 v top-5, no bottom-3 v bottom-3, and a missing table in a top league such as LaLiga is left off rather than allowed to pass. Double chance 1X or X2 is only booked when the backed team sits higher on an official league table; if there is no table, DC is not booked. Cup ties have no league table, so DC is not booked. A table reconstructed from match history is not used for DC. Book-time table places (hpos, apos, tableN, tableSource) are stored on the legs and shown on the codes API. A team we back must not have lost 3 or more of its last 5 finished games. Team-backed markets are checked on that side. Match-level markets are only checked when the strategy has already named a stronger or favourite side. A side with fewer than 5 finished games, or with no history, is kept. A published slip has at least 5 picks and at most 50. If fewer than 5 games qualify, no slip is published. When packing, a last slip is rebalanced so it never has fewer than 5 picks.
 
 
 The Codes tab reads `GET /api/codes`. Booking is inside the API process (`server/banker.mjs`), not a separate cron. Week codes are built Sunday 21:00 GMT. Dailies are built at 21:00 GMT the day before. A refresh only reads codes back. It does not book.

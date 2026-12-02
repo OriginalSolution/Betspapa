@@ -1,7 +1,7 @@
 /**
  * One odds table for every pick, tip, slip, flyer, notification, and booked leg.
  * Ranges are inclusive. A market that is not listed is not shown and not booked.
- * The board and the codes use this band. A price above the band is listed only as a 1.60 exception when both samples are 10/10, except Under 3.5, team to score 2+, both teams to score (GG), and DNB / DC 1X or X2, which stay inside their published caps.
+ * The board and the codes use this band. A price outside the published cap is never booked. There is no 10/10 exception that raises a ceiling.
  * MARKET_RULES_PATH or ENGINE_DATA_DIR/market-rules.json can replace one market's band.
  */
 import { meetsConfidence } from './thresholds.mjs';
@@ -27,11 +27,11 @@ export function rangeFor(market) {
 }
 
 export const PERFECT_CEILING = 1.6;
-/** The 10/10 vs 10/10 1.60 exception must not raise these published caps. */
-export const NO_PERFECT_RAISE = new Set(['under35', 'home-over15', 'away-over15', 'btts', 'dnb-home', 'dnb-away', 'dc-1x', 'dc-x2']);
+/** Kept for older callers. The 10/10 pair no longer raises any ceiling. */
+export const NO_PERFECT_RAISE = new Set();
 
-function allowsPerfectRaise(market) {
-  return !NO_PERFECT_RAISE.has(String(market || ''));
+function allowsPerfectRaise(_market) {
+  return false;
 }
 
 /** How far a catalogue price may sit outside the band before other books are not asked. */
@@ -43,8 +43,8 @@ export const DESKS = ['sportybet', 'footballcom', 'msport', 'betika', 'betpawa']
 const CATALOGUE_DESKS = new Set(['sportybet', 'footballcom']);
 
 export const ODDS_RANGES = {
-  home: { min: 1.2, max: 1.49 },
-  away: { min: 1.2, max: 1.49 },
+  home: { min: 1.2, max: 1.45 },
+  away: { min: 1.2, max: 1.45 },
   'home-over15': { min: 1.2, max: 1.42 },
   'away-over15': { min: 1.2, max: 1.42 },
   'dnb-home': { min: 1.2, max: 1.3 },
@@ -65,6 +65,12 @@ export const ODDS_RANGES = {
   'fh-over15': { min: 1.2, max: 1.8, maxExclusive: true },
   'sh-over05': { min: 1.18, max: 1.25 },
   'dc-12': { min: 1.18, max: 1.25 },
+  '2up-home': { min: 1.18, max: null },
+  '2up-away': { min: 1.18, max: null },
+  '1up-home': { min: 1.18, max: null },
+  '1up-away': { min: 1.18, max: null },
+  'draw-or-under25': { min: 1.18, max: null },
+  'draw-either-half': { min: 1.18, max: null },
 };
 
 /** Lowest listed floor. */
@@ -90,27 +96,23 @@ export function perfectRecord(leg) {
   return validException(leg);
 }
 
-/** Legs that must not be shown or booked. A strict price is fine. A wider price needs the 10/10 pair. */
+/** Legs that must not be shown or booked. The published cap is never raised. */
 export function rangeViolations(legs) {
-  return (Array.isArray(legs) ? legs : []).filter((leg) => {
-    if (priceInRange(leg?.market, leg?.odds, null)) return false;
-    return !(validException(leg) && priceInRange(leg.market, leg.odds, leg));
-  });
+  return (Array.isArray(legs) ? legs : []).filter((leg) => !strictInRange(leg?.market, leg?.odds));
 }
 
-/** Refuse the booking set when any leg is outside the table without a real exception. */
+/** Refuse the booking set when any leg is outside the published table. */
 export function assertBookingRanges(legs) {
   const bad = rangeViolations(legs);
   if (!bad.length) return;
   const sample = bad.slice(0, 6).map((leg) => `${leg.market} ${leg.odds}${leg.match ? ` ${leg.match}` : ''}`).join('; ');
-  const error = new Error(`Range check blocked booking. ${bad.length} legs are outside the table without a 10/10 exception (${sample}).`);
+  const error = new Error(`Range check blocked booking. ${bad.length} legs are outside the published odds table (${sample}).`);
   error.violations = bad;
   throw error;
 }
 
-function ceiling(range, leg, market) {
+function ceiling(range, _leg, _market) {
   if (range.max == null) return { max: null, exclusive: false };
-  if (perfectRecord(leg) && range.max < PERFECT_CEILING && allowsPerfectRaise(market)) return { max: PERFECT_CEILING, exclusive: false };
   return { max: range.max, exclusive: Boolean(range.maxExclusive) };
 }
 
@@ -326,9 +328,5 @@ export function priceAllowed(market, price, { minFloor, maxCap, leg } = {}) {
     }
   }
   if (max == null) return true;
-  if (range && perfectRecord(leg) && range.max < PERFECT_CEILING && allowsPerfectRaise(market)) {
-    max = Math.max(max, PERFECT_CEILING);
-    exclusive = false;
-  }
   return exclusive ? value + 1e-9 < max : value <= max + 1e-9;
 }
