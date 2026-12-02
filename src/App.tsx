@@ -113,6 +113,7 @@ function screenTitle(pathname: string, search: string): string {
       under25: 'Under 2.5 filter',
       perfect: 'Perfect record',
       home2plus: 'Home win or 2+',
+      similar: 'Similar opponents',
     };
     return names[pathname.split('/')[2] || ''] || 'Codes';
   }

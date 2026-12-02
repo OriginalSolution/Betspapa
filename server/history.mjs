@@ -49,6 +49,9 @@ export function rowFromMatch(match, teamId) {
   if (!Number.isFinite(id)) return null;
   const tournament = match?.tournament?.uniquetournament?.name || match?.tournament?.name || match?.season?.uniquetournament?.name || '';
   const country = match?.tournament?.category?.name || '';
+  const seasonId = Number(match._seasonid ?? match.seasonid ?? match.seasonId);
+  const homeId = Number.isFinite(homeUid) ? `sr:competitor:${homeUid}` : '';
+  const awayId = Number.isFinite(awayUid) ? `sr:competitor:${awayUid}` : '';
   return {
     matchId: id,
     uts: Number(match.time?.uts) || 0,
@@ -64,6 +67,12 @@ export function rowFromMatch(match, teamId) {
     cardsAway: null,
     tournament: tournament ? String(tournament).trim() : '',
     country: typeof country === 'string' ? country.trim() : '',
+    homeId,
+    awayId,
+    home: String(home.mediumname || home.name || '').trim(),
+    away: String(away.mediumname || away.name || '').trim(),
+    seasonId: Number.isFinite(seasonId) && seasonId > 0 ? seasonId : 0,
+    oppId: teamIsHome ? awayId : homeId,
   };
 }
 

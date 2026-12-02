@@ -141,6 +141,7 @@ export function matchFromEvent(event) {
     awayId: event?.awayId || '',
     home: String(event?.home || ''),
     away: String(event?.away || ''),
+    seasonId: Number(event?.seasonId || event?._seasonid) || 0,
   };
 }
 
@@ -159,10 +160,11 @@ export function matchFromHistoryRow(row, teamId) {
     htAway: Number.isFinite(row.htAway) ? row.htAway : null,
     tournament: String(row.tournament || '').trim(),
     country: String(row.country || '').trim(),
-    homeId: row.teamIsHome ? team : row.oppId || row.homeId || '',
-    awayId: row.teamIsHome ? row.oppId || row.awayId || '' : team,
+    homeId: row.homeId || (row.teamIsHome ? team : (row.oppId || '')),
+    awayId: row.awayId || (row.teamIsHome ? (row.oppId || '') : team),
     home: row.home || '',
     away: row.away || '',
+    seasonId: Number(row.seasonId || row._seasonid) || 0,
   };
 }
 
@@ -188,6 +190,7 @@ export function collectMatches({ events, histories, now } = {}) {
       htAway: match.htAway ?? prev.htAway,
       country: match.country || prev.country,
       tournament: match.tournament || prev.tournament,
+      seasonId: match.seasonId || prev.seasonId || 0,
     });
   };
   for (const event of events || []) take(matchFromEvent(event));

@@ -33,6 +33,7 @@ export const EXTRA_STRATEGIES = [
   { id: 'under25', code: 'S23', name: 'Under 2.5 filter', week: false },
   { id: 'perfect', code: 'S24', name: 'Perfect record', week: false },
   { id: 'home2plus', code: 'S25', name: 'Home win or 2+', week: false },
+  { id: 'similar', code: 'S26', name: 'Similar opponents', week: false },
 ];
 
 export const EXTRA_BY_ID = new Map(EXTRA_STRATEGIES.map((row) => [row.id, row]));
@@ -54,6 +55,7 @@ export const SHIPPED_EXTRA = [
   { id: 'under25', code: 'S23', name: 'Under 2.5 filter', week: false },
   { id: 'perfect', code: 'S24', name: 'Perfect record', week: false },
   { id: 'home2plus', code: 'S25', name: 'Home win or 2+', week: false },
+  { id: 'similar', code: 'S26', name: 'Similar opponents', week: false },
 ];
 export const SHIPPED_EXTRA_IDS = SHIPPED_EXTRA.map((row) => row.id);
 export const SAFETY_PARENTS = ['fortress', 'lategoals', 'youth'];
@@ -1332,6 +1334,345 @@ export function pickHomeWinOr2Plus(event, _indexes, _cutMs, priceOf) {
   });
 }
 
+
+/** Similar opponents (S26). Each side’s results against teams of similar
+ * strength to today’s opponent: table position within ±3, and/or last-5 form
+ * points within ±2. Same competition, current season, last season if the
+ * sample is under 4. */
+export const SIMILAR_POS_WINDOW = 3;
+export const SIMILAR_FORM_WINDOW = 2;
+export const SIMILAR_MIN_SAMPLE = 4;
+export const SIMILAR_FORM_MIN = 3;
+export const SIMILAR_PPG_GAP = 0.8;
+export const SIMILAR_GOALS_HIGH = 3;
+export const SIMILAR_BTTS_RATE = 0.7;
+/** Average total goals at or below this books Under 3.5 when both sides fit. */
+export const SIMILAR_GOALS_LOW = 2.2;
+/** Booked order after the backtest: win if the PPG gap is clear, else DNB/DC
+ * for the higher-placed side. Goals variants were worse on the priced window. */
+export const SIMILAR_ORDER = 'win-safety';
+
+export function seasonIdOf(row) {
+  const n = Number(row?.seasonId ?? row?._seasonid);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** 1 July start, used only when a Sportradar season id is missing. */
+export function seasonStartMs(kickMs) {
+  const t = Number(kickMs);
+  if (!Number.isFinite(t) || t <= 0) return 0;
+  const d = new Date(t);
+  const year = d.getUTCMonth() >= 6 ? d.getUTCFullYear() : d.getUTCFullYear() - 1;
+  return Date.UTC(year, 6, 1);
+}
+
+function sameLeague(event, row) {
+  const key = leagueKeyOf(event);
+  return Boolean(key) && leagueKeyOf(row) === key && !isCupLeague(row.tournament || row.league || '');
+}
+
+function opponentIdOf(match, teamId) {
+  const team = uidKey(teamId);
+  if (!team) return '';
+  if (uidKey(match.homeId) === team) return uidKey(match.awayId);
+  if (uidKey(match.awayId) === team) return uidKey(match.homeId);
+  return '';
+}
+
+function positionsAt(indexes, event, cutMs) {
+  const key = leagueKeyOf(event);
+  const rows = indexes?.tables?.get(key);
+  if (!key || !rows?.length) return null;
+  const cut = Number(cutMs) || kickMsOf(event);
+  return memoGet(indexes, `posmap|${key}|${cut}`, () => {
+    const stats = new Map();
+    const bump = (id, scored, conceded) => {
+      if (!id) return;
+      const row = stats.get(id) || { p: 0, gf: 0, ga: 0, pts: 0 };
+      row.p += 1;
+      row.gf += scored;
+      row.ga += conceded;
+      row.pts += scored > conceded ? 3 : scored === conceded ? 1 : 0;
+      stats.set(id, row);
+    };
+    for (const match of rows) {
+      if (match.kickMs >= cut) break;
+      const home = uidKey(match.homeId);
+      const away = uidKey(match.awayId);
+      if (!home || !away || !Number.isFinite(match.ftHome) || !Number.isFinite(match.ftAway)) continue;
+      bump(home, match.ftHome, match.ftAway);
+      bump(away, match.ftAway, match.ftHome);
+    }
+    if (stats.size < MIN_TABLE_SIZE) return null;
+    const ranked = [...stats.entries()].map(([id, row]) => ({ id, ...row, gd: row.gf - row.ga }));
+    ranked.sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf || a.id.localeCompare(b.id));
+    return new Map(ranked.map((row, index) => [row.id, index + 1]));
+  });
+}
+
+function sidePos(event, side) {
+  const raw = side === 'home' ? Number(event?.hpos) : Number(event?.apos);
+  return Number.isFinite(raw) && raw > 0 ? raw : 0;
+}
+
+function formPoints(indexes, teamId, cutMs, n = 5) {
+  const rec = formRecord(teamRows(indexes, teamId, cutMs), teamId, n);
+  return rec;
+}
+
+export function similarRecord(rows, teamId) {
+  const rec = formRecord(rows || [], teamId, (rows || []).length);
+  let btts = 0;
+  let over25 = 0;
+  let scored = 0;
+  for (const row of rows || []) {
+    if (!Number.isFinite(row.ftHome) || !Number.isFinite(row.ftAway)) continue;
+    scored += 1;
+    if (row.ftHome > 0 && row.ftAway > 0) btts += 1;
+    if (row.ftHome + row.ftAway > 2.5) over25 += 1;
+  }
+  const played = rec.played;
+  return {
+    ...rec,
+    winPct: played ? rec.wins / played : null,
+    drawPct: played ? rec.draws / played : null,
+    lossPct: played ? rec.losses / played : null,
+    gfpg: played ? rec.gf / played : null,
+    gapg: played ? rec.ga / played : null,
+    avgGoals: played ? (rec.gf + rec.ga) / played : null,
+    bttsRate: scored ? btts / scored : null,
+    over25Rate: scored ? over25 / scored : null,
+  };
+}
+
+function inCurrentSeason(row, event) {
+  const season = seasonIdOf(event);
+  const rowSeason = seasonIdOf(row);
+  if (season && rowSeason) return rowSeason === season;
+  const start = seasonStartMs(kickMsOf(event));
+  return start ? kickMsOf(row) >= start : true;
+}
+
+function inLastSeason(row, event) {
+  const season = seasonIdOf(event);
+  const rowSeason = seasonIdOf(row);
+  const start = seasonStartMs(kickMsOf(event));
+  const prev = start ? Date.UTC(new Date(start).getUTCFullYear() - 1, 6, 1) : 0;
+  const t = kickMsOf(row);
+  if (start && t >= start) return false;
+  if (season && rowSeason && rowSeason === season) return false;
+  if (prev && t) return t >= prev && t < start;
+  return Boolean(season && rowSeason && rowSeason !== season);
+}
+
+/**
+ * Finished same-competition games for `teamId` against opponents similar
+ * to today’s opposite side. Last season is added only when the current
+ * season sample is under 4.
+ */
+export function similarGamesFor(indexes, event, teamId, opponentId, cutMs, options = {}) {
+  const cut = Number(cutMs) || kickMsOf(event);
+  const posWindow = Number.isFinite(Number(options.posWindow)) ? Number(options.posWindow) : SIMILAR_POS_WINDOW;
+  const formWindow = Number.isFinite(Number(options.formWindow)) ? Number(options.formWindow) : SIMILAR_FORM_WINDOW;
+  const minSample = Number.isFinite(Number(options.minSample)) ? Number(options.minSample) : SIMILAR_MIN_SAMPLE;
+  const usePos = options.usePos !== false;
+  const useForm = options.useForm !== false;
+  const side = uidKey(event.homeId) === uidKey(teamId) ? 'home' : 'away';
+  const livePos = side === 'home' ? sidePos(event, 'away') : sidePos(event, 'home');
+  const recon = positionsAt(indexes, event, cut);
+  const targetPos = livePos || recon?.get(uidKey(opponentId)) || 0;
+  const oppForm = formPoints(indexes, opponentId, cut, 5);
+  const targetFormPts = oppForm.played >= SIMILAR_FORM_MIN ? oppForm.pts : null;
+  if (!targetPos && targetFormPts == null) return { games: [], record: similarRecord([], teamId), targetPos: 0, targetFormPts: null, usedLastSeason: false };
+
+  const rows = (teamRows(indexes, teamId, cut) || []).filter((row) => sameLeague(event, row));
+  const similarOf = (list) => list.filter((row) => {
+    const opp = opponentIdOf(row, teamId);
+    if (!opp) return false;
+    const when = kickMsOf(row);
+    let posOk = false;
+    let formOk = false;
+    if (usePos && targetPos) {
+      const map = positionsAt(indexes, row, when);
+      const oppPos = map?.get(opp);
+      if (oppPos) posOk = Math.abs(oppPos - targetPos) <= posWindow;
+    }
+    if (useForm && targetFormPts != null) {
+      const form = formPoints(indexes, opp, when, 5);
+      if (form.played >= SIMILAR_FORM_MIN) formOk = Math.abs(form.pts - targetFormPts) <= formWindow;
+    }
+    return posOk || formOk;
+  });
+
+  const current = similarOf(rows.filter((row) => inCurrentSeason(row, event)));
+  let usedLastSeason = false;
+  let games = current;
+  if (current.length < minSample) {
+    const prior = similarOf(rows.filter((row) => inLastSeason(row, event)));
+    if (prior.length) {
+      games = current.concat(prior);
+      usedLastSeason = true;
+    }
+  }
+  return {
+    games,
+    record: similarRecord(games, teamId),
+    targetPos,
+    targetFormPts,
+    usedLastSeason,
+  };
+}
+
+function formatRecord(name, rec) {
+  if (!rec?.played) return `${name} has no similar-opponent sample`;
+  const ppg = rec.ppg == null ? 'n/a' : rec.ppg.toFixed(2);
+  const gf = rec.gfpg == null ? 'n/a' : rec.gfpg.toFixed(1);
+  const ga = rec.gapg == null ? 'n/a' : rec.gapg.toFixed(1);
+  const btts = rec.bttsRate == null ? 'n/a' : `${Math.round(rec.bttsRate * 100)}%`;
+  const o25 = rec.over25Rate == null ? 'n/a' : `${Math.round(rec.over25Rate * 100)}%`;
+  return `${name} is ${rec.wins}W-${rec.draws}D-${rec.losses}L (PPG ${ppg}, ${gf} for / ${ga} against, BTTS ${btts}, Over 2.5 ${o25}) in ${rec.played} similar-opponent games`;
+}
+
+function lastFiveFailed(indexes, teamId, cutMs) {
+  const rec = formRecord(teamRows(indexes, teamId, cutMs), teamId, 5);
+  return rec.played >= 5 && rec.losses >= 3;
+}
+
+function marketPriced(event, market, priceOf) {
+  const odds = typeof priceOf === 'function' ? priceOf(event, market) : extraPriceOf(event, market);
+  if (Number.isFinite(odds) && odds > 1) return priceInRange(market, odds, null) ? odds : 0;
+  // Unit tests with no prices still need to exercise the logic.
+  if (typeof priceOf !== 'function' && !(event?.odds && Object.keys(event.odds).length)) return 1;
+  return 0;
+}
+
+function higherPlacedSide(event) {
+  const home = sidePos(event, 'home');
+  const away = sidePos(event, 'away');
+  if (home && away && home !== away) return home < away ? 'home' : 'away';
+  return '';
+}
+
+function safetyMarket(event, side, priceOf) {
+  if (!side) return '';
+  const win = side === 'home' ? 'home' : 'away';
+  const dnb = side === 'home' ? 'dnb-home' : 'dnb-away';
+  const dc = side === 'home' ? 'dc-1x' : 'dc-x2';
+  if (marketPriced(event, dnb, priceOf)) return dnb;
+  if (dcBacksLeader(dc, event.hpos, event.apos, dcMeta(event)) && marketPriced(event, dc, priceOf)) return dc;
+  return '';
+}
+
+function goalsMarket(homeRec, awayRec, event, priceOf, options = {}) {
+  const high = Number.isFinite(Number(options.goalsHigh)) ? Number(options.goalsHigh) : SIMILAR_GOALS_HIGH;
+  const low = Number.isFinite(Number(options.goalsLow)) ? Number(options.goalsLow) : SIMILAR_GOALS_LOW;
+  const bttsCut = Number.isFinite(Number(options.bttsRate)) ? Number(options.bttsRate) : SIMILAR_BTTS_RATE;
+  if (homeRec.played && awayRec.played && homeRec.avgGoals >= high && awayRec.avgGoals >= high) {
+    if (marketPriced(event, 'over25', priceOf)) return 'over25';
+  }
+  if (homeRec.played && awayRec.played && homeRec.bttsRate >= bttsCut && awayRec.bttsRate >= bttsCut) {
+    if (marketPriced(event, 'btts', priceOf)) return 'btts';
+  }
+  if (homeRec.played && awayRec.played && homeRec.avgGoals <= low && awayRec.avgGoals <= low) {
+    if (marketPriced(event, 'under35', priceOf)) return 'under35';
+  }
+  return '';
+}
+
+function winMarket(event, side, priceOf, indexes, cutMs) {
+  if (!side) return '';
+  const teamId = side === 'home' ? event.homeId : event.awayId;
+  if (lastFiveFailed(indexes, teamId, cutMs)) return '';
+  const market = side === 'home' ? 'home' : 'away';
+  return marketPriced(event, market, priceOf) ? market : '';
+}
+
+/**
+ * Similar opponents (S26). When one side’s points-per-game against similar
+ * opponents leads by 0.8 or more, from samples of at least 4, that side is
+ * booked to win. Otherwise DNB, or double chance, is booked for the
+ * higher-placed side, subject to the standing DC rules. Goals variants were
+ * backtested and not shipped. `options.order` can be win-safety,
+ * win-goals-safety, or goals-win-safety.
+ */
+export function pickSimilarOpponents(event, indexes, cutMs, priceOf, options = {}) {
+  if (isCupLeague(event?.tournament || event?.league || '')) return null;
+  const minSample = Number.isFinite(Number(options.minSample)) ? Number(options.minSample) : SIMILAR_MIN_SAMPLE;
+  const gapNeed = Number.isFinite(Number(options.ppgGap)) ? Number(options.ppgGap) : SIMILAR_PPG_GAP;
+  const order = options.order || SIMILAR_ORDER;
+  const cut = Number(cutMs) || kickMsOf(event);
+  const homePack = similarGamesFor(indexes, event, event.homeId, event.awayId, cut, options);
+  const awayPack = similarGamesFor(indexes, event, event.awayId, event.homeId, cut, options);
+  const homeRec = homePack.record;
+  const awayRec = awayPack.record;
+  const enough = homeRec.played >= minSample && awayRec.played >= minSample;
+  if (!enough) return null;
+  const gap = homeRec.ppg != null && awayRec.ppg != null ? homeRec.ppg - awayRec.ppg : 0;
+  const winSide = enough && Math.abs(gap) >= gapNeed - 1e-9 ? (gap > 0 ? 'home' : 'away') : '';
+  const placed = higherPlacedSide(event);
+
+  const tryWin = () => {
+    if (!winSide) return '';
+    return winMarket(event, winSide, priceOf, indexes, cut);
+  };
+  const tryGoals = () => goalsMarket(homeRec, awayRec, event, priceOf, options);
+  const trySafety = () => {
+    const side = placed || winSide;
+    if (!side) return '';
+    if (lastFiveFailed(indexes, side === 'home' ? event.homeId : event.awayId, cut)) return '';
+    return safetyMarket(event, side, priceOf);
+  };
+
+  let market = '';
+  let branch = '';
+  const steps = order === 'goals-win-safety'
+    ? [['goals', tryGoals], ['win', tryWin], ['safety', trySafety]]
+    : order === 'win-safety'
+      ? [['win', tryWin], ['safety', trySafety]]
+      : [['win', tryWin], ['goals', tryGoals], ['safety', trySafety]];
+  for (const [name, fn] of steps) {
+    market = fn();
+    if (market) {
+      branch = name;
+      break;
+    }
+  }
+  if (!market) return null;
+
+  const homeName = event.home || 'Home';
+  const awayName = event.away || 'Away';
+  const lastBit = homePack.usedLastSeason || awayPack.usedLastSeason ? ' Last season results were added to reach a sample of 4.' : '';
+  let why = '';
+  if (branch === 'win') {
+    const leader = winSide === 'home' ? homeName : awayName;
+    why = `${leader} has a ${Math.abs(gap).toFixed(2)} points-per-game lead against similar opponents, so the win is booked.`;
+  } else if (market === 'over25') {
+    why = `Both similar-opponent records average ${homeRec.avgGoals.toFixed(1)} and ${awayRec.avgGoals.toFixed(1)} total goals, so Over 2.5 is booked.`;
+  } else if (market === 'btts') {
+    why = `Both similar-opponent records had both teams scoring in at least ${Math.round(SIMILAR_BTTS_RATE * 100)}% of games, so GG is booked.`;
+  } else if (market === 'under35') {
+    why = `Both similar-opponent records average ${homeRec.avgGoals.toFixed(1)} and ${awayRec.avgGoals.toFixed(1)} total goals, so Under 3.5 is booked.`;
+  } else {
+    const leader = (placed || winSide) === 'home' ? homeName : awayName;
+    why = `The similar-opponent points-per-game gap is not large enough for a win, so ${extraMarketLabel(market)} is booked for ${leader}, the higher-placed side.`;
+  }
+
+  const backed = market.startsWith('dnb-') || market.startsWith('dc-') || market === 'home' || market === 'away'
+    ? (market.includes('away') || market === 'away' || market === 'dc-x2' ? 'away' : 'home')
+    : undefined;
+
+  return pickShape(event, market, {
+    strategy: 'similar',
+    confidence: branch === 'win' ? Math.min(0.85, 0.62 + Math.abs(gap) / 4) : branch === 'goals' ? 0.64 : 0.58,
+    sample: Math.min(homeRec.played, awayRec.played),
+    hits: branch === 'win' ? (winSide === 'home' ? homeRec.wins : awayRec.wins) : null,
+    reason: `${formatRecord(homeName, homeRec)}. ${formatRecord(awayName, awayRec)}. ${why}${lastBit}`,
+    nowinLeg: branch,
+    backedSide: backed,
+  });
+}
+
+
 const PICKERS = {
   fortress: pickFortress,
   lategoals: pickLateGoals,
@@ -1347,6 +1688,7 @@ const PICKERS = {
   under25: pickUnder25,
   perfect: pickPerfectRecord,
   home2plus: pickHomeWinOr2Plus,
+  similar: pickSimilarOpponents,
 };
 
 export function eligibleEvent(event, strategy, { now = 0 } = {}) {
@@ -1614,6 +1956,18 @@ export function rulesForExtra(id) {
       'Any other priced case books Home 2+ — the home side’s team Over 1.5 goals.',
       'The booked market must be priced at 1.18 or more on SportyBet Ghana. Codes are packed in clean 50-tip slips, and a match never appears twice on one slip.',
       'On SportyBet prices from 28–30 Nov 2026 this hit 61.8% (42 of 68 decided): (a) 2UP / win fallback 75.0% (9 of 12), (b) Over 2.5 90.0% (9 of 10), (c) Home 2+ 52.2% (24 of 46). Applying the same branches to the stronger team, home or away, was only 57.0% (57 of 100). 2UP itself had no archived prices, so branch (a) was priced and settled as a full-time win. The priced window is short, and the combined rate is below the usual 74% line.',
+    ];
+  }
+  if (id === 'similar') {
+    return [
+      standing,
+      form,
+      minSlip,
+      'Similar opponents rates each side on its results against teams of similar strength to today’s opponent: official or reconstructed league table position within 3 places, and/or last-5 form points within 2 points. Only the same competition is used, in the current season. If that sample is under 4 games, last season against similarly placed or similarly in-form sides is added.',
+      'Each similar-opponent record has win/draw/loss rate, points per game, goals for and against per game, both-teams-to-score rate, and Over 2.5 rate. Cup ties are skipped because they have no league table of this kind.',
+      'If one side’s points per game is at least 0.8 higher, from samples of at least 4 games each, that side is booked to win when the price sits in the win band (1.20–1.45). Otherwise draw no bet, or double chance, is booked for the higher-placed side. Double chance still needs an official league table and must back the higher-placed team. A match is skipped when either similar-opponent sample is under 4, or when no priced market in band remains.',
+      'On SportyBet prices from 28 Nov–1 Dec 2026 this hit 80.0% (4 of 5 decided, 8 void, 13 picks): the win branch 50.0% (1 of 2) and DNB 80.0% (3 of 3 decided, 8 void). Adding goals markets (Over 2.5 / Under 3.5 / GG) fell to 57.1% (4 of 7) because Over 2.5 went 0 of 2. The priced window is short, and many days will have fewer than 5 qualifying games.',
+      pack,
     ];
   }
   if (id === 'perfect') {

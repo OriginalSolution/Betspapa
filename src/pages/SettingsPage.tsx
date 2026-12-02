@@ -604,6 +604,7 @@ const BANKER = [
   { id: 'under25', label: 'Under 2.5 filter' },
   { id: 'perfect', label: 'Perfect record' },
   { id: 'home2plus', label: 'Home win or 2+' },
+  { id: 'similar', label: 'Similar opponents' },
 ];
 
 const MASTER_ALERTS = [

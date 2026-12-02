@@ -20,6 +20,8 @@ import {
   under25OpenLegs,
   pickPerfectRecord,
   pickHomeWinOr2Plus,
+  pickSimilarOpponents,
+  similarGamesFor,
   pickStrategy,
   buildSafetySlip,
   isWomenOrYouth,
@@ -31,7 +33,7 @@ import {
 const DAY = 86_400_000;
 const start = Date.parse('2026-09-01T15:00:00.000Z');
 
-function match(index, { home = 'Home FC', away = 'Away FC', homeId = 'sr:competitor:1', awayId = 'sr:competitor:2', ftHome, ftAway, htHome = 0, htAway = 0, tournament = 'Premier League', country = 'England', kickMs, hpos, apos, tableN, tableSource } = {}) {
+function match(index, { home = 'Home FC', away = 'Away FC', homeId = 'sr:competitor:1', awayId = 'sr:competitor:2', ftHome, ftAway, htHome = 0, htAway = 0, tournament = 'Premier League', country = 'England', kickMs, hpos, apos, tableN, tableSource, seasonId, odds } = {}) {
   const kick = kickMs ?? start + index * DAY;
   return {
     matchId: 1000 + index,
@@ -52,6 +54,8 @@ function match(index, { home = 'Home FC', away = 'Away FC', homeId = 'sr:competi
     ...(apos != null ? { apos } : {}),
     ...(tableN != null ? { tableN } : {}),
     ...(tableSource ? { tableSource } : {}),
+    ...(seasonId ? { seasonId } : {}),
+    ...(odds ? { odds } : {}),
   };
 }
 
@@ -961,4 +965,276 @@ test('under25OpenLegs drops unstarted leftover slips from the old Under 2.5 rule
   assert.equal(under25OpenLegs(started, clock).length, 1);
   assert.equal(under25OpenLegs({ ...leftover, rulesVersion: UNDER25_RULES }, clock).length, 1);
   assert.equal(UNDER25_RULES, 2);
+});
+
+function clubId(n) {
+  return `sr:competitor:${n}`;
+}
+
+function clubName(n) {
+  return `Club ${n}`;
+}
+
+/** 20-team league, stronger (lower id) wins. One pairing per team each round. */
+function leagueRounds({ rounds, startMs, seasonId = 100, goals = 'normal', tournament = 'Premier League', startIndex = 0 } = {}) {
+  const rows = [];
+  let index = startIndex;
+  const n = 20;
+  for (let round = 0; round < rounds; round += 1) {
+    for (let slot = 0; slot < n / 2; slot += 1) {
+      const a = slot + 1;
+      const b = ((slot + round + 1) % (n - 1)) + 2;
+      const home = round % 2 === 0 ? a : b;
+      const away = round % 2 === 0 ? b : a;
+      const homeStrong = home < away;
+      let ftHome;
+      let ftAway;
+      if (goals === 'high') {
+        ftHome = homeStrong ? 4 : 2;
+        ftAway = homeStrong ? 2 : 4;
+      } else if (goals === 'low') {
+        ftHome = homeStrong ? 1 : 0;
+        ftAway = homeStrong ? 0 : 1;
+      } else {
+        ftHome = homeStrong ? 2 : 0;
+        ftAway = homeStrong ? 0 : 1;
+      }
+      rows.push(match(index, {
+        home: clubName(home),
+        away: clubName(away),
+        homeId: clubId(home),
+        awayId: clubId(away),
+        ftHome,
+        ftAway,
+        kickMs: startMs + index * 3_600_000,
+        seasonId,
+        tournament,
+      }));
+      index += 1;
+    }
+  }
+  return { rows, nextIndex: index };
+}
+
+test('similar opponents books the win when the PPG gap is 0.8 or more', () => {
+  const { rows, nextIndex } = leagueRounds({ rounds: 12, startMs: start, seasonId: 200 });
+  const fixture = match(nextIndex, {
+    home: clubName(1),
+    away: clubName(10),
+    homeId: clubId(1),
+    awayId: clubId(10),
+    ftHome: 0,
+    ftAway: 0,
+    kickMs: start + nextIndex * 3_600_000,
+    seasonId: 200,
+    tableSource: 'live',
+    hpos: 1,
+    apos: 10,
+    tableN: 20,
+    odds: { home: 1.33, away: 1.40, 'home-dnb': 1.22, 'dc-1x': 1.22, 'over-25': 1.40, 'btts-yes': 1.30, 'under-35': 1.20 },
+  });
+  const pick = pickSimilarOpponents(fixture, buildIndexes(rows), fixture.kickMs, null);
+  assert.ok(pick, 'expected a pick');
+  assert.equal(pick.market, 'home');
+  assert.equal(pick.strategy, 'similar');
+  assert.equal(pick.backedSide, 'home');
+  assert.equal(pick.nowinLeg, 'win');
+  assert.match(pick.reason, /points-per-game lead/i);
+  const packed = similarGamesFor(buildIndexes(rows), fixture, fixture.homeId, fixture.awayId, fixture.kickMs);
+  const other = similarGamesFor(buildIndexes(rows), fixture, fixture.awayId, fixture.homeId, fixture.kickMs);
+  assert.ok(packed.record.played >= 4);
+  assert.ok(other.record.played >= 4);
+  assert.ok(packed.record.ppg - other.record.ppg >= 0.8 - 1e-9);
+});
+
+test('similar opponents books DNB or DC for the higher-placed side when the PPG gap is small', () => {
+  const { rows, nextIndex } = leagueRounds({ rounds: 12, startMs: start, seasonId: 200 });
+  const fixture = match(nextIndex, {
+    home: clubName(9),
+    away: clubName(11),
+    homeId: clubId(9),
+    awayId: clubId(11),
+    ftHome: 0,
+    ftAway: 0,
+    kickMs: start + nextIndex * 3_600_000,
+    seasonId: 200,
+    tableSource: 'live',
+    hpos: 9,
+    apos: 11,
+    tableN: 20,
+    // No win in band; DNB is in band. Goals stay off because averages are mid.
+    odds: { home: 1.60, away: 1.60, 'home-dnb': 1.24, 'dc-1x': 1.22, 'over-25': 1.60, 'btts-yes': 1.60, 'under-35': 1.40 },
+  });
+  const pick = pickSimilarOpponents(fixture, buildIndexes(rows), fixture.kickMs, null, { order: 'win-safety', ppgGap: 0.8 });
+  assert.ok(pick, 'expected a safety pick');
+  assert.ok(pick.market === 'dnb-home' || pick.market === 'dc-1x', pick.market);
+  assert.equal(pick.backedSide, 'home');
+  assert.equal(pick.nowinLeg, 'safety');
+});
+
+test('similar opponents books Over 2.5 when both similar-opponent records are high scoring', () => {
+  const { rows, nextIndex } = leagueRounds({ rounds: 12, startMs: start, seasonId: 200, goals: 'high' });
+  const fixture = match(nextIndex, {
+    home: clubName(9),
+    away: clubName(11),
+    homeId: clubId(9),
+    awayId: clubId(11),
+    ftHome: 0,
+    ftAway: 0,
+    kickMs: start + nextIndex * 3_600_000,
+    seasonId: 200,
+    tableSource: 'live',
+    hpos: 9,
+    apos: 11,
+    tableN: 20,
+    odds: { home: 1.60, away: 1.60, 'home-dnb': 1.24, 'dc-1x': 1.22, 'over-25': 1.35, 'btts-yes': 1.30, 'under-35': 1.20 },
+  });
+  const pick = pickSimilarOpponents(fixture, buildIndexes(rows), fixture.kickMs, null, { order: 'goals-win-safety', ppgGap: 3 });
+  assert.ok(pick, 'expected a goals pick');
+  assert.equal(pick.market, 'over25');
+  assert.equal(pick.nowinLeg, 'goals');
+});
+
+test('similar opponents books Under 3.5 when both similar-opponent records are low scoring', () => {
+  const { rows, nextIndex } = leagueRounds({ rounds: 12, startMs: start, seasonId: 200, goals: 'low' });
+  const fixture = match(nextIndex, {
+    home: clubName(9),
+    away: clubName(11),
+    homeId: clubId(9),
+    awayId: clubId(11),
+    ftHome: 0,
+    ftAway: 0,
+    kickMs: start + nextIndex * 3_600_000,
+    seasonId: 200,
+    tableSource: 'live',
+    hpos: 9,
+    apos: 11,
+    tableN: 20,
+    odds: { home: 1.60, away: 1.60, 'home-dnb': 1.24, 'over-25': 1.60, 'btts-yes': 1.60, 'under-35': 1.20 },
+  });
+  const pick = pickSimilarOpponents(fixture, buildIndexes(rows), fixture.kickMs, null, { order: 'goals-win-safety', ppgGap: 3 });
+  assert.ok(pick, 'expected an under 3.5 pick');
+  assert.equal(pick.market, 'under35');
+});
+
+test('similar opponents adds last season when the current sample is under 4', () => {
+  const lastStart = Date.parse('2025-08-15T15:00:00.000Z');
+  const currentStart = Date.parse('2026-08-15T15:00:00.000Z');
+  const last = leagueRounds({ rounds: 14, startMs: lastStart, seasonId: 100 });
+  const current = leagueRounds({ rounds: 3, startMs: currentStart, seasonId: 200, startIndex: last.nextIndex });
+  const rows = [...last.rows, ...current.rows];
+  const fixture = match(current.nextIndex, {
+    home: clubName(1),
+    away: clubName(10),
+    homeId: clubId(1),
+    awayId: clubId(10),
+    ftHome: 0,
+    ftAway: 0,
+    kickMs: currentStart + 80 * DAY,
+    seasonId: 200,
+    tableSource: 'live',
+    hpos: 1,
+    apos: 10,
+    tableN: 20,
+    odds: { home: 1.33, 'home-dnb': 1.22, 'over-25': 1.40 },
+  });
+  const packed = similarGamesFor(buildIndexes(rows), fixture, fixture.homeId, fixture.awayId, fixture.kickMs);
+  const currentOnly = packed.games.filter((row) => row.seasonId === 200);
+  if (currentOnly.length < 4) {
+    assert.equal(packed.usedLastSeason, true);
+    assert.ok(packed.games.some((row) => row.seasonId === 100));
+  }
+  const pick = pickSimilarOpponents(fixture, buildIndexes(rows), fixture.kickMs, null);
+  assert.ok(pick);
+  assert.equal(pick.market, 'home');
+});
+
+test('similar opponents skips cup ties and does not book DC on a reconstructed table', () => {
+  const { rows, nextIndex } = leagueRounds({ rounds: 12, startMs: start, seasonId: 200 });
+  const cup = match(nextIndex, {
+    home: clubName(1),
+    away: clubName(10),
+    homeId: clubId(1),
+    awayId: clubId(10),
+    tournament: 'FA Cup',
+    kickMs: start + nextIndex * 3_600_000,
+    seasonId: 200,
+    odds: { home: 1.33, 'dc-1x': 1.22 },
+  });
+  assert.equal(pickSimilarOpponents(cup, buildIndexes(rows), cup.kickMs, null), null);
+
+  const recon = match(nextIndex + 1, {
+    home: clubName(9),
+    away: clubName(11),
+    homeId: clubId(9),
+    awayId: clubId(11),
+    kickMs: start + (nextIndex + 1) * 3_600_000,
+    seasonId: 200,
+    tableSource: 'reconstructed',
+    hpos: 9,
+    apos: 11,
+    tableN: 20,
+    odds: { home: 1.60, away: 1.60, 'home-dnb': 1.60, 'dc-1x': 1.22, 'over-25': 1.60, 'btts-yes': 1.60, 'under-35': 1.40 },
+  });
+  const pick = pickSimilarOpponents(recon, buildIndexes(rows), recon.kickMs, null, { order: 'win-safety', ppgGap: 0.8 });
+  if (pick) assert.notEqual(pick.market, 'dc-1x');
+});
+
+test('similar opponents does not back a side that lost 3 of its last 5', () => {
+  const { rows, nextIndex } = leagueRounds({ rounds: 12, startMs: start, seasonId: 200 });
+  let index = nextIndex;
+  for (let i = 0; i < 5; i += 1) {
+    rows.push(match(index, {
+      home: clubName(1),
+      away: `Cup Side ${i}`,
+      homeId: clubId(1),
+      awayId: clubId(80 + i),
+      ftHome: 0,
+      ftAway: 1,
+      tournament: 'FA Cup',
+      kickMs: start + index * 3_600_000,
+      seasonId: 200,
+    }));
+    index += 1;
+  }
+  const fixture = match(index, {
+    home: clubName(1),
+    away: clubName(10),
+    homeId: clubId(1),
+    awayId: clubId(10),
+    ftHome: 0,
+    ftAway: 0,
+    kickMs: start + index * 3_600_000,
+    seasonId: 200,
+    tableSource: 'live',
+    hpos: 1,
+    apos: 10,
+    tableN: 20,
+    odds: { home: 1.33, 'home-dnb': 1.22, 'dc-1x': 1.22, 'over-25': 1.40, 'btts-yes': 1.30, 'under-35': 1.20 },
+  });
+  const pick = pickSimilarOpponents(fixture, buildIndexes(rows), fixture.kickMs, null);
+  if (pick) {
+    assert.notEqual(pick.market, 'home');
+    assert.notEqual(pick.backedSide, 'home');
+  }
+});
+
+test('similar opponents skips when either similar-opponent sample is under 4', () => {
+  const { rows, nextIndex } = leagueRounds({ rounds: 2, startMs: start, seasonId: 200 });
+  const fixture = match(nextIndex, {
+    home: clubName(1),
+    away: clubName(10),
+    homeId: clubId(1),
+    awayId: clubId(10),
+    kickMs: start + nextIndex * 3_600_000,
+    seasonId: 200,
+    tableSource: 'live',
+    hpos: 1,
+    apos: 10,
+    tableN: 20,
+    odds: { home: 1.33, 'home-dnb': 1.22, 'over-25': 1.35 },
+  });
+  const packed = similarGamesFor(buildIndexes(rows), fixture, fixture.homeId, fixture.awayId, fixture.kickMs);
+  assert.ok(packed.record.played < 4);
+  assert.equal(pickSimilarOpponents(fixture, buildIndexes(rows), fixture.kickMs, null), null);
 });
