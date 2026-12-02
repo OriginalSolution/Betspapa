@@ -13,10 +13,11 @@ const DAY = 86_400_000;
 const now = Date.parse('2026-11-29T06:00:00.000Z');
 
 test('S11–S25 are registered daily Codes strategies with rules', () => {
-  const ids = STRATEGIES.map((row) => row.id);
-  assert.deepEqual(ids.slice(-15), [
+  const extras = [
     'fortress', 'lategoals', 'youth', 'safety', 'bounce', 'congestion', 'sleepers', 'dnb', 'h2h', 'movers', 'nowin', 'totalgoals', 'under25', 'perfect', 'home2plus',
-  ]);
+  ];
+  const ids = STRATEGIES.filter((row) => !String(row.id).startsWith('master-')).map((row) => row.id);
+  assert.deepEqual(ids.slice(-15), extras);
   assert.equal(STRATEGIES.find((row) => row.id === 'fortress').code, 'S11');
   assert.equal(STRATEGIES.find((row) => row.id === 'safety').code, 'S14');
   assert.equal(STRATEGIES.find((row) => row.id === 'bounce').code, 'S15');
@@ -28,10 +29,18 @@ test('S11–S25 are registered daily Codes strategies with rules', () => {
   assert.equal(STRATEGIES.find((row) => row.id === 'perfect').name, 'Perfect record');
   assert.equal(STRATEGIES.find((row) => row.id === 'home2plus').code, 'S25');
   assert.equal(STRATEGIES.find((row) => row.id === 'home2plus').name, 'Home win or 2+');
-  for (const id of ids.slice(-15)) {
+  for (const id of extras) {
     const rules = rulesFor(id);
     assert.ok(rules.some((line) => /standing rule|bottom-3/i.test(line)));
     assert.ok(rules.length >= 2);
+    assert.equal(rules.some((line) => /testing/i.test(line)), false);
+  }
+  const masters = STRATEGIES.filter((row) => String(row.id).startsWith('master-'));
+  assert.ok(masters.some((row) => row.id === 'master-asc' && row.code === 'ASC'));
+  assert.ok(masters.some((row) => row.id === 'master-serious' && row.section === 'master' && row.week === false));
+  for (const row of masters) {
+    const rules = rulesFor(row.id);
+    assert.ok(rules.some((line) => /standing rule|bottom-3/i.test(line)));
     assert.equal(rules.some((line) => /testing/i.test(line)), false);
   }
 });

@@ -606,6 +606,21 @@ const BANKER = [
   { id: 'home2plus', label: 'Home win or 2+' },
 ];
 
+const MASTER_ALERTS = [
+  { id: 'master-asc', label: 'Master · Ascending odds' },
+  { id: 'master-desc', label: 'Master · Descending odds' },
+  { id: 'master-special', label: 'Master · Special markets' },
+  { id: 'master-serious', label: 'Master · Serious leagues only' },
+  { id: 'master-home', label: 'Master · Home win' },
+  { id: 'master-away', label: 'Master · Away win' },
+  { id: 'master-dc', label: 'Master · Double chance' },
+  { id: 'master-dnb', label: 'Master · Draw no bet' },
+  { id: 'master-over25', label: 'Master · Over 2.5' },
+  { id: 'master-under25', label: 'Master · Under 2.5' },
+  { id: 'master-btts', label: 'Master · GG' },
+  { id: 'master-team2plus', label: 'Master · Team 2+' },
+];
+
 function BankerSettings() {
   const { settings, setSetting } = useStore();
   const flip = (id: string, on: boolean) => {
@@ -617,6 +632,16 @@ function BankerSettings() {
       <h2>{playCodeLabel('Banker codes')}</h2>
       <p className="lede">Off until you turn a strategy on. One alert when a code is booked, replaced, or settled. Tapping it opens that code.</p>
       {BANKER.map((row) => (
+        <div className="setting" key={row.id}>
+          <div>
+            <strong>{row.label}</strong>
+            <span>Code booked, replaced, or settled.</span>
+          </div>
+          <Switch on={settings.bankerCodes.includes(row.id)} label={row.label} onChange={(value) => flip(row.id, value)} />
+        </div>
+      ))}
+      <h3 className="settings-sub">Master slips</h3>
+      {MASTER_ALERTS.map((row) => (
         <div className="setting" key={row.id}>
           <div>
             <strong>{row.label}</strong>

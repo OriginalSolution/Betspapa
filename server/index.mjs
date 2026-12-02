@@ -563,6 +563,7 @@ async function handleApi(req, res, url) {
       if (extras.some((id) => !view.strategies?.find((row) => row.id === id)?.today?.parts?.length)) {
         void banker.ensureExtraStrategies();
       }
+      void banker.ensureMasterSlips();
       return;
     }
     if (req.method === 'POST') {

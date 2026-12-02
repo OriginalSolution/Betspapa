@@ -263,6 +263,18 @@ export function weekBookingLine(now: number): string {
   return "Week codes book Mon 00:05 GMT, as soon as prices are up";
 }
 
+export function isMasterStrategyId(id: string | undefined): boolean {
+  return String(id || '').startsWith('master-');
+}
+
+export function masterCards<T extends { id: string }>(items: T[]): T[] {
+  return items.filter((item) => isMasterStrategyId(item.id));
+}
+
+export function regularCards<T extends { id: string }>(items: T[]): T[] {
+  return items.filter((item) => !isMasterStrategyId(item.id));
+}
+
 /** Week view: a strategy shows when it has a week code or a code for today. */
 export function weekCards(view: CodesView): CodeStrategy[] {
   return view.strategies.filter((item) => hasCode(item.week) || hasCode(item.today));
