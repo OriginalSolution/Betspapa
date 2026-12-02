@@ -528,6 +528,10 @@ export function createBanker(options = {}) {
       return { parts: [], empty: `${name} has dailies only. There is no week code.` };
     }
     if (state.empty[key]?.closest) return { parts: [], empty: `0 qualified. Closest miss: ${state.empty[key].closest.match}, ${state.empty[key].closest.reason}.` };
+    if (slot === 'daily' && (isPackedDaily(strategy.id) || strategy.id === AGREE_STRATEGY || strategy.id === STATS_STRATEGY)) {
+      const name = strategyById(strategy.id)?.name || strategy.id;
+      return { parts: [], empty: `0 qualified. Closest miss: ${name}, not enough qualifying games (minimum ${MIN_SLIP_LEGS} picks).` };
+    }
     if (slot === 'daily') return { parts: [], empty: dailyEmpty(id, clock) };
     return { parts: [], empty: weekEmpty(id, clock) };
   }
@@ -801,8 +805,8 @@ export function createBanker(options = {}) {
         const hadLegs = (filtered || []).length || plan.unlocked.some((row) => (row.legs || []).length);
         const closest = hadLegs
           ? { match: strategy, reason: `not enough qualifying games (minimum ${MIN_SLIP_LEGS} picks)` }
-          : emptyClosest;
-        if (closest) state.empty[key] = { closest, at: new Date(clock).toISOString() };
+          : (emptyClosest || { match: strategy, reason: `not enough qualifying games (minimum ${MIN_SLIP_LEGS} picks)` });
+        state.empty[key] = { closest, at: new Date(clock).toISOString() };
         save();
       }
       return [];
@@ -1393,17 +1397,40 @@ export function createBanker(options = {}) {
     const sportyParts = (books?.sportybet?.parts || []).filter((part) => part?.code);
     const footballParts = (books?.footballcom?.parts || []).filter((part) => part?.code);
     const footballByMatches = new Map(footballParts.map((part) => [(part.matches || []).slice().sort().join(','), part]));
-    return sportyParts.map((part) => {
+    const placed = [];
+    for (const part of sportyParts) {
       const ids = new Set(part.matches || []);
-      const used = ids.size ? guarded.filter((leg) => ids.has(leg.eventId)) : guarded;
-      const football = footballByMatches.get([...(part.matches || [])].sort().join(','));
-      return {
+      let used = ids.size ? guarded.filter((leg) => ids.has(leg.eventId)) : guarded;
+      const read = await readCode(request, part.code);
+      if (read.sporty?.ok && read.sporty.legs?.length) {
+        const okKeys = new Set(
+          read.sporty.legs
+            .filter((leg) => leg.open && priceStillOk(undefined, { ...leg, market: leg.market || leg.grade || '' }))
+            .map((leg) => `${leg.eventId}|${leg.marketId}`),
+        );
+        const kept = used.filter((leg) => okKeys.has(`${leg.eventId}|${leg.marketId}`));
+        if (kept.length && kept.length !== used.length) {
+          if (kept.length < MIN_SLIP_LEGS) continue;
+          const again = await bookAll(kept, request, undefined, ['sportybet', 'footballcom']);
+          const retry = (again?.sportybet?.parts || []).find((row) => row?.code);
+          if (!retry?.code) continue;
+          const retryRead = await readCode(request, retry.code);
+          if (!retryRead.sporty?.ok || !(retryRead.sporty.legs || []).every((leg) => leg.open && priceStillOk(undefined, { ...leg, market: leg.market || leg.grade || '' }))) continue;
+          used = kept;
+          part.code = retry.code;
+        } else if (!kept.length) {
+          continue;
+        }
+      }
+      const football = footballByMatches.get([...(ids)].sort().join(','));
+      placed.push({
         code: part.code,
         football: Boolean(football?.code),
         footballCode: football?.code || '',
         legs: used.map(toAgreeStoredLeg),
-      };
-    }).filter((row) => row.code && row.legs.length);
+      });
+    }
+    return placed.filter((row) => row.code && row.legs.length);
   }
 
   async function withTimeout(promise, ms, label) {
@@ -1631,7 +1658,7 @@ export function createBanker(options = {}) {
   }
 
 
-  const FORCE_REBOOK_STAMP = 'cap-150-2026-12-02-c';
+  const FORCE_REBOOK_STAMP = 'floor-drift-2026-12-02';
 
   async function rebookAllUnstarted() {
     if (!bookEnabled || !request) return false;
@@ -1682,6 +1709,7 @@ export function createBanker(options = {}) {
       await ensureFormHistories(clock);
       await repackOpenSlots();
       if (state.forceRebookStamp !== FORCE_REBOOK_STAMP) {
+        await readUnstarted(clock);
         const done = await rebookAllUnstarted();
         if (done !== false) {
           state.forceRebookStamp = FORCE_REBOOK_STAMP;

@@ -301,8 +301,39 @@ test('a share code is shown only when the readback is the Banker markets', () =>
       }],
     },
   });
-  assert.equal(plain.ok, false);
+  assert.equal(plain.ok, true);
+  assert.equal(plain.legs[0].grade, 'home');
+  const unknown = parseShare('APWHWQ', {
+    bizCode: 10000,
+    data: {
+      shareCode: 'APWHWQ',
+      outcomes: [{
+        eventId: 'sr:match:9',
+        homeTeamName: 'Nantes',
+        awayTeamName: 'Grenoble',
+        matchStatus: 'Not start',
+        markets: [{ id: '99999', outcomes: [{ id: '1', desc: 'Home', odds: '1.4', isActive: 1 }] }],
+      }],
+    },
+  });
+  assert.equal(unknown.ok, false);
   assert.equal(sameSelections(good.legs, good.legs), true);
+  const dnb = parseShare('FC1CK4', {
+    bizCode: 10000,
+    data: {
+      shareCode: 'FC1CK4',
+      outcomes: [{
+        eventId: 'sr:match:9',
+        homeTeamName: 'PAE PS Kalamata',
+        awayTeamName: 'PAOK',
+        matchStatus: 'Not start',
+        markets: [{ id: '11', outcomes: [{ id: '5', desc: 'Away', odds: '1.16', isActive: 1 }] }],
+      }],
+    },
+  });
+  assert.equal(dnb.ok, true);
+  assert.equal(dnb.legs[0].grade, 'dnb-away');
+  assert.equal(dnb.legs[0].odds, 1.16);
 });
 
 test('seed codes are read back and a refresh never books', async () => {

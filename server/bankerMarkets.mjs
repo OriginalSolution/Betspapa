@@ -158,15 +158,27 @@ export function sideOf(desc, outcomeId) {
 }
 
 /** Grade key used by the results tracker. Empty when this is not a Banker market. */
-export function gradeKey(marketId, side, specifier = '') {
+export function gradeKey(marketId, side, specifier = '', desc = '') {
   const id = String(marketId);
   const line = String(specifier || '');
+  const text = String(desc || '').toLowerCase();
+  const under = text.includes('under');
   if (id === '60100') return side === 'A' ? '2up-away' : '2up-home';
   if (id === '60200') return side === 'A' ? '1up-away' : '1up-home';
-  if (id === '18' && line.includes('1.5')) return 'over15';
-  if (id === '18') return 'over25';
-  if (id === '19') return 'home-over15';
-  if (id === '20') return 'away-over15';
+  if (id === '1') return side === 'A' ? 'away' : side === 'H' ? 'home' : 'draw';
+  if (id === '11') return side === 'A' ? 'dnb-away' : 'dnb-home';
+  if (id === '10') {
+    if (text.includes('x2') || text.includes('away or draw')) return 'dc-x2';
+    if (text.includes('12') || text.includes('home or away')) return 'dc-12';
+    if (text.includes('1x') || text.includes('home or draw')) return 'dc-1x';
+    return '';
+  }
+  if (id === '857') return 'draw-or-under25';
+  if (id === '18' && line.includes('3.5')) return under ? 'under35' : 'over35';
+  if (id === '18' && line.includes('1.5')) return under ? 'under15' : 'over15';
+  if (id === '18') return under ? 'under25' : 'over25';
+  if (id === '19') return line.includes('0.5') ? 'home-score' : 'home-over15';
+  if (id === '20') return line.includes('0.5') ? 'away-score' : 'away-over15';
   if (id === '16') return side === 'A' ? 'ah-1-away' : 'ah-1-home';
   if (id === '800054') return 'outside-box';
   return '';
