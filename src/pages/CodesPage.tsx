@@ -14,7 +14,10 @@ import {
   gmtClock,
   gmtDay,
   hasCode,
+  isMasterStrategyId,
   ladderDays,
+  masterCards,
+  regularCards,
   mixText,
   oddsText,
   oddsTitle,
@@ -307,6 +310,11 @@ export function CodesPage() {
   const now = Date.now();
   const weekShown = data ? weekCards(data) : [];
   const dailyShown = data && selected ? dailyCards(data, selected) : [];
+  const weekMaster = masterCards(weekShown);
+  const weekRegular = regularCards(weekShown);
+  const dailyMaster = dailyShown.filter((row) => isMasterStrategyId(row.strategy.id));
+  const dailyRegular = dailyShown.filter((row) => !isMasterStrategyId(row.strategy.id));
+  const regularStrategyCount = (data?.strategies || []).filter((item) => !isMasterStrategyId(item.id)).length;
   const quiet = !!data?.reading;
 
   return (
@@ -338,7 +346,40 @@ export function CodesPage() {
           {!quiet && weekShown.filter((item) => hasCode(item.week)).length === 0 && (
             <NextBooking line={weekBookingLine(now)} none title="No codes right now" />
           )}
-          {weekShown.map((item) => {
+          {weekMaster.length > 0 && <h2 className="code-section-title">Master slips</h2>}
+          {weekMaster.map((item) => {
+            const part = hasCode(item.week) ? item.week.parts[0] : undefined;
+            return (
+              <article className="code-card" key={item.id}>
+                <Link to={`/codes/${item.id}`} className="code-card-main">
+                  <i>{item.code}</i>
+                  <div>
+                    <strong>{playCodeLabel(item.name)}</strong>
+                    {part && (
+                      <span title={oddsTitle(part.totalOdds)}>{codeText(part, item.week.parts.length > 1 ? ` · +${item.week.parts.length - 1} more code` : '')}</span>
+                    )}
+                    {part?.highRisk && <em>HIGH RISK</em>}
+                  </div>
+                </Link>
+                {part && (canSeeCode(part.code, part.firstKick) ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />)}
+                {item.week.parts.slice(1).map((extra, index) => (
+                  <div className="code-today" key={extra.code}>
+                    <span>Part {index + 2}{extra.tier ? ` · ${playShotTier(extra.tier)}` : ''} · {extra.legCount} legs</span>
+                    {canSeeCode(extra.code, extra.firstKick) ? <CodeCopy code={extra.code} link={extra.link} /> : <EarlyCode code={extra.code} firstKick={extra.firstKick} />}
+                  </div>
+                ))}
+                {part?.highRisk && <p className="code-risk code-risk-tight"><span>{part.highRiskWhy}. {data.warning}</span></p>}
+                {hasCode(item.today) && (
+                  <div className="code-today">
+                    <span>Today</span>
+                    <SlotLine slot={item.today} />
+                  </div>
+                )}
+              </article>
+            );
+          })}
+          {weekRegular.length > 0 && weekMaster.length > 0 && <h2 className="code-section-title">Strategies</h2>}
+          {weekRegular.map((item) => {
             const part = hasCode(item.week) ? item.week.parts[0] : undefined;
             return (
               <article className="code-card" key={item.id}>
@@ -386,10 +427,35 @@ export function CodesPage() {
             })}
           </div>
           <p className="code-when">{gmtDay(selected).toUpperCase()} · up to 50 legs per slip · target {data.target}+</p>
-          {!quiet && dailyShown.length < data.strategies.length && (
-            <NextBooking line={bookingLine(now, selected)} none={dailyShown.length === 0} title={`No codes for ${gmtDay(selected)} yet`} />
+          {!quiet && dailyRegular.length < regularStrategyCount && (
+            <NextBooking line={bookingLine(now, selected)} none={dailyRegular.length === 0 && dailyMaster.length === 0} title={`No codes for ${gmtDay(selected)} yet`} />
           )}
-          {dailyShown.map(({ strategy: item, slot }) => {
+          {dailyMaster.length > 0 && <h2 className="code-section-title">Master slips</h2>}
+          {dailyMaster.map(({ strategy: item, slot }) => {
+            const part = slot.parts[0];
+            return (
+              <article className="code-card" key={item.id}>
+                <Link to={`/codes/${item.id}`} className="code-card-main">
+                  <i>{item.code}</i>
+                  <div>
+                    <strong>{playCodeLabel(item.name)}</strong>
+                    {part && <span title={oddsTitle(part.totalOdds)}>{codeText(part, part.status === 'lost' ? ` · lost (${part.settled} of ${part.legCount} settled)` : part.status === 'won' ? ' · won' : '')}</span>}
+                    {part?.highRisk && <em>HIGH RISK</em>}
+                  </div>
+                </Link>
+                {part && (canSeeCode(part.code, part.firstKick) ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />)}
+                {slot.parts.slice(1).map((extra, index) => (
+                  <div className="code-today" key={extra.code}>
+                    <span>Part {index + 2}{extra.tier ? ` · ${playShotTier(extra.tier)}` : ''} · {extra.legCount} legs</span>
+                    {canSeeCode(extra.code, extra.firstKick) ? <CodeCopy code={extra.code} link={extra.link} /> : <EarlyCode code={extra.code} firstKick={extra.firstKick} />}
+                  </div>
+                ))}
+                {part?.highRisk && <p className="code-risk code-risk-tight"><span>{part.highRiskWhy}. {data.warning}</span></p>}
+              </article>
+            );
+          })}
+          {dailyRegular.length > 0 && dailyMaster.length > 0 && <h2 className="code-section-title">Strategies</h2>}
+          {dailyRegular.map(({ strategy: item, slot }) => {
             const part = slot.parts[0];
             return (
               <article className="code-card" key={item.id}>
@@ -432,7 +498,35 @@ export function CodesPage() {
       {segment === 'record' && data && (
         <div className="code-list">
           <p className="code-when">{recordingSince(data.record.since)}. This week and each day show won, lost, void, and the hit rate of decided legs, so strategies can be compared day by day and week by week. Graded from Sportradar, cross-checked with the share readback. A mismatch is flagged and does not change the result. Each strategy is split by the side its legs back; goal lines by the side stronger on home and away form.</p>
-          {data.record.strategies.map((row) => {
+          {data.record.strategies.some((row) => isMasterStrategyId(row.id) && (recordHasLegs(row.week || row) || (row.days || []).some((day) => recordHasLegs(day)))) && (
+            <h2 className="code-section-title">Master slips</h2>
+          )}
+          {data.record.strategies.filter((row) => isMasterStrategyId(row.id)).map((row) => {
+            const name = data.strategies.find((item) => item.id === row.id);
+            const week = row.week || row;
+            const days = (row.days || []).filter((day) => recordHasLegs(day));
+            if (!recordHasLegs(week) && days.length === 0) return null;
+            return (
+              <article className="code-card" key={row.id}>
+                <div>
+                  <strong>{playCodeLabel(name?.name || row.id)}</strong>
+                  <span>This week{row.week?.label ? ` · ${row.week.label}` : ''}: {recordLine(week)}</span>
+                </div>
+                {days.length > 0 && (
+                  <ul className="code-record-days">
+                    {days.map((day) => (
+                      <li key={day.id}><span>{gmtDay(day.id)}</span> {recordLine(day)}</li>
+                    ))}
+                  </ul>
+                )}
+                <StrategySplit split={row.split} />
+              </article>
+            );
+          })}
+          {data.record.strategies.some((row) => !isMasterStrategyId(row.id)) && (
+            <h2 className="code-section-title">Strategies</h2>
+          )}
+          {data.record.strategies.filter((row) => !isMasterStrategyId(row.id)).map((row) => {
             const name = data.strategies.find((item) => item.id === row.id);
             const week = row.week || row;
             const days = (row.days || []).filter((day) => recordHasLegs(day));

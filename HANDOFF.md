@@ -129,6 +129,17 @@ The shared Codes booking path (`filterCodesLegs`) attaches league tables at book
 
 The Codes tab reads `GET /api/codes`. Booking is inside the API process (`server/banker.mjs`), not a separate cron. Week codes are built Sunday 21:00 GMT. Dailies are built at 21:00 GMT the day before. A refresh only reads codes back. It does not book.
 
+**Master slips** (Codes tab section, above the strategy boards). These pool today’s unstarted legs from every strategy, then publish grouped boards. A match never appears twice on one master slip. When the same match is booked on several markets across strategies, the market boards keep each market on its own slip, the ascending-odds slip keeps the shortest price, and the descending-odds slip keeps the longest price. Duplicate event+market picks across strategies keep the shortest price. All standing rules apply. Boards are packed at 5–50 picks and re-packed as earlier games kick off. Strategy ids are `master-` plus the board suffix (`master-asc`, `master-over25`, and so on). Empty market boards stay off the list. Records for each master board sit with the other record cards.
+
+1. By market: one board per market family (Home win, Away win, Double chance, Draw no bet, Over 2.5, Under 2.5, Over 1.5, Under 1.5, Over 3.5, Under 3.5, GG, NG, Team 2+, Team to score, 2UP, Draw or under 2.5, Draw in either half, First-half over 0.5, Second-half over 0.5, First-half over 1.5, Second-half over 1.5). A market board is published only when at least 5 unique matches qualify.
+2. Ascending odds: every pooled unique-match pick, lowest odds first, packed into 50-tip slips.
+3. Descending odds: highest odds first, packed into 50-tip slips.
+4. Special markets: market families with fewer than 5 unique matches, combined into one board. Still needs at least 5 unique matches to publish.
+5. Serious leagues only: senior top flights only: England’s Premier League and Championship; Spain’s LaLiga; Italy’s Serie A; Germany’s Bundesliga; France’s Ligue 1; the Netherlands’ Eredivisie; Portugal’s Primeira Liga; the UEFA Champions League, Europa League and Conference League; and the other senior top flights already used in the standing rule (Scottish Premiership, Super Lig, Belgian Pro League, Liga MX, Liga Profesional, Primera División, Brasileirão, and MLS). Women’s, youth, reserve, friendly and lower-tier games are left off. A name such as “K-League 1 Championship Round” is not treated as the English Championship.
+
+Master slips are dailies only. They are booked from already-published strategy legs (`server/masterSlips.mjs`, `ensureMasterSlips` in `server/banker.mjs`), not from a fresh scan. This Codes section is not the same as the 80%+ Master Slip on Picks.
+
+
 SportyBet and Football.com only. Parts of at least 5 and at most 50, each with its own copy button. If fewer than 5 games qualify, the board shows no slip. Never invent a code. Never call Predict2u. Betway is not used. A blacklisted team, competition, or market is hidden on that phone. Youth, reserve, women, and simulated matches are skipped.
 
 | Id | Name | Own rules |

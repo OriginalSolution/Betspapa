@@ -8,6 +8,7 @@ import { STANDING_RULE } from './standingsFilter.mjs';
 import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
 import { MIN_SLIP_RULE } from './packSlips.mjs';
 import { isExtraStrategy, rulesForExtra } from './extraStrategies.mjs';
+import { allMasterBoards, isMasterStrategy, rulesForMaster } from './masterSlips.mjs';
 
 /** Week codes book at 00:05 GMT on Monday for the Monday–Sunday week that has just started. */
 export const WEEK_BOOK_WEEKDAY = 1;
@@ -142,6 +143,7 @@ export const STRATEGIES = [
   { id: 'under25', code: 'S23', name: 'Under 2.5 filter', week: false },
   { id: 'perfect', code: 'S24', name: 'Perfect record', week: false },
   { id: 'home2plus', code: 'S25', name: 'Home win or 2+', week: false },
+  ...allMasterBoards(),
 ];
 
 export function strategyById(id) {
@@ -286,6 +288,7 @@ export function rulesFor(id) {
     ];
   }
   if (isExtraStrategy(id)) return rulesForExtra(id);
+  if (isMasterStrategy(id)) return rulesForMaster(id);
   if (id === 'leaguestats') {
     return [
       STANDING_RULE,
