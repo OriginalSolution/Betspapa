@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CODES_PART, MIN_SLIP_LEGS, hasDuplicateEvents, packCleanParts, planPackedRebook, slipHasStarted } from './packSlips.mjs';
+import { CODES_PART, MIN_SLIP_LEGS, hasDuplicateEvents, packCleanParts, planPackedRebook, slipHasStarted, shouldPublishEmpty } from './packSlips.mjs';
 
 const leg = (eventId, market = 'over15', kickMs = 0) => ({ eventId, market, kickMs });
 
@@ -162,4 +162,12 @@ test('the shared Codes filter drops a top-5 clash and an over-cap price', () => 
   assert.deepEqual(result.legs.map((leg) => `${leg.eventId}|${leg.market}`), ['sr:match:2|over15']);
   assert.equal(result.standingDropped.length, 1);
   assert.equal(result.oddsDropped.length, 1);
+});
+
+test('an open board is not emptied during a rebuild that has not finished evaluating', () => {
+  assert.equal(shouldPublishEmpty({ unlockedCount: 1, filteredCount: 0, desiredCount: 0, confirmEmpty: false }), false);
+  assert.equal(shouldPublishEmpty({ unlockedCount: 1, filteredCount: 0, desiredCount: 0, confirmEmpty: true }), true);
+  assert.equal(shouldPublishEmpty({ unlockedCount: 1, filteredCount: 3, desiredCount: 6, confirmEmpty: false }), true);
+  assert.equal(shouldPublishEmpty({ unlockedCount: 0, filteredCount: 0, desiredCount: 0, confirmEmpty: true }), true);
+  assert.equal(shouldPublishEmpty({ unlockedCount: 1, filteredCount: 8, desiredCount: 8, confirmEmpty: false }), false);
 });

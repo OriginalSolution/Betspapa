@@ -141,3 +141,12 @@ export function planPackedRebook(rows, freshLegs, { now = Date.now(), size = COD
   const unchanged = packedSignature(groups) === packedSignature(current) && fresh.length === 0;
   return { locked, unlocked, fresh, groups, unchanged };
 }
+
+/** Keep current unstarted codes unless this pass fully evaluated and failed the 5-pick minimum. */
+export function shouldPublishEmpty({ unlockedCount = 0, filteredCount = 0, desiredCount = 0, confirmEmpty = false } = {}) {
+  if (filteredCount >= MIN_SLIP_LEGS) return false;
+  if (unlockedCount && !confirmEmpty && desiredCount === 0) return false;
+  if (desiredCount > 0 && filteredCount < MIN_SLIP_LEGS) return true;
+  if (unlockedCount && confirmEmpty) return true;
+  return !unlockedCount;
+}

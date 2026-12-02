@@ -71,7 +71,7 @@ import {
 } from './extraStrategies.mjs';
 import { loadDaySnapshots } from './oddsSnapshots.mjs';
 import { teamUid } from './occurrence.mjs';
-import { hasDuplicateEvents, packCleanParts, CODES_PART, MIN_SLIP_LEGS, planPackedRebook, slipHasStarted } from './packSlips.mjs';
+import { hasDuplicateEvents, packCleanParts, CODES_PART, MIN_SLIP_LEGS, planPackedRebook, slipHasStarted, shouldPublishEmpty } from './packSlips.mjs';
 import { isMasterStrategy, collectSourceLegs, buildMasterGroups } from './masterSlips.mjs';
 import { filterCodesLegs } from './codesFilters.mjs';
 import { guardPublishedLegs } from './slipValidator.mjs';
@@ -762,7 +762,7 @@ export function createBanker(options = {}) {
    * Book or rebook one strategy slot: fill open slips to 50 before starting
    * another, and replace unstarted leftover slips with fuller share codes of at least 5 tips.
    */
-  async function commitPacked({ strategy, slot, id, weekId, desired, emptyClosest, placeGroup, cap = null, extraFields = {}, force = false }) {
+  async function commitPacked({ strategy, slot, id, weekId, desired, emptyClosest, placeGroup, cap = null, extraFields = {}, force = false, confirmEmpty = false }) {
     const key = slotKey(strategy, slot, id);
     const clock = now();
     const live = liveRowsForKey(key);
@@ -783,6 +783,13 @@ export function createBanker(options = {}) {
     const plan = planPackedRebook(cleanedLive, filtered, { now: clock, size: CODES_PART });
     const stripped = live.some((row, index) => (cleanedLive[index]?.legs || []).length !== (row.legs || []).length);
     if (!plan.locked.length && !plan.groups.some((group) => group.length)) {
+      const publishEmpty = shouldPublishEmpty({
+        unlockedCount: plan.unlocked.length,
+        filteredCount: (filtered || []).length,
+        desiredCount: (desired || []).length,
+        confirmEmpty: Boolean(confirmEmpty),
+      });
+      if (!publishEmpty) return [];
       if (plan.unlocked.length || !(state.order[key] || []).length) {
         for (const old of plan.unlocked) {
           const row = state.codes[old.code] || old;
@@ -890,6 +897,7 @@ export function createBanker(options = {}) {
       extraFields: isUnder45Strategy(strategy) ? { rulesVersion: U45_RULES } : {},
       placeGroup: (group) => place(strategy, group, strategy === 'capped' ? 1.45 : null),
       force: Boolean(opts.force),
+      confirmEmpty: true,
     });
   }
 
@@ -1443,6 +1451,7 @@ export function createBanker(options = {}) {
       emptyClosest: open.length ? null : { match: 'Both teams agree', reason: 'no bookable legs on the board' },
       placeGroup: (group) => placeAgree(group),
       force: Boolean(opts.force),
+      confirmEmpty: fixtures.length > 0,
     });
   }
 
@@ -1528,6 +1537,7 @@ export function createBanker(options = {}) {
       emptyClosest: emptyWhy,
       placeGroup: (group) => placeAgree(group),
       force: Boolean(opts.force),
+      confirmEmpty: fixtures.length > 0,
     });
   }
 
@@ -1553,6 +1563,7 @@ export function createBanker(options = {}) {
       extraFields: strategyId === 'under25' ? { rulesVersion: UNDER25_RULES } : {},
       placeGroup: (group) => placeAgree(group),
       force: Boolean(opts.force),
+      confirmEmpty: Boolean(opts.confirmEmpty),
     });
   }
 
@@ -1563,8 +1574,9 @@ export function createBanker(options = {}) {
     const id = day || dueDaily(clock) || isoDay(clock);
     const pool = collectSourceLegs(Object.values(state.codes || {}), { day: id, now: clock });
     const groups = buildMasterGroups(pool);
+    const confirm = { ...opts, confirmEmpty: Boolean(opts.confirmEmpty) || pool.length > 0 };
     for (const board of groups) {
-      await bookPackedDaily(board.id, id, board.parts.length ? board.legs : [], board.empty, opts);
+      await bookPackedDaily(board.id, id, board.parts.length ? board.legs : [], board.empty, confirm);
     }
   }
 
@@ -1611,15 +1623,15 @@ export function createBanker(options = {}) {
         log.error?.(`[codes] ${row.id}: ${error instanceof Error ? error.message : error}`);
         picked = { picks: [], skipped: [], notes: [] };
       }
-      await bookPackedDaily(row.id, id, picked.picks || [], extraSkipWhy(picked, row.name), opts);
+      await bookPackedDaily(row.id, id, picked.picks || [], extraSkipWhy(picked, row.name), { ...opts, confirmEmpty: fixtures.length > 0 });
       combined.push(...(picked.picks || []));
     }
     const safety = buildSafetySlip(combined);
-    await bookPackedDaily('safety', id, safety, safety.length ? '' : 'no 90%+ legs from Fortress home, Late goals, or Women’s & youth', opts);
+    await bookPackedDaily('safety', id, safety, safety.length ? '' : 'no 90%+ legs from Fortress home, Late goals, or Women’s & youth', { ...opts, confirmEmpty: fixtures.length > 0 });
   }
 
 
-  const FORCE_REBOOK_STAMP = 'cap-150-2026-12-02-b';
+  const FORCE_REBOOK_STAMP = 'cap-150-2026-12-02-c';
 
   async function rebookAllUnstarted() {
     if (!bookEnabled || !request) return false;
