@@ -31,11 +31,13 @@ test('a home or away win above 1.45 is rejected, and 2UP is not treated as a win
   assert.equal(priceInRange('home', 1.45), true);
   assert.equal(priceInRange('home', 1.46), false);
   assert.equal(priceInRange('away', 1.46), false);
-  assert.equal(priceAllowed('2up-home', 1.8), true);
+  assert.equal(priceAllowed('2up-home', 1.5), true);
+  assert.equal(priceAllowed('2up-home', 1.51), false);
+  assert.equal(priceAllowed('2up-home', 1.66), false);
   assert.equal(priceAllowed('1up-away', 1.18), true);
   const result = inspectSlip([
     futureLeg({ eventId: 'sr:match:1', market: 'home', odds: 1.46 }),
-    futureLeg({ eventId: 'sr:match:2', market: '2up-home', odds: 1.8 }),
+    futureLeg({ eventId: 'sr:match:2', market: '2up-home', odds: 1.42 }),
   ], { kind: 'share' });
   assert.equal(result.legs.length, 1);
   assert.equal(result.legs[0].market, '2up-home');

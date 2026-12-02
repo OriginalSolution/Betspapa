@@ -24,6 +24,8 @@ export const READBACK_FROM_HOUR = 6;
 export const READBACK_TO_HOUR = 23;
 export const READBACK_EVERY_MS = 60 * 60 * 1000;
 export const READBACK_BEFORE_KO_MS = 30 * 60 * 1000;
+/** Unstarted slips are re-read against live SportyBet prices at least this often, then rebooked if a leg has left its band. */
+export const DRIFT_CHECK_EVERY_MS = 15 * 60 * 1000;
 
 /** The refresh button only reads codes back. It never books. */
 export const MANUAL_REFRESH = 'readback';

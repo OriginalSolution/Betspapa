@@ -13,6 +13,7 @@ import {
   HIGH_RISK_UNDER,
   HIGH_RISK_WARNING,
   ODDS_LABEL,
+  DRIFT_CHECK_EVERY_MS,
   READBACK_BEFORE_KO_MS,
   READBACK_EVERY_MS,
   READBACK_FROM_HOUR,
@@ -79,7 +80,7 @@ import { hasLeagueTable } from './standingsFilter.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
 import { bookShare, readCode, readDesk, sameSelections } from './bankerRead.mjs';
-import { assemble, priceStillOk, productOdds } from './bankerRules.mjs';
+import { assemble, priceStillOk, productOdds, unstartedLegOutsideBand } from './bankerRules.mjs';
 import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
 
 function isPackedDaily(id) {
@@ -647,12 +648,33 @@ export function createBanker(options = {}) {
 
   async function readAll() {
     ensureSeed();
-    const rows = Object.values(state.codes).filter((row) => !row.superseded && row.strategy !== AGREE_STRATEGY);
+    const rows = Object.values(state.codes).filter((row) => !row.superseded);
     await mapPool(rows, 3, (row) => readOne(row));
     state.readAt = new Date(now()).toISOString();
+    state.driftReadAt = state.readAt;
     state.ready = true;
     syncResults();
     save();
+  }
+
+  function unstartedRows(clock = now()) {
+    return Object.values(state.codes).filter((row) => {
+      if (!row || row.superseded || row.seed || row.frozen || !row.code) return false;
+      if (row.firstKick && row.firstKick <= clock) return false;
+      return true;
+    });
+  }
+
+  async function readUnstarted(clock = now()) {
+    const rows = unstartedRows(clock);
+    if (rows.length) await mapPool(rows, 3, (row) => readOne(row));
+    state.driftReadAt = new Date(clock).toISOString();
+  }
+
+  function driftDue(clock) {
+    const last = Date.parse(state.driftReadAt || state.readAt || '');
+    if (!Number.isFinite(last)) return true;
+    return clock - last >= DRIFT_CHECK_EVERY_MS;
   }
 
   function syncResults() {
@@ -985,16 +1007,33 @@ export function createBanker(options = {}) {
 
   async function rebookDrifted() {
     if (!bookEnabled) return;
+    const clock = now();
+    const events = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
+    const oddsByEvent = new Map((events || []).map((event) => [event.eventId, event.odds || {}]));
     const seen = new Set();
+    const packedDays = new Set();
+    const masterDays = new Set();
+
     for (const row of Object.values(state.codes)) {
       if (!row.readOk || row.frozen || row.seed || row.superseded) continue;
-      if (row.strategy === 'outsidebox' || isPackedDaily(row.strategy)) continue;
-      if (row.firstKick && row.firstKick <= now()) {
+      if (row.strategy === 'outsidebox') continue;
+      if (row.firstKick && row.firstKick <= clock) {
         row.frozen = true;
         continue;
       }
-      const bad = (row.legs || []).filter((leg) => !leg.open || !priceStillOk(row.strategy, leg, row.cap || 1.45));
+      const eventOddsOf = (leg) => oddsByEvent.get(leg.eventId) || oddsByEvent.get(leg.id) || null;
+      const bad = (row.legs || []).filter((leg) => unstartedLegOutsideBand(leg, {
+        strategy: row.strategy,
+        cap: row.cap || 1.45,
+        now: clock,
+        eventOdds: eventOddsOf(leg),
+      }));
       if (!bad.length) continue;
+      if (isPackedDaily(row.strategy)) {
+        if (row.day) packedDays.add(row.day);
+        if (isMasterStrategy(row.strategy) && row.day) masterDays.add(row.day);
+        continue;
+      }
       const key = slotKey(row.strategy, row.slot, row.slot === 'week' ? row.week : row.day);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -1055,6 +1094,18 @@ export function createBanker(options = {}) {
         };
         rememberNotice(state.codes[placed.code], 'rebooked');
       }
+      if (row.day) masterDays.add(row.day);
+      if (row.slot === 'daily' && row.day) packedDays.add(row.day);
+    }
+
+    const days = new Set([...packedDays, ...masterDays]);
+    for (const day of days) {
+      if (packedDays.has(day)) {
+        await queuedBothAgree(day);
+        await queuedLeagueStats(day);
+        await queuedExtraStrategies(day);
+      }
+      await queuedMasterSlips(day);
     }
   }
 
@@ -1577,6 +1628,7 @@ export function createBanker(options = {}) {
       }
       const clock = now();
       if (!state.ready || readDue(clock)) await readAll();
+      else if (driftDue(clock)) await readUnstarted(clock);
       await ensureFormHistories(clock);
       await repackOpenSlots();
       const week = dueWeek(clock);

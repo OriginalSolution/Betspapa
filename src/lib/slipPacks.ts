@@ -18,22 +18,22 @@ const RANGES: Record<string, { min: number; max?: number; exclusive?: boolean }>
   under15: { min: 1.2, max: 1.3 },
   over25: { min: 1.2, max: 1.49 },
   under25: { min: 1.2, max: 1.49 },
-  over35: { min: 1.2, max: 1.6 },
+  over35: { min: 1.2, max: 1.5 },
   under35: { min: 1.18, max: 1.25 },
   btts: { min: 1.18, max: 1.45 },
   'btts-no': { min: 1.2, max: 1.49 },
   'home-score': { min: 1.18, max: 1.3 },
   'away-score': { min: 1.18, max: 1.3 },
   'fh-over05': { min: 1.18, max: 1.25 },
-  'fh-over15': { min: 1.2, max: 1.8, exclusive: true },
+  'fh-over15': { min: 1.2, max: 1.5 },
   'sh-over05': { min: 1.18, max: 1.25 },
   'dc-12': { min: 1.18, max: 1.25 },
-  '2up-home': { min: 1.18 },
-  '2up-away': { min: 1.18 },
-  '1up-home': { min: 1.18 },
-  '1up-away': { min: 1.18 },
-  'draw-or-under25': { min: 1.18 },
-  'draw-either-half': { min: 1.18 },
+  '2up-home': { min: 1.18, max: 1.5 },
+  '2up-away': { min: 1.18, max: 1.5 },
+  '1up-home': { min: 1.18, max: 1.5 },
+  '1up-away': { min: 1.18, max: 1.5 },
+  'draw-or-under25': { min: 1.18, max: 1.5 },
+  'draw-either-half': { min: 1.18, max: 1.5 },
 };
 
 export const PART_SIZE = 50;
@@ -67,11 +67,14 @@ export type GradedLeg = BuilderLeg & {
   ht: string | null;
 };
 
+const HARD_CAP = 1.5;
+
 export function priceAllowed(market: string, odds: number, _exception = false): boolean {
   const range = RANGES[market];
   if (!range || !Number.isFinite(odds) || odds <= 1) return false;
+  if (odds > HARD_CAP + 1e-9) return false;
   if (odds + 1e-9 < range.min) return false;
-  if (range.max == null) return true;
+  if (range.max == null) return odds <= HARD_CAP + 1e-9;
   if (range.exclusive) return odds < range.max - 1e-9;
   return odds <= range.max + 1e-9;
 }
