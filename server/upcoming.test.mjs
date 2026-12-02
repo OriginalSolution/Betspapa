@@ -155,3 +155,13 @@ test('overlayLive drops long-finished kept rows and lets the live list win', () 
   assert.deepEqual(merged.map((event) => event.eventId), ['b']);
   assert.deepEqual(merged[0].odds, { home: 1.35, gg: 1.8 });
 });
+
+test('parseOdds reads European handicap Home (1:0) and Away (0:1)', () => {
+  const odds = parseOdds([
+    { id: '14', specifier: 'hcp=1:0', outcomes: [{ id: '1711', desc: 'Home (1:0)', odds: '1.58' }, { id: '1712', desc: 'Draw (1:0)', odds: '4.10' }, { id: '1713', desc: 'Away (1:0)', odds: '5.00' }] },
+    { id: '14', specifier: 'hcp=0:1', outcomes: [{ id: '1711', desc: 'Home (0:1)', odds: '5.20' }, { id: '1713', desc: 'Away (0:1)', odds: '1.42' }] },
+    { id: '14', specifier: 'hcp=2:0', outcomes: [{ id: '1711', desc: 'Home (2:0)', odds: '1.10' }] },
+  ]);
+  assert.equal(odds['hcp10-home'], 1.58);
+  assert.equal(odds['hcp01-away'], 1.42);
+});

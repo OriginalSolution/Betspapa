@@ -34,6 +34,7 @@ export const EXTRA_STRATEGIES = [
   { id: 'perfect', code: 'S24', name: 'Perfect record', week: false },
   { id: 'home2plus', code: 'S25', name: 'Home win or 2+', week: false },
   { id: 'similar', code: 'S26', name: 'Similar opponents', week: false },
+  { id: 'handicap', code: 'S27', name: 'Handicap balance', week: false },
 ];
 
 export const EXTRA_BY_ID = new Map(EXTRA_STRATEGIES.map((row) => [row.id, row]));
@@ -56,6 +57,7 @@ export const SHIPPED_EXTRA = [
   { id: 'perfect', code: 'S24', name: 'Perfect record', week: false },
   { id: 'home2plus', code: 'S25', name: 'Home win or 2+', week: false },
   { id: 'similar', code: 'S26', name: 'Similar opponents', week: false },
+  { id: 'handicap', code: 'S27', name: 'Handicap balance', week: false },
 ];
 export const SHIPPED_EXTRA_IDS = SHIPPED_EXTRA.map((row) => row.id);
 export const SAFETY_PARENTS = ['fortress', 'lategoals', 'youth'];
@@ -114,6 +116,7 @@ export function under25OpenLegs(row, now = Date.now()) {
 
 export function extraOddsKey(market) {
   if (market === 'sh-over15') return 'sh-over-15';
+  if (market === 'hcp10-home' || market === 'hcp01-away') return market;
   return oddsKeyFor(market);
 }
 
@@ -1673,6 +1676,131 @@ export function pickSimilarOpponents(event, indexes, cutMs, priceOf, options = {
 }
 
 
+/** Handicap balance (S27). SportyBet European handicap market 14: Home (1:0)
+ * (specifier hcp=1:0, outcome 1711) and Away (0:1) (hcp=0:1, outcome 1713).
+ * When both sit in 1.40–1.60 neither side is trusted to win by itself, so
+ * the match is read as an open game for GG or Over 1.5. */
+export const HCP_BALANCE_MIN = 1.4;
+export const HCP_BALANCE_MAX = 1.6;
+/** Home (1:0) pays when the home side wins or draws, the same bet as DC 1X;
+ * SportyBet prices it about 0.02 higher. Used only when market 14 is missing. */
+export const HCP_DC_OFFSET = 0.02;
+export const HCP_LAST_N = 10;
+export const HCP_MIN_SAMPLE = 6;
+/** GG: each side scored in at least this share of its last 10. */
+export const HCP_GG_SCORED = 0.6;
+/** GG: the two sides’ both-teams-scored shares average at least this. */
+export const HCP_GG_BTTS = 0.5;
+/** Over 1.5: the two sides’ over-1.5 shares average at least this. */
+export const HCP_O15_RATE = 0.7;
+/** GG that qualifies but is priced outside its band falls back to Over 1.5. */
+export const HCP_GG_FALLBACK = true;
+
+function handicapPrices(event, priceOf) {
+  const home = priceOn(event, 'hcp10-home', priceOf);
+  const away = priceOn(event, 'hcp01-away', priceOf);
+  if (home > 1 && away > 1) return { home, away, source: 'handicap' };
+  const dc1x = priceOn(event, 'dc-1x', priceOf);
+  const dcx2 = priceOn(event, 'dc-x2', priceOf);
+  if (dc1x > 1 && dcx2 > 1) {
+    return {
+      home: Math.round((dc1x + HCP_DC_OFFSET) * 100) / 100,
+      away: Math.round((dcx2 + HCP_DC_OFFSET) * 100) / 100,
+      source: 'dc',
+    };
+  }
+  return null;
+}
+
+export function scoringProfile(rows, teamId, n = HCP_LAST_N) {
+  const sample = lastN(rows || [], n);
+  let played = 0;
+  let scored = 0;
+  let conceded = 0;
+  let btts = 0;
+  let over15 = 0;
+  let goals = 0;
+  for (const row of sample) {
+    const home = teamIsHome(row, teamId);
+    const gf = home ? row.ftHome : row.ftAway;
+    const ga = home ? row.ftAway : row.ftHome;
+    if (!Number.isFinite(gf) || !Number.isFinite(ga)) continue;
+    played += 1;
+    if (gf > 0) scored += 1;
+    if (ga > 0) conceded += 1;
+    if (gf > 0 && ga > 0) btts += 1;
+    if (gf + ga >= 2) over15 += 1;
+    goals += gf + ga;
+  }
+  return {
+    played,
+    scoredRate: played ? scored / played : null,
+    concededRate: played ? conceded / played : null,
+    bttsRate: played ? btts / played : null,
+    over15Rate: played ? over15 / played : null,
+    avgGoals: played ? goals / played : null,
+  };
+}
+
+function inBand(market, odds) {
+  return odds > 1 && priceInRange(market, odds, null);
+}
+
+function pctText(value) {
+  return `${Math.round((value || 0) * 100)}%`;
+}
+
+export function pickHandicapBalance(event, indexes, cutMs, priceOf, options = {}) {
+  const min = options.min ?? HCP_BALANCE_MIN;
+  const max = options.max ?? HCP_BALANCE_MAX;
+  const n = options.lastN ?? HCP_LAST_N;
+  const minSample = options.minSample ?? HCP_MIN_SAMPLE;
+  const ggScored = options.ggScored ?? HCP_GG_SCORED;
+  const ggBtts = options.ggBtts ?? HCP_GG_BTTS;
+  const o15Rate = options.o15Rate ?? HCP_O15_RATE;
+  const fallback = options.ggFallback ?? HCP_GG_FALLBACK;
+  const hcp = handicapPrices(event, priceOf);
+  if (!hcp) return null;
+  if (hcp.home < min - 1e-9 || hcp.home > max + 1e-9 || hcp.away < min - 1e-9 || hcp.away > max + 1e-9) return null;
+  const homeName = event.home || 'Home';
+  const awayName = event.away || 'Away';
+  const home = scoringProfile(teamRows(indexes, event.homeId, cutMs), event.homeId, n);
+  const away = scoringProfile(teamRows(indexes, event.awayId, cutMs), event.awayId, n);
+  if (home.played < minSample || away.played < minSample) return null;
+  const btts = (home.bttsRate + away.bttsRate) / 2;
+  const o15 = (home.over15Rate + away.over15Rate) / 2;
+  const ggPrice = priceOn(event, 'btts', priceOf);
+  const o15Price = priceOn(event, 'over15', priceOf);
+  const ggFits = home.scoredRate >= ggScored - 1e-9 && away.scoredRate >= ggScored - 1e-9 && btts >= ggBtts - 1e-9;
+  const o15Fits = o15 >= o15Rate - 1e-9;
+  let market = '';
+  let branch = '';
+  let why = '';
+  if (ggFits && inBand('btts', ggPrice)) {
+    market = 'btts';
+    branch = 'gg';
+    why = `Both sides score often (${homeName} ${pctText(home.scoredRate)}, ${awayName} ${pctText(away.scoredRate)} of their last ${n}) and both teams scored in ${pctText(btts)} of their games, so GG is booked.`;
+  } else if ((o15Fits || (fallback && ggFits)) && inBand('over15', o15Price)) {
+    market = 'over15';
+    branch = ggFits ? 'gg-o15' : 'o15';
+    why = ggFits
+      ? `Both sides score often, but GG is priced outside 1.18–1.45${ggPrice > 1 ? ` (${ggPrice.toFixed(2)})` : ''}, so Over 1.5 is booked.`
+      : `One side’s scoring is weaker (${homeName} ${pctText(home.scoredRate)}, ${awayName} ${pctText(away.scoredRate)}), but ${pctText(o15)} of their games had 2+ goals, so Over 1.5 is booked.`;
+  }
+  if (!market) return null;
+  const source = hcp.source === 'handicap'
+    ? `Handicap ${homeName} (1:0) ${hcp.home.toFixed(2)} and ${awayName} (0:1) ${hcp.away.toFixed(2)} are both within 1.40–1.60.`
+    : `Handicap (1:0) / (0:1), read from the matching double-chance prices, are ${hcp.home.toFixed(2)} and ${hcp.away.toFixed(2)}, both within 1.40–1.60.`;
+  return pickShape(event, market, {
+    strategy: 'handicap',
+    confidence: branch === 'gg' ? 0.7 : 0.74,
+    sample: Math.min(home.played, away.played),
+    reason: `${source} ${why}`,
+    nowinLeg: branch,
+  });
+}
+
+
 const PICKERS = {
   fortress: pickFortress,
   lategoals: pickLateGoals,
@@ -1689,6 +1817,7 @@ const PICKERS = {
   perfect: pickPerfectRecord,
   home2plus: pickHomeWinOr2Plus,
   similar: pickSimilarOpponents,
+  handicap: pickHandicapBalance,
 };
 
 export function eligibleEvent(event, strategy, { now = 0 } = {}) {
@@ -1956,6 +2085,18 @@ export function rulesForExtra(id) {
       'Any other priced case books Home 2+ — the home side’s team Over 1.5 goals.',
       'The booked market must be priced at 1.18 or more on SportyBet Ghana. Codes are packed in clean 50-tip slips, and a match never appears twice on one slip.',
       'On SportyBet prices from 28–30 Nov 2026 this hit 61.8% (42 of 68 decided): (a) 2UP / win fallback 75.0% (9 of 12), (b) Over 2.5 90.0% (9 of 10), (c) Home 2+ 52.2% (24 of 46). Applying the same branches to the stronger team, home or away, was only 57.0% (57 of 100). 2UP itself had no archived prices, so branch (a) was priced and settled as a full-time win. The priced window is short, and the combined rate is below the usual 74% line.',
+    ];
+  }
+  if (id === 'handicap') {
+    return [
+      standing,
+      form,
+      minSlip,
+      'Handicap balance reads SportyBet’s European handicap (market 14): Home (1:0), specifier hcp=1:0, and Away (0:1), specifier hcp=0:1. Each side is given a one-goal start in turn. When both prices sit within 1.40–1.60, neither side is trusted to win on its own, and the game is read as open for goals. If market 14 is not offered, the same bets are read from double chance 1X and X2 plus 0.02, because SportyBet prices the handicap about 0.02 above them.',
+      'GG or Over 1.5 is then chosen from each side’s last 10 finished games (at least 6 each, all competitions, before kick-off). GG is booked when both sides scored in at least 60% of their games and the two sides’ both-teams-scored rates average at least 50%. Otherwise Over 1.5 is booked when at least 70% of the two sides’ games had 2 or more goals. A GG match whose GG price is outside 1.18–1.45 is booked as Over 1.5 instead.',
+      'Prices must sit in the published bands: GG 1.18–1.45 and Over 1.5 1.20–1.30, under the 1.50 cap on every market. Top-5 v top-5 and bottom-3 v bottom-3 games are excluded. A match is never repeated on a slip.',
+      'On SportyBet prices from 28 Nov–2 Dec 2026 this hit 78.1% (25 of 32 decided, 34 picks, average odds 1.26, ROI −0.8%): GG 75.0% (3 of 4), GG read but booked as Over 1.5 76.5% (13 of 17), Over 1.5 81.8% (9 of 11). The priced window is 5 days.',
+      pack,
     ];
   }
   if (id === 'similar') {

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  pickHandicapBalance,
+  scoringProfile,
   buildIndexes,
   attachTables,
   extraMarketHit,
@@ -1237,4 +1239,79 @@ test('similar opponents skips when either similar-opponent sample is under 4', (
   const packed = similarGamesFor(buildIndexes(rows), fixture, fixture.homeId, fixture.awayId, fixture.kickMs);
   assert.ok(packed.record.played < 4);
   assert.equal(pickSimilarOpponents(fixture, buildIndexes(rows), fixture.kickMs, null), null);
+});
+
+
+function hcpHistory(homeGoals, awayGoals) {
+  // Ten finished games each for team 1 (home) and team 2 (away) against others.
+  const rows = [];
+  homeGoals.forEach(([gf, ga], i) => rows.push(match(200 + i, { homeId: 'sr:competitor:1', awayId: `sr:competitor:${300 + i}`, ftHome: gf, ftAway: ga })));
+  awayGoals.forEach(([gf, ga], i) => rows.push(match(220 + i, { homeId: `sr:competitor:${400 + i}`, awayId: 'sr:competitor:2', ftHome: ga, ftAway: gf })));
+  return buildIndexes(rows);
+}
+
+const OPEN = Array.from({ length: 10 }, (_, i) => (i < 7 ? [2, 1] : [1, 0]));
+const SHY = Array.from({ length: 10 }, (_, i) => (i < 4 ? [1, 2] : [0, 2]));
+
+test('handicap balance books GG when both handicap prices are 1.40–1.60 and both sides score', () => {
+  const indexes = hcpHistory(OPEN, OPEN);
+  const event = match(260, { home: 'Kilmarnock', away: 'Hibernian' });
+  event.odds = { 'hcp10-home': 1.58, 'hcp01-away': 1.42, 'btts-yes': 1.40, 'over-15': 1.25 };
+  const pick = pickHandicapBalance(event, indexes, event.kickMs, null);
+  assert.equal(pick.market, 'btts');
+  assert.equal(pick.nowinLeg, 'gg');
+  assert.equal(pick.strategy, 'handicap');
+  assert.match(pick.reason, /Handicap Kilmarnock \(1:0\) 1.58 and Hibernian \(0:1\) 1.42/);
+});
+
+test('handicap balance books Over 1.5 when GG is priced outside its band', () => {
+  const indexes = hcpHistory(OPEN, OPEN);
+  const event = match(261);
+  event.odds = { 'hcp10-home': 1.50, 'hcp01-away': 1.50, 'btts-yes': 1.62, 'over-15': 1.26 };
+  const pick = pickHandicapBalance(event, indexes, event.kickMs, null);
+  assert.equal(pick.market, 'over15');
+  assert.equal(pick.nowinLeg, 'gg-o15');
+});
+
+test('handicap balance books Over 1.5 when one side scores less but games still have 2+ goals', () => {
+  const indexes = hcpHistory(OPEN, SHY);
+  const event = match(262);
+  event.odds = { 'hcp10-home': 1.45, 'hcp01-away': 1.55, 'btts-yes': 1.40, 'over-15': 1.22 };
+  const pick = pickHandicapBalance(event, indexes, event.kickMs, null);
+  assert.equal(pick.market, 'over15');
+  assert.equal(pick.nowinLeg, 'o15');
+});
+
+test('handicap balance skips outside 1.40–1.60, off-band prices, and thin samples', () => {
+  const indexes = hcpHistory(OPEN, OPEN);
+  const wide = match(263);
+  wide.odds = { 'hcp10-home': 1.30, 'hcp01-away': 1.70, 'btts-yes': 1.40, 'over-15': 1.25 };
+  assert.equal(pickHandicapBalance(wide, indexes, wide.kickMs, null), null);
+  const pricey = match(264);
+  pricey.odds = { 'hcp10-home': 1.50, 'hcp01-away': 1.50, 'btts-yes': 1.60, 'over-15': 1.35 };
+  assert.equal(pickHandicapBalance(pricey, indexes, pricey.kickMs, null), null);
+  const thin = match(265);
+  thin.odds = { 'hcp10-home': 1.50, 'hcp01-away': 1.50, 'btts-yes': 1.40, 'over-15': 1.25 };
+  assert.equal(pickHandicapBalance(thin, buildIndexes([]), thin.kickMs, null), null);
+});
+
+test('handicap balance reads double chance plus 0.02 when market 14 is missing', () => {
+  const indexes = hcpHistory(OPEN, OPEN);
+  const event = match(266);
+  event.odds = { 'dc-1x': 1.42, 'dc-x2': 1.54, 'btts-yes': 1.44, 'over-15': 1.25 };
+  const pick = pickHandicapBalance(event, indexes, event.kickMs, null);
+  assert.equal(pick.market, 'btts');
+  assert.match(pick.reason, /double-chance prices, are 1.44 and 1.56/);
+});
+
+test('scoring profile counts scored, both-scored and 2+ goal shares', () => {
+  const rows = [
+    match(1, { homeId: 'sr:competitor:1', awayId: 'sr:competitor:9', ftHome: 1, ftAway: 1 }),
+    match(2, { homeId: 'sr:competitor:9', awayId: 'sr:competitor:1', ftHome: 2, ftAway: 0 }),
+  ];
+  const profile = scoringProfile(rows, 'sr:competitor:1');
+  assert.equal(profile.played, 2);
+  assert.equal(profile.scoredRate, 0.5);
+  assert.equal(profile.bttsRate, 0.5);
+  assert.equal(profile.over15Rate, 1);
 });

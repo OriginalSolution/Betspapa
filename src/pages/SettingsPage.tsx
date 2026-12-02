@@ -605,6 +605,7 @@ const BANKER = [
   { id: 'perfect', label: 'Perfect record' },
   { id: 'home2plus', label: 'Home win or 2+' },
   { id: 'similar', label: 'Similar opponents' },
+  { id: 'handicap', label: 'Handicap balance' },
 ];
 
 const MASTER_ALERTS = [
