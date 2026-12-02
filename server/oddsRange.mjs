@@ -18,15 +18,29 @@ export function rangeFor(market) {
   const base = ODDS_RANGES[id];
   if (!base) return null;
   const extra = rangeOverrides[id];
-  if (!extra) return base;
-  const min = Number.isFinite(Number(extra.min)) ? Number(extra.min) : base.min;
-  const max = Number.isFinite(Number(extra.max)) ? Number(extra.max) : base.max;
-  if (!(max + 1e-9 >= min)) return base;
-  const maxExclusive = extra.maxExclusive == null ? Boolean(base.maxExclusive) : Boolean(extra.maxExclusive);
+  const min = extra && Number.isFinite(Number(extra.min)) ? Number(extra.min) : base.min;
+  const published = base.max == null ? HARD_CAP : base.max;
+  let max = extra && Number.isFinite(Number(extra.max)) ? Number(extra.max) : published;
+  // Standing caps must not be raised, and nothing may exceed the 1.50 hard cap.
+  if (max > published + 1e-12) max = published;
+  if (max > HARD_CAP + 1e-12) max = HARD_CAP;
+  if (!(max + 1e-9 >= min)) return clampRange(base);
+  const wantExclusive = extra && extra.maxExclusive != null ? Boolean(extra.maxExclusive) : Boolean(base.maxExclusive);
+  const maxExclusive = wantExclusive && max + 1e-12 < HARD_CAP;
   return { min, max, maxExclusive };
 }
 
+function clampRange(range) {
+  if (!range) return null;
+  const max = range.max == null ? HARD_CAP : Math.min(range.max, HARD_CAP);
+  const maxExclusive = Boolean(range.maxExclusive) && max + 1e-12 < HARD_CAP;
+  return { min: range.min, max, maxExclusive };
+}
+
+
 export const PERFECT_CEILING = 1.6;
+/** Hard ceiling for every market, every strategy, and every Master slip. Tighter per-market caps stay. */
+export const HARD_CAP = 1.5;
 /** Kept for older callers. The 10/10 pair no longer raises any ceiling. */
 export const NO_PERFECT_RAISE = new Set();
 
@@ -55,22 +69,22 @@ export const ODDS_RANGES = {
   under15: { min: 1.2, max: 1.3 },
   over25: { min: 1.2, max: 1.49 },
   under25: { min: 1.2, max: 1.49 },
-  over35: { min: 1.2, max: 1.6 },
+  over35: { min: 1.2, max: 1.5 },
   under35: { min: 1.18, max: 1.25 },
   btts: { min: 1.18, max: 1.45 },
   'btts-no': { min: 1.2, max: 1.49 },
   'home-score': { min: 1.18, max: 1.3 },
   'away-score': { min: 1.18, max: 1.3 },
   'fh-over05': { min: 1.18, max: 1.25 },
-  'fh-over15': { min: 1.2, max: 1.8, maxExclusive: true },
+  'fh-over15': { min: 1.2, max: 1.5 },
   'sh-over05': { min: 1.18, max: 1.25 },
   'dc-12': { min: 1.18, max: 1.25 },
-  '2up-home': { min: 1.18, max: null },
-  '2up-away': { min: 1.18, max: null },
-  '1up-home': { min: 1.18, max: null },
-  '1up-away': { min: 1.18, max: null },
-  'draw-or-under25': { min: 1.18, max: null },
-  'draw-either-half': { min: 1.18, max: null },
+  '2up-home': { min: 1.18, max: 1.5 },
+  '2up-away': { min: 1.18, max: 1.5 },
+  '1up-home': { min: 1.18, max: 1.5 },
+  '1up-away': { min: 1.18, max: 1.5 },
+  'draw-or-under25': { min: 1.18, max: 1.5 },
+  'draw-either-half': { min: 1.18, max: 1.5 },
 };
 
 /** Lowest listed floor. */
@@ -112,7 +126,9 @@ export function assertBookingRanges(legs) {
 }
 
 function ceiling(range, _leg, _market) {
-  if (range.max == null) return { max: null, exclusive: false };
+  if (!range || range.max == null) return { max: HARD_CAP, exclusive: false };
+  const max = range.max > HARD_CAP + 1e-12 ? HARD_CAP : range.max;
+  if (max + 1e-12 >= HARD_CAP) return { max: HARD_CAP, exclusive: false };
   return { max: range.max, exclusive: Boolean(range.maxExclusive) };
 }
 
@@ -126,9 +142,10 @@ export function priceInRange(market, price, leg) {
   if (!range) return false;
   const value = Number(price);
   if (!Number.isFinite(value) || value <= 1) return false;
+  if (value > HARD_CAP + 1e-9) return false;
   if (value + 1e-9 < range.min) return false;
   const cap = ceiling(range, leg, market);
-  if (cap.max == null) return true;
+  if (cap.max == null) return value <= HARD_CAP + 1e-9;
   if (cap.exclusive) return value < cap.max - 1e-9;
   return value <= cap.max + 1e-9;
 }
@@ -147,9 +164,10 @@ export function priceNearRange(market, price, leg) {
 
 export function rangeReason(market, price) {
   const range = rangeFor(market);
-  const shown = Number.isFinite(Number(price)) ? Number(price).toFixed(2) : 'missing';
+  const value = Number(price);
+  const shown = Number.isFinite(value) ? value.toFixed(2) : 'missing';
+  if (Number.isFinite(value) && value > HARD_CAP + 1e-9) return `${shown} is above the 1.50 cap.`;
   if (!range) return `${shown} is on a market that is not priced.`;
-  if (range.max == null) return `${shown} is below the ${range.min.toFixed(2)} floor.`;
   const top = range.maxExclusive ? `under ${range.max.toFixed(2)}` : range.max.toFixed(2);
   return `${shown} is outside ${range.min.toFixed(2)}–${top}.`;
 }
@@ -315,19 +333,23 @@ export function boardDirty(state, now = Date.now()) {
 export function priceAllowed(market, price, { minFloor, maxCap, leg } = {}) {
   const value = Number(price);
   if (!Number.isFinite(value) || value <= 1) return false;
+  if (value > HARD_CAP + 1e-9) return false;
   const range = rangeFor(market);
   let min = range ? range.min : MIN_ODDS;
   if (Number.isFinite(Number(minFloor)) && Number(minFloor) > 1) min = Math.max(min, Number(minFloor));
   if (value + 1e-9 < min) return false;
-  let max = range ? range.max : null;
+  let max = range ? range.max : HARD_CAP;
   let exclusive = Boolean(range?.maxExclusive);
+  if (max == null || max > HARD_CAP + 1e-12) {
+    max = HARD_CAP;
+    exclusive = false;
+  }
   if (Number.isFinite(Number(maxCap)) && Number(maxCap) > 1) {
-    const cap = Number(maxCap);
+    const cap = Math.min(Number(maxCap), HARD_CAP);
     if (max == null || cap < max - 1e-12) {
       max = cap;
       exclusive = false;
     }
   }
-  if (max == null) return true;
   return exclusive ? value + 1e-9 < max : value <= max + 1e-9;
 }

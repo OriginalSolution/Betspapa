@@ -61,9 +61,12 @@ describe('slip packs', () => {
     const packs = trendPacks([tip('over15', 1.25), tip('over15', 1.9, 'sr:match:2'), tip('dc-12', 1.22, 'sr:match:3'), tip('btts', 1.4, 'sr:match:3')], [], now);
     expect(packs.map((pack) => pack.id).sort()).toEqual(['btts', 'over15']);
     expect(packs.find((pack) => pack.id === 'over15')?.legs).toHaveLength(1);
-    expect(priceAllowed('fh-over15', 1.79)).toBe(true);
-    expect(priceAllowed('fh-over15', 1.8)).toBe(false);
-    expect(priceAllowed('over35', 1.6, true)).toBe(true);
+    expect(priceAllowed('fh-over15', 1.5)).toBe(true);
+    expect(priceAllowed('fh-over15', 1.51)).toBe(false);
+    expect(priceAllowed('over35', 1.5, true)).toBe(true);
+    expect(priceAllowed('over35', 1.6, true)).toBe(false);
+    expect(priceAllowed('2up-home', 1.5)).toBe(true);
+    expect(priceAllowed('2up-home', 1.66)).toBe(false);
     expect(priceAllowed('home', 1.45)).toBe(true);
     expect(priceAllowed('home', 1.46, true)).toBe(false);
     expect(priceAllowed('under35', 1.18)).toBe(true);

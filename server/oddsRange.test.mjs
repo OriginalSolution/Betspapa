@@ -34,7 +34,8 @@ test('ranges are inclusive and unlisted markets are excluded', () => {
   assert.equal(priceInRange('home', 1.49), false);
   assert.equal(priceInRange('dc-12', 1.18), true);
   assert.equal(priceInRange('dc-12', 1.26), false);
-  assert.equal(priceInRange('fh-over15', 1.79), true);
+  assert.equal(priceInRange('fh-over15', 1.5), true);
+  assert.equal(priceInRange('fh-over15', 1.51), false);
   assert.equal(priceInRange('fh-over15', 1.8), false);
   assert.equal(priceInRange('corners-over85', 1.3), false);
   assert.equal(priceInRange('draw', 1.3), false);
@@ -71,7 +72,7 @@ test('listed markets keep the published bands', () => {
     under15: [1.2, 1.3],
     under25: [1.2, 1.49],
     under35: [1.18, 1.25],
-    over35: [1.2, 1.6],
+    over35: [1.2, 1.5],
   };
   for (const [market, [min, max]] of Object.entries(bands)) {
     assert.equal(priceInRange(market, min), true, market);
@@ -141,7 +142,8 @@ test('a 10/10 sample cannot raise Under 3.5, team 2+, BTTS, DNB/DC, or any other
   assert.equal(priceInRange('under35', 1.18), true);
   assert.equal(priceInRange('under35', 1.25), true);
   assert.equal(priceInRange('under35', 1.26, perfect), false);
-  assert.equal(priceInRange('over35', 1.6), true);
+  assert.equal(priceInRange('over35', 1.5), true);
+  assert.equal(priceInRange('over35', 1.6), false);
   assert.equal(priceInRange('home-over15', 1.42), true);
   assert.equal(priceInRange('home-over15', 1.43, perfect), false);
   assert.equal(priceInRange('away-over15', 1.6, perfect), false);

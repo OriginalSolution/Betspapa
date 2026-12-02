@@ -2,7 +2,7 @@
  * Pure Banker rules. The feed turns fixtures into candidates; this file
  * decides the leg, or why the game is dropped. It never calls a bookmaker.
  */
-import { priceAllowed } from './oddsRange.mjs';
+import { HARD_CAP, priceAllowed } from './oddsRange.mjs';
 import {
   AH_1UP_FROM,
   AH_MAX_INCL,
@@ -291,8 +291,25 @@ export function productOdds(legs) {
 }
 
 /** A read-back price has left the strategy's own rule. Classic and Gold have no extra cap. */
+export function liveCatalogueOdds(leg, eventOdds) {
+  const map = eventOdds && typeof eventOdds === 'object' ? eventOdds : {};
+  const value = Number(map[leg?.market] ?? map[leg?.grade]);
+  if (Number.isFinite(value) && value > 1) return value;
+  return Number(leg?.odds);
+}
+
+/** True when a still-unstarted leg is outside its band at the live (or booked) price. */
+export function unstartedLegOutsideBand(leg, { strategy, cap = CAPPED_CAP, now = Date.now(), eventOdds } = {}) {
+  if (!leg || leg.open === false) return false;
+  const kick = Number(leg.kickMs) || Date.parse(leg.kickoff || '');
+  if (Number.isFinite(kick) && kick <= now) return false;
+  const odds = liveCatalogueOdds(leg, eventOdds);
+  return !priceStillOk(strategy, { ...leg, odds }, cap);
+}
+
 export function priceStillOk(strategy, leg, cap = CAPPED_CAP) {
   const odds = Number(leg?.odds);
+  if (Number.isFinite(odds) && odds > HARD_CAP + 1e-9) return false;
   if (strategy === 'under45') {
     if (!(odds > 1) || odds > U45_LEG_MAX + 1e-9) return false;
     const line = String(leg?.specifier || '');

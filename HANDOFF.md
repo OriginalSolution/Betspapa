@@ -104,17 +104,18 @@ Source: `server/oddsRange.mjs`. Inclusive unless noted.
 | Draw no bet, and double chance 1X / X2 | 1.20–1.30 |
 | Over/Under 1.5 | 1.20–1.30 |
 | Over/Under 2.5 | 1.20–1.49 |
-| Over 3.5 | 1.20–1.60 |
+| Over 3.5 | 1.20–1.50 |
 | Under 3.5 | 1.18–1.25 |
 | Both teams to score (GG) | 1.18–1.45 |
 | Both teams not to score | 1.20–1.49 |
 | Team to score over 0.5 | 1.18–1.30 |
 | First-half over 0.5 | 1.18–1.25 |
-| First-half over 1.5 | under 1.80 |
+| First-half over 1.5 | 1.20–1.50 |
 | Second-half over 0.5 | 1.18–1.25 |
 | Double chance 12 | 1.18–1.25 |
-| 2UP, 1UP, Draw or Under 2.5, Draw in either half | 1.18 minimum, no maximum |
+| 2UP, 1UP, Draw or Under 2.5, Draw in either half | 1.18–1.50 |
 | Exception | None. A 10/10 sample does not raise a published cap. |
+| Hard cap | No market on any strategy or Master slip may exceed 1.50. Tighter caps stay. Unstarted slips are re-read against live SportyBet prices at least every 15 minutes and rebooked if a leg has left its band. |
 
 Double chance 12 is never picked or recommended (PR #162). The Last 10 table may still show the 12 column as information.
 
