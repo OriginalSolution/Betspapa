@@ -901,9 +901,9 @@ export function createBanker(options = {}) {
     if (!sporty.code) return null;
     let read = await readCode(request, sporty.code);
     let used = legs;
-    const acceptable = (body, sent) => body.sporty.ok && sameSelections(sent, body.sporty.legs) && body.sporty.legs.every((leg) => leg.open && priceStillOk(strategy, leg, cap || 1.45));
+    const acceptable = (body, sent) => body.sporty.ok && sameSelections(sent, body.sporty.legs) && body.sporty.legs.every((leg) => leg.open && priceStillOk(strategy, leg, cap));
     if (!acceptable(read, used)) {
-      const openIds = new Set((read.sporty.legs || []).filter((leg) => leg.open && priceStillOk(strategy, leg, cap || 1.45)).map((leg) => `${leg.eventId}|${leg.marketId}`));
+      const openIds = new Set((read.sporty.legs || []).filter((leg) => leg.open && priceStillOk(strategy, leg, cap)).map((leg) => `${leg.eventId}|${leg.marketId}`));
       const retryLegs = used.filter((leg) => openIds.has(`${leg.eventId}|${leg.marketId}`));
       if (!retryLegs.length) return null;
       const again = await bookShare(request, SPORTY_SHARE, retryLegs);
@@ -1025,7 +1025,7 @@ export function createBanker(options = {}) {
       const eventOddsOf = (leg) => oddsByEvent.get(leg.eventId) || oddsByEvent.get(leg.id) || null;
       const bad = (row.legs || []).filter((leg) => unstartedLegOutsideBand(leg, {
         strategy: row.strategy,
-        cap: row.cap || 1.45,
+        cap: row.cap,
         now: clock,
         eventOdds: eventOddsOf(leg),
       }));
@@ -1619,10 +1619,12 @@ export function createBanker(options = {}) {
   }
 
 
-  const FORCE_REBOOK_STAMP = 'cap-150-2026-12-02';
+  const FORCE_REBOOK_STAMP = 'cap-150-2026-12-02-b';
 
   async function rebookAllUnstarted() {
-    if (!bookEnabled || !request) return;
+    if (!bookEnabled || !request) return false;
+    const events = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
+    if (!events.length) return false;
     const clock = now();
     const day = dueDaily(clock) || isoDay(clock);
     const force = { force: true };
@@ -1647,6 +1649,7 @@ export function createBanker(options = {}) {
     await queuedLeagueStats(day, force);
     await queuedExtraStrategies(day, force);
     await queuedMasterSlips(day, force);
+    return true;
   }
 
   async function tick() {
@@ -1667,9 +1670,11 @@ export function createBanker(options = {}) {
       await ensureFormHistories(clock);
       await repackOpenSlots();
       if (state.forceRebookStamp !== FORCE_REBOOK_STAMP) {
-        await rebookAllUnstarted();
-        state.forceRebookStamp = FORCE_REBOOK_STAMP;
-        save();
+        const done = await rebookAllUnstarted();
+        if (done !== false) {
+          state.forceRebookStamp = FORCE_REBOOK_STAMP;
+          save();
+        }
       }
       const week = dueWeek(clock);
       if (week) {
