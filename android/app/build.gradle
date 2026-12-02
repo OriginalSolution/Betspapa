@@ -14,8 +14,8 @@ android {
         applicationId "com.betspapa.scores"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 78
-        versionName "0.4.55" // Master slips section on Codes
+        versionCode 79
+        versionName "0.4.56" // Win odds cap 1.45 and a final standing-rule check
         buildConfigField "boolean", "FCM_ENABLED", fcmEnabled ? "true" : "false"
         buildConfigField "boolean", "PLAY_STORE", System.getenv("STORE_BUILD") == "play" ? "true" : "false"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

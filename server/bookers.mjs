@@ -1,4 +1,5 @@
 /** No-login Ghana share booking. Betway is omitted because it needs a logged-in account. */
+import { guardPublishedLegs } from './slipValidator.mjs';
 import { priceInRange, rangeReason } from './oddsRange.mjs';
 import { responseShape } from './guardianOps.mjs';
 import { loadOfferIndex, stillOffered, toSelection } from './selection.mjs';
@@ -193,14 +194,15 @@ function drop(leg, reason) {
   return { eventId: leg.eventId, market: leg.market || null, match: leg.match || '', reason };
 }
 
-function splitByRange(legs, ignoreRange = false) {
+function splitByRange(legs, _ignoreRange = false) {
   const priced = [];
   const dropped = [];
+  const kept = guardPublishedLegs(legs, { kind: 'share' });
+  const keptKeys = new Set(kept.map((leg) => `${leg.eventId}|${leg.market || ''}|${leg.odds}`));
   for (const leg of legs) {
-    const odds = Number(leg.odds);
-    const offered = Number.isFinite(odds) && odds > 1;
-    if (ignoreRange ? offered : priceInRange(leg.market, leg.odds, leg)) priced.push(leg);
-    else dropped.push(drop(leg, ignoreRange ? 'No SportyBet price for this selection.' : rangeReason(leg.market, leg.odds)));
+    const key = `${leg.eventId}|${leg.market || ''}|${leg.odds}`;
+    if (keptKeys.has(key)) priced.push(leg);
+    else dropped.push(drop(leg, rangeReason(leg.market, leg.odds)));
   }
   return { priced, dropped };
 }

@@ -200,7 +200,7 @@ test('an empty board is attention unless a cycle is still booking', () => {
   assert.equal(booking.checks.find((row) => row.id === 'board').ok, true);
 });
 
-test('odds violators are dropped and a 1.60 exception needs 10/10 on both sides', () => {
+test('odds violators are dropped and a 10/10 sample does not raise a 1.60 ceiling', () => {
   const now = Date.now();
   const future = new Date(now + 3_600_000).toISOString();
   const base = healthyInput(now);
@@ -220,7 +220,8 @@ test('odds violators are dropped and a 1.60 exception needs 10/10 on both sides'
       tiers: [{ id: 'tier:100', label: '100% all picks', legs: [{ eventId: 'sr:match:9', market: 'over15', odds: 1.6, kickoff: future, sample: '10/10', opponentSample: '10/10' }] }],
     },
   });
-  assert.equal(allowed.checks.find((row) => row.id === 'odds').ok, true);
+  assert.equal(allowed.checks.find((row) => row.id === 'odds').ok, false);
+  assert.match(allowed.checks.find((row) => row.id === 'odds').message, /1\.60|1\.6/);
   const followed = evaluateChecks({
     ...base,
     raw: { extraLegs: [{ surface: 'follow', market: 'dc-12', odds: 1.4, kickoff: future, sample: '10/10', opponentSample: '8/10' }] },

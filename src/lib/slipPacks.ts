@@ -5,9 +5,9 @@ import { legList, legScore } from './noteCopy.mjs';
 import { formatCompactOdds, formatFullOdds } from './oddsFormat';
 
 /** Same bands as the server. A price outside this table is not a suggestion. */
-const RANGES: Record<string, { min: number; max: number; exclusive?: boolean }> = {
-  home: { min: 1.2, max: 1.49 },
-  away: { min: 1.2, max: 1.49 },
+const RANGES: Record<string, { min: number; max?: number; exclusive?: boolean }> = {
+  home: { min: 1.2, max: 1.45 },
+  away: { min: 1.2, max: 1.45 },
   'home-over15': { min: 1.2, max: 1.42 },
   'away-over15': { min: 1.2, max: 1.42 },
   'dnb-home': { min: 1.2, max: 1.3 },
@@ -28,6 +28,12 @@ const RANGES: Record<string, { min: number; max: number; exclusive?: boolean }> 
   'fh-over15': { min: 1.2, max: 1.8, exclusive: true },
   'sh-over05': { min: 1.18, max: 1.25 },
   'dc-12': { min: 1.18, max: 1.25 },
+  '2up-home': { min: 1.18 },
+  '2up-away': { min: 1.18 },
+  '1up-home': { min: 1.18 },
+  '1up-away': { min: 1.18 },
+  'draw-or-under25': { min: 1.18 },
+  'draw-either-half': { min: 1.18 },
 };
 
 export const PART_SIZE = 50;
@@ -61,17 +67,13 @@ export type GradedLeg = BuilderLeg & {
   ht: string | null;
 };
 
-const NO_PERFECT_RAISE = new Set(['under35', 'home-over15', 'away-over15', 'btts', 'dnb-home', 'dnb-away', 'dc-1x', 'dc-x2']);
-
-export function priceAllowed(market: string, odds: number, exception = false): boolean {
+export function priceAllowed(market: string, odds: number, _exception = false): boolean {
   const range = RANGES[market];
   if (!range || !Number.isFinite(odds) || odds <= 1) return false;
   if (odds + 1e-9 < range.min) return false;
-  const raise = exception && range.max < 1.6 && !NO_PERFECT_RAISE.has(market);
-  const max = raise ? 1.6 : range.max;
-  const exclusive = raise ? false : Boolean(range.exclusive);
-  if (exclusive) return odds < max - 1e-9;
-  return odds <= max + 1e-9;
+  if (range.max == null) return true;
+  if (range.exclusive) return odds < range.max - 1e-9;
+  return odds <= range.max + 1e-9;
 }
 
 /** One pack per market, from the live 80%+ tips that are still inside the odds table. */

@@ -29,8 +29,9 @@ test('ranges are inclusive and unlisted markets are excluded', () => {
   assert.equal(priceInRange('over15', 1.3), true);
   assert.equal(priceInRange('over15', 1.31), false);
   assert.equal(priceInRange('over15', 1.19), false);
-  assert.equal(priceInRange('home', 1.49), true);
-  assert.equal(priceInRange('home', 1.5), false);
+  assert.equal(priceInRange('home', 1.45), true);
+  assert.equal(priceInRange('home', 1.46), false);
+  assert.equal(priceInRange('home', 1.49), false);
   assert.equal(priceInRange('dc-12', 1.18), true);
   assert.equal(priceInRange('dc-12', 1.26), false);
   assert.equal(priceInRange('fh-over15', 1.79), true);
@@ -40,29 +41,25 @@ test('ranges are inclusive and unlisted markets are excluded', () => {
   assert.equal(priceInRange('over05', 1.2), false);
 });
 
-test('the 1.60 ceiling needs 10/10 on both sides, not an 80% held flag', () => {
+test('a 10/10 sample does not raise any published ceiling', () => {
   const perfect = { sample: '10/10', opponentSample: '10/10' };
-  const heldOnly = { opponentHeld: true, sample: '10/10', opponentSample: '8/10' };
-  assert.equal(priceInRange('over15', 1.55, perfect), true);
-  assert.equal(priceInRange('over15', 1.6, perfect), true);
-  assert.equal(priceInRange('over15', 1.61, perfect), false);
-  assert.equal(priceInRange('over15', 1.34, heldOnly), false);
-  assert.equal(priceInRange('dc-12', 1.27, heldOnly), false);
-  assert.equal(priceInRange('dc-12', 1.28, { opponentHeld: true, sample: '10/10' }), false);
-  assert.equal(priceInRange('home-score', 1.52, heldOnly), false);
-  assert.equal(priceInRange('away-score', 1.33, heldOnly), false);
-  assert.equal(priceInRange('over25', 1.51, heldOnly), false);
-  assert.equal(priceInRange('home-score', 1.52, perfect), true);
-  assert.equal(priceInRange('dc-12', 1.27, perfect), true);
-  assert.equal(rangeViolations([{ market: 'dc-12', odds: 1.27, sample: '10/10', opponentSample: '8/10', match: 'A vs B' }]).length, 1);
+  assert.equal(priceInRange('over15', 1.3, perfect), true);
+  assert.equal(priceInRange('over15', 1.31, perfect), false);
+  assert.equal(priceInRange('over15', 1.55, perfect), false);
+  assert.equal(priceInRange('home-score', 1.52, perfect), false);
+  assert.equal(priceInRange('dc-12', 1.25, perfect), true);
+  assert.equal(priceInRange('dc-12', 1.27, perfect), false);
+  assert.equal(priceInRange('home', 1.45, perfect), true);
+  assert.equal(priceInRange('home', 1.46, perfect), false);
+  assert.equal(rangeViolations([{ market: 'dc-12', odds: 1.27, sample: '10/10', opponentSample: '10/10', match: 'A vs B' }]).length, 1);
   assert.equal(rangeViolations([{ market: 'dc-12', odds: 1.22, sample: '8/10' }]).length, 0);
-  assert.throws(() => assertBookingRanges([{ market: 'over15', odds: 1.34, sample: '10/10', opponentHeld: true }]), /blocked booking/);
+  assert.throws(() => assertBookingRanges([{ market: 'over15', odds: 1.34, sample: '10/10', opponentSample: '10/10' }]), /blocked booking/);
 });
 
 test('listed markets keep the published bands', () => {
   const bands = {
-    home: [1.2, 1.49],
-    away: [1.2, 1.49],
+    home: [1.2, 1.45],
+    away: [1.2, 1.45],
     'dnb-home': [1.2, 1.3],
     'dnb-away': [1.2, 1.3],
     'dc-1x': [1.2, 1.3],
@@ -103,7 +100,7 @@ test('a kicked-off or out-of-range leg leaves the slip and its code', () => {
   assert.equal(boardDirty({ master: shown, trends: [], tiers: [] }), false);
 });
 
-test('a 1.27 double chance 12 stays only when both samples are 10/10', () => {
+test('a 1.27 double chance 12 is dropped even when both samples are 10/10', () => {
   const perfect = { sample: '10/10', opponentSample: '10/10', exception: true };
   const slip = {
     id: 'tier:100:dc-12',
@@ -116,15 +113,7 @@ test('a 1.27 double chance 12 stays only when both samples are 10/10', () => {
     },
   };
   const shown = projectSlip(slip);
-  assert.deepEqual(shown.legs.map((leg) => leg.eventId), ['sr:match:1', 'sr:match:2']);
-  const held = projectSlip({
-    ...slip,
-    legs: [
-      slip.legs[0],
-      { ...slip.legs[1], sample: '10/10', opponentSample: '8/10', exception: false },
-    ],
-  });
-  assert.deepEqual(held.legs.map((leg) => leg.eventId), ['sr:match:1']);
+  assert.deepEqual(shown.legs.map((leg) => leg.eventId), ['sr:match:1']);
 });
 
 test('a finished board is not served, and the note says so', () => {
@@ -147,7 +136,7 @@ test('a finished board is not served, and the note says so', () => {
   assert.equal(JSON.stringify(served).includes('1.20'), false);
 });
 
-test('the 10/10 exception does not raise Under 3.5, team 2+, BTTS, or DNB/DC above their caps', () => {
+test('a 10/10 sample cannot raise Under 3.5, team 2+, BTTS, DNB/DC, or any other listed cap', () => {
   const perfect = { sample: '10/10', opponentSample: '10/10' };
   assert.equal(priceInRange('under35', 1.18), true);
   assert.equal(priceInRange('under35', 1.25), true);
@@ -160,11 +149,11 @@ test('the 10/10 exception does not raise Under 3.5, team 2+, BTTS, or DNB/DC abo
   assert.equal(priceInRange('btts', 1.45), true);
   assert.equal(priceInRange('btts', 1.46, perfect), false);
   assert.equal(priceInRange('btts-no', 1.49), true);
-  assert.equal(priceInRange('btts-no', 1.6, perfect), true);
+  assert.equal(priceInRange('btts-no', 1.6, perfect), false);
   assert.equal(priceInRange('dnb-home', 1.3), true);
   assert.equal(priceInRange('dnb-home', 1.31, perfect), false);
   assert.equal(priceInRange('dc-1x', 1.3), true);
   assert.equal(priceInRange('dc-x2', 1.31, perfect), false);
   assert.equal(priceInRange('dc-12', 1.25), true);
-  assert.equal(priceInRange('dc-12', 1.27, perfect), true);
+  assert.equal(priceInRange('dc-12', 1.27, perfect), false);
 });
