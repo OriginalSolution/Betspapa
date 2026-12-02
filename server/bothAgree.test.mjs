@@ -123,7 +123,7 @@ test('an expired board is served at once while a fresh one builds', async () => 
   clearAgreeCache();
 });
 
-test('the standing rule leaves a top-5 clash off the both-agree board and keeps a match with no table', () => {
+test('the standing rule leaves a top-5 clash and a missing Bundesliga table off the both-agree board', () => {
   const home = side('Freiburg', [{ id: 'over15', label: 'Over 1.5', hit: 10, n: 10 }]);
   const away = side('Heidenheim', [{ id: 'over15', label: 'Over 1.5', hit: 10, n: 10 }]);
   const sides = new Map([['9', home], ['8', away]]);
@@ -136,15 +136,23 @@ test('the standing rule leaves a top-5 clash off the both-agree board and keeps 
     apos: 4,
     tableN: 18,
   };
-  const kept = {
+  const missingTop = {
     ...event('sr:match:10', 'sr:competitor:9', 'sr:competitor:8', '2026-11-28T12:00:00.000Z'),
     home: 'Freiburg',
     away: 'Heidenheim',
     tournament: 'Bundesliga',
   };
-  const board = buildAgreeBoard([clash, kept], sides, now);
-  assert.deepEqual(board.map((row) => row.id), ['sr:match:10']);
-  assert.equal(board.standings.dropped.length, 1);
+  const kept = {
+    ...event('sr:match:11', 'sr:competitor:9', 'sr:competitor:8', '2026-11-28T14:00:00.000Z'),
+    home: 'Freiburg',
+    away: 'Heidenheim',
+    tournament: '3. Liga',
+  };
+  const board = buildAgreeBoard([clash, missingTop, kept], sides, now);
+  assert.deepEqual(board.map((row) => row.id), ['sr:match:11']);
+  assert.equal(board.standings.dropped.length, 2);
   assert.equal(board.standings.dropped[0].reason, 'top-5 v top-5');
-  assert.equal(board.standings.missing.length, 1);
+  assert.equal(board.standings.dropped[1].reason, 'no league table for a top league');
+  assert.equal(board.standings.missing.length, 2);
 });
+

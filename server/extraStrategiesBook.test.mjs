@@ -57,58 +57,69 @@ function historyRows() {
       country: 'Portugal',
     });
   }
-  for (let i = 0; i < 10; i += 1) {
-    events.push({
-      eventId: `sr:match:${3000 + i}`,
-      kickoff: new Date(START + (20 + i) * DAY).toISOString(),
-      status: 'finished',
-      home: 'Porto',
-      away: `Opp ${i}`,
-      homeId: 'sr:competitor:1',
-      awayId: `sr:competitor:${80 + i}`,
-      homeScore: 2,
-      awayScore: 0,
-      htHome: 1,
-      htAway: 0,
-      tournament: 'Primeira Liga',
-      country: 'Portugal',
-    });
-    events.push({
-      eventId: `sr:match:${3100 + i}`,
-      kickoff: new Date(START + (20 + i) * DAY + 3600_000).toISOString(),
-      status: 'finished',
-      home: `Host ${i}`,
-      away: 'Visitor',
-      homeId: `sr:competitor:${90 + i}`,
-      awayId: 'sr:competitor:2',
-      homeScore: 1,
-      awayScore: 0,
-      htHome: 0,
-      htAway: 0,
-      tournament: 'Primeira Liga',
-      country: 'Portugal',
-    });
+  for (let club = 1; club <= 5; club += 1) {
+    for (let i = 0; i < 10; i += 1) {
+      events.push({
+        eventId: `sr:match:${3000 + club * 20 + i}`,
+        kickoff: new Date(START + (20 + i) * DAY).toISOString(),
+        status: 'finished',
+        home: `Home ${['Alpha','Bravo','Porto','Benfica','Sporting'][club - 1]}`,
+        away: `Opp ${club}-${i}`,
+        homeId: `sr:competitor:${club}`,
+        awayId: `sr:competitor:${80 + club * 10 + i}`,
+        homeScore: 2,
+        awayScore: 0,
+        htHome: 1,
+        htAway: 0,
+        tournament: 'Primeira Liga',
+        country: 'Portugal',
+      });
+      events.push({
+        eventId: `sr:match:${4000 + club * 20 + i}`,
+        kickoff: new Date(START + (20 + i) * DAY + 3600_000).toISOString(),
+        status: 'finished',
+        home: `Host ${club}-${i}`,
+        away: `Away ${['Alpha','Bravo','Porto','Benfica','Sporting'][club - 1]}`,
+        homeId: `sr:competitor:${200 + club * 10 + i}`,
+        awayId: `sr:competitor:${50 + club}`,
+        homeScore: 1,
+        awayScore: 0,
+        htHome: 0,
+        htAway: 0,
+        tournament: 'Primeira Liga',
+        country: 'Portugal',
+      });
+    }
   }
   return collectMatches({ events, now });
 }
 
-function board() {
-  return [
-    {
-      eventId: 'sr:match:9001',
-      home: 'Porto',
-      away: 'Visitor',
-      homeId: 'sr:competitor:1',
-      awayId: 'sr:competitor:2',
-      tournament: 'Primeira Liga',
-      country: 'Portugal',
-      kickoff: '2026-11-29T16:00:00.000Z',
-      hpos: 6,
-      apos: 14,
-      tableN: 18,
-      odds: { 'dc-1x': 1.25, home: 1.7, 'sh-over-05': 1.22, 'sh-over-15': 1.9 },
-    },
-  ];
+function pricedEvent(eventId, home, away, homeId, awayId, kickoff) {
+  return {
+    eventId,
+    home,
+    away,
+    homeId,
+    awayId,
+    tournament: 'Primeira Liga',
+    country: 'Portugal',
+    kickoff,
+    hpos: 6,
+    apos: 14,
+    tableN: 18,
+    odds: { 'dc-1x': 1.25, home: 1.40, 'sh-over-05': 1.22, 'sh-over-15': 1.9 },
+  };
+}
+
+function board(kickoff = '2026-11-29T16:00:00.000Z', startId = 9001) {
+  return Array.from({ length: 5 }, (_, i) => pricedEvent(
+    `sr:match:${startId + i}`,
+    `Home ${['Alpha','Bravo','Porto','Benfica','Sporting'][i]}`,
+    `Away ${['Alpha','Bravo','Porto','Benfica','Sporting'][i]}`,
+    `sr:competitor:${i + 1}`,
+    `sr:competitor:${51 + i}`,
+    kickoff,
+  ));
 }
 
 test('extra strategies book priced legs with no duplicate event on a slip', async () => {
@@ -150,20 +161,7 @@ test('extra strategies book the next calendar day when called after 21:00 GMT', 
     now: () => evening,
     book: true,
     request: async () => ({}),
-    extraBoard: async () => [{
-      eventId: 'sr:match:9002',
-      home: 'Porto',
-      away: 'Visitor',
-      homeId: 'sr:competitor:1',
-      awayId: 'sr:competitor:2',
-      tournament: 'Primeira Liga',
-      country: 'Portugal',
-      kickoff: '2026-12-01T16:00:00.000Z',
-      hpos: 6,
-      apos: 14,
-      tableN: 18,
-      odds: { 'dc-1x': 1.25, home: 1.7, 'sh-over-05': 1.22, 'sh-over-15': 1.9 },
-    }],
+    extraBoard: async () => board('2026-12-01T16:00:00.000Z', 9002),
     statsHistory: async () => historyRows(),
     bookAgree: async (group) => {
       booked.push(group);
@@ -179,46 +177,20 @@ test('extra strategies book the next calendar day when called after 21:00 GMT', 
   assert.ok(extraParts.length >= 1 || booked.length >= 1, 'expected a Tuesday extra code after 21:00');
   const monday = view.dailies['2026-11-30'];
   const mondayParts = Object.values(monday || {}).flatMap((slot) => slot?.parts || []);
-  assert.equal(mondayParts.some((part) => (part.legs || []).some((leg) => leg.eventId === 'sr:match:9002')), false);
+  assert.equal(mondayParts.some((part) => (part.legs || []).some((leg) => String(leg.eventId || '').startsWith('sr:match:900'))), false);
 });
 
 test('extra strategies use the coverage board for the due day, not only today', async () => {
   const booked = [];
   const evening = Date.parse('2026-11-30T21:05:00.000Z');
-  const monday = {
-    eventId: 'sr:match:9001',
-    home: 'Porto',
-    away: 'Visitor',
-    homeId: 'sr:competitor:1',
-    awayId: 'sr:competitor:2',
-    tournament: 'Primeira Liga',
-    country: 'Portugal',
-    kickoff: '2026-11-30T22:00:00.000Z',
-    hpos: 6,
-    apos: 14,
-    tableN: 18,
-    odds: { 'dc-1x': 1.25, home: 1.7, 'sh-over-05': 1.22, 'sh-over-15': 1.9 },
-  };
-  const tuesday = {
-    eventId: 'sr:match:9002',
-    home: 'Porto',
-    away: 'Visitor',
-    homeId: 'sr:competitor:1',
-    awayId: 'sr:competitor:2',
-    tournament: 'Primeira Liga',
-    country: 'Portugal',
-    kickoff: '2026-12-01T16:00:00.000Z',
-    hpos: 6,
-    apos: 14,
-    tableN: 18,
-    odds: { 'dc-1x': 1.25, home: 1.7, 'sh-over-05': 1.22, 'sh-over-15': 1.9 },
-  };
+  const monday = pricedEvent('sr:match:8901', 'Home Alpha', 'Away Alpha', 'sr:competitor:1', 'sr:competitor:51', '2026-11-30T22:00:00.000Z');
+  const tuesdays = board('2026-12-01T16:00:00.000Z', 9002);
   const engine = createBanker({
     dir: mkdtempSync(join(tmpdir(), 'extra-cov-')),
     now: () => evening,
     book: true,
     request: async () => ({}),
-    coverage: () => [monday, tuesday],
+    coverage: () => [monday, ...tuesdays],
     statsHistory: async () => historyRows(),
     bookAgree: async (group) => {
       booked.push(group);
@@ -230,6 +202,6 @@ test('extra strategies use the coverage board for the due day, not only today', 
   const tueParts = Object.values(view.dailies['2026-12-01'] || {}).flatMap((slot) => slot?.parts || []);
   assert.ok(tueParts.length >= 1 || booked.length >= 1, 'expected Tuesday extras from the coverage board');
   const ids = new Set(tueParts.flatMap((part) => (part.legs || []).map((leg) => leg.eventId)));
-  if (ids.size) assert.equal(ids.has('sr:match:9001'), false);
+  if (ids.size) assert.equal(ids.has('sr:match:8901'), false);
   if (ids.size) assert.equal(ids.has('sr:match:9002'), true);
 });

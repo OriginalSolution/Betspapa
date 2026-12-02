@@ -6,6 +6,7 @@
 
 import { STANDING_RULE } from './standingsFilter.mjs';
 import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
+import { MIN_SLIP_RULE } from './packSlips.mjs';
 import { isExtraStrategy, rulesForExtra } from './extraStrategies.mjs';
 
 /** Week codes book at 00:05 GMT on Monday for the Monday–Sunday week that has just started. */
@@ -215,16 +216,17 @@ export function rulesFor(id) {
   const pool = 'Favourite on AH −1 at 2.00 or under. Skip a favourite under 1.30 on 1X2, an away favourite without 3 wins in its last 5 away games, top-5 v top-5, bottom-3 v bottom-3 (a cup with no league table is kept), and youth, reserve, women and SRL.';
   const floor = 'Every leg is 1.20 or more. No padding. A match sits on at most this strategy’s week code and one of its dailies.';
   if (id === 'classic') {
-    return [pool, 'AH −1 under 1.80: favourite 2UP. AH −1 from 1.80 to 2.00: favourite 1UP, or drop the game if 1UP is not offered.', 'No per-leg price cap. Packed into slips of 50 tips, lowest AH −1 first. SportyBet accepts up to 50 legs on one code.', LAST_FIVE_RULE, floor];
+    return [pool, 'AH −1 under 1.80: favourite 2UP. AH −1 from 1.80 to 2.00: favourite 1UP, or drop the game if 1UP is not offered.', 'No per-leg price cap. Packed into slips of at least 5 and at most 50 tips, lowest AH −1 first. SportyBet accepts up to 50 legs on one code.', MIN_SLIP_RULE, LAST_FIVE_RULE, floor];
   }
   if (id === 'gold') {
-    return [pool, 'Same legs as Classic, and only when match Over 2.5 is under 1.40. Over 2.5 is a filter, not the leg.', LAST_FIVE_RULE, floor];
+    return [pool, 'Same legs as Classic, and only when match Over 2.5 is under 1.40. Over 2.5 is a filter, not the leg.', MIN_SLIP_RULE, LAST_FIVE_RULE, floor];
   }
   if (id === 'shield') {
     return [
       pool,
       `Good defence: at least ${SHIELD_MIN_VENUE_GAMES} games at that venue this season, and goals conceded per game ${SHIELD_GA_RATIO >= 1 - 1e-9 ? 'at or below the league average' : `at most ${Math.round(SHIELD_GA_RATIO * 100)}% of the league average`} on the same split. Then 2UP if AH −1 is under 1.80, or 1UP from 1.80 to 2.00.`,
       `Leaky defence: match Over 2.5 under ${SHIELD_O25_MAX_EXCL.toFixed(2)}. No usable defence table: drop the game.`,
+      MIN_SLIP_RULE,
       LAST_FIVE_RULE,
       floor,
     ];
@@ -234,6 +236,7 @@ export function rulesFor(id) {
       pool,
       `AH −1 under 1.60: match Over 2.5. From 1.60 to under 2.00: favourite 2UP. Every leg at or under ${CAPPED_CAP.toFixed(2)}.`,
       'If the main pick is over the cap, use the favourite’s team Over 1.5 when that is at or under the cap. Otherwise drop the game.',
+      MIN_SLIP_RULE,
       LAST_FIVE_RULE,
       floor,
     ];
@@ -244,8 +247,9 @@ export function rulesFor(id) {
       `Last ${U45_LAST_N} competitive games, at least ${U45_MIN_GAMES} for each team. Expected goals = average of home scored and away conceded, plus average of away scored and home conceded.`,
       `Over 2.5 when expected goals are ${U45_O25_XG.toFixed(1)} or more and both teams scored in at least ${U45_REGULAR_SCORED} of their last 10 (70% when the sample is 8 or 9). Otherwise Over 1.5 when expected goals are ${U45_O15_XG.toFixed(1)} or more. Otherwise skip the game.`,
       `No booked price above ${U45_LEG_MAX.toFixed(2)}. Over 1.5 below ${U45_O15_PUSH_UNDER.toFixed(2)} moves to Over 2.5 only when that bar is met and Over 2.5 is ${U45_LEG_MAX.toFixed(2)} or under. Otherwise the game is dropped.`,
+      MIN_SLIP_RULE,
       LAST_FIVE_RULE,
-      `This strategy does not use the general odds table. Parts of ${U45_PART}, each with its own code. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.`,
+      `This strategy does not use the general odds table. Parts of at least 5 and at most ${U45_PART} tips, each with its own code. If fewer than 5 games qualify, no slip is published. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.`,
     ];
   }
   if (id === 'under45plus') {
@@ -254,27 +258,30 @@ export function rulesFor(id) {
       `Last ${U45_LAST_N} competitive games, at least ${U45_MIN_GAMES} for each team. Expected goals = average of home scored and away conceded, plus average of away scored and home conceded.`,
       `Over 2.5 when expected goals are ${U45_O25_XG.toFixed(1)} or more and both teams scored in at least ${U45_REGULAR_SCORED} of their last 10 (70% when the sample is 8 or 9). Otherwise Over 1.5 when expected goals are ${U45_O15_XG.toFixed(1)} or more. Otherwise skip the game.`,
       `Every booked leg is from ${U45_PLUS_MIN.toFixed(2)} to ${U45_LEG_MAX.toFixed(2)}. Over 2.5 below ${U45_PLUS_MIN.toFixed(2)} is dropped. Over 1.5 below ${U45_PLUS_MIN.toFixed(2)} moves to Over 2.5 only when that bar is met and Over 2.5 is from ${U45_PLUS_MIN.toFixed(2)} to ${U45_LEG_MAX.toFixed(2)}. Otherwise the game is dropped.`,
+      MIN_SLIP_RULE,
       LAST_FIVE_RULE,
-      `This strategy does not use the general odds table. Parts of ${U45_PART}, each with its own code. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.`,
+      `This strategy does not use the general odds table. Parts of at least 5 and at most ${U45_PART} tips, each with its own code. If fewer than 5 games qualify, no slip is published. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.`,
     ];
   }
   if (id === 'outsidebox') {
     return [
       STANDING_RULE,
+      MIN_SLIP_RULE,
       LAST_FIVE_RULE,
       'Match Shots Outside Box. A shot is outside the 18-yard box when the timeline places it more than 16.5m from the goal line, or wider than the box. Home attacks the high X, away the low X.',
       'Each line is checked on both teams’ last 10 competitive games. A match with no shot positions is left out of the sample. A team needs at least 8 positioned games. Both teams must have reached the line in at least 8 of that sample.',
       'The tier is the lower of the two rates. 100 is 10/10 only. 90+ is at least 9 in 10, or every game of a shorter sample. 80+ is at least 8 in 10. The highest line at the best tier is the one booked.',
-      'Prices are the ones offered. Parts of 50 for each tier, each with its own code. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
+      'Prices are the ones offered. Parts of at least 5 and at most 50 tips for each tier, each with its own code. If fewer than 5 games qualify, no slip is published. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
     ];
   }
   if (id === 'bothagree') {
     return [
       STANDING_RULE,
+      MIN_SLIP_RULE,
       LAST_FIVE_RULE,
       'Both teams’ last 10 competitive games agree on the same line, at 80% or better from a sample of at least 8.',
       'Every tip on the board is booked. The lead market is used when SportyBet offers that selection; otherwise the next agreeing market on the card (for example Over 1.5, 2nd half over 0.5, or to score). There is no odds-band filter on this board.',
-      'Dailies only. The current board is packed into slips of 50 tips, with no match repeated on a slip, and the last slip holds the remainder. An open slip with room and no kicked-off leg is rebooked when new tips arrive, instead of starting a tiny extra slip.',
+      'Dailies only. The current board is packed into slips of at least 5 and at most 50 tips, with no match repeated on a slip. If fewer than 5 games qualify, no slip is published. A last slip is rebalanced so it never has fewer than 5 picks. An open slip with room and no kicked-off leg is rebooked when new tips arrive, instead of starting a tiny extra slip.',
       'SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
     ];
   }
@@ -282,18 +289,20 @@ export function rulesFor(id) {
   if (id === 'leaguestats') {
     return [
       STANDING_RULE,
+      MIN_SLIP_RULE,
       LAST_FIVE_RULE,
       'League Stats first finds each league’s banker markets from settled results: 1X2, double chance, over/under 0.5–3.5, BTTS, home or away to score, and second-half over 0.5. A banker needs at least 30 matches and an 80% hit rate, counted only from games that had already finished.',
       'Some leagues have a favourite that often fails to win but rarely loses. In those leagues the booked market is double chance to the stronger side, from the league table or, if there is no table, from season-to-date form.',
       'Today’s fixtures are weighed against those bankers using each team’s own home and away record and the gap in strength. The best-fitting priced market is booked, with a short reason on the leg, for example “Ligue 2: DC 1X hits 86% when stronger at home”. A selection under 1.18 is skipped so a 1.02 Over 0.5 does not crowd out a real banker. Youth, reserve, women and SRL matches are skipped.',
-      'Dailies only. Selections that SportyBet Ghana prices are packed into slips of 50 tips, with no match repeated on a slip, and the last slip holds the remainder. An open slip with room and no kicked-off leg is rebooked when new tips arrive, instead of starting a tiny extra slip. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
+      'Dailies only. Selections that SportyBet Ghana prices are packed into slips of at least 5 and at most 50 tips, with no match repeated on a slip. If fewer than 5 games qualify, no slip is published. A last slip is rebalanced so it never has fewer than 5 picks. An open slip with room and no kicked-off leg is rebooked when new tips arrive, instead of starting a tiny extra slip. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
     ];
   }
   return [
     pool,
     `Weaker side scored in ${LADDER_WEAK_OFTEN} or more of its last ${LADDER_LAST_N}: match Over 2.5 from ${LADDER_O25_MIN.toFixed(2)} to under ${LADDER_O25_MAX_EXCL.toFixed(2)}. If Over 2.5 is ${LADDER_O25_MAX_EXCL.toFixed(2)} or more, fall through to 2UP when that qualifies, otherwise drop the game.`,
     `Weaker side scored in ${LADDER_WEAK_RARE_MAX} or fewer, and the favourite scored 2 or more in ${LADDER_FAV_TWO_PLUS} or more of its last ${LADDER_LAST_N}: favourite team Over 1.5. Otherwise favourite 2UP.`,
-    'Dailies only, packed into slips of 50 tips. There is no week code.',
+    'Dailies only, packed into slips of at least 5 and at most 50 tips. There is no week code.',
+    MIN_SLIP_RULE,
     LAST_FIVE_RULE,
     floor,
   ];

@@ -70,8 +70,10 @@ import {
 } from './extraStrategies.mjs';
 import { loadDaySnapshots } from './oddsSnapshots.mjs';
 import { teamUid } from './occurrence.mjs';
-import { hasDuplicateEvents, packCleanParts, CODES_PART, planPackedRebook, slipHasStarted } from './packSlips.mjs';
+import { hasDuplicateEvents, packCleanParts, CODES_PART, MIN_SLIP_LEGS, planPackedRebook, slipHasStarted } from './packSlips.mjs';
 import { filterCodesLegs } from './codesFilters.mjs';
+import { attachTableSides } from './tableSides.mjs';
+import { hasLeagueTable } from './standingsFilter.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
 import { bookShare, readCode, readDesk, sameSelections } from './bankerRead.mjs';
@@ -294,6 +296,37 @@ export function createBanker(options = {}) {
       }
     }
     return [...ids];
+  }
+
+
+  async function attachMissingTables(rows) {
+    const need = [];
+    const seen = new Set();
+    for (const row of rows || []) {
+      const id = String(row?.eventId || row?.id || '');
+      if (!id || seen.has(id)) continue;
+      if (hasLeagueTable(row)) {
+        seen.add(id);
+        continue;
+      }
+      seen.add(id);
+      need.push({
+        eventId: id,
+        homeId: row.homeId,
+        awayId: row.awayId,
+        home: row.home,
+        away: row.away,
+        league: row.league || row.tournament,
+        tournament: row.tournament || row.league,
+      });
+    }
+    if (!need.length) return [];
+    try {
+      await attachTableSides(need, fetchImpl);
+    } catch (error) {
+      log.error?.(`[codes] league table: ${error instanceof Error ? error.message : error}`);
+    }
+    return need;
   }
 
   async function ensureFormHistories(clock) {
@@ -693,7 +726,7 @@ export function createBanker(options = {}) {
 
   /**
    * Book or rebook one strategy slot: fill open slips to 50 before starting
-   * another, and replace unstarted leftover slips with one fuller share code.
+   * another, and replace unstarted leftover slips with fuller share codes of at least 5 tips.
    */
   async function commitPacked({ strategy, slot, id, weekId, desired, emptyClosest, placeGroup, cap = null, extraFields = {} }) {
     const key = slotKey(strategy, slot, id);
@@ -703,11 +736,14 @@ export function createBanker(options = {}) {
     const minFloor = isUnder45Strategy(strategy) ? undefined : (strategy === 'classic' || strategy === 'gold' || strategy === 'shield' || strategy === 'ladder' || strategy === 'capped' ? MIN_LEG : undefined);
     const maxCap = isUnder45Strategy(strategy) ? U45_LEG_MAX : (strategy === 'capped' ? (cap || CAPPED_CAP) : cap);
     const histories = await ensureFormHistories(clock);
-    const filtered = filterCodesLegs(desired || [], { catalogue, minFloor, maxCap, histories, now: clock }).legs;
+    const liveLegs = live.flatMap((row) => (strategy === 'under25' && !row.seed && !slipHasStarted(row, clock) ? under25OpenLegs(row, clock) : (row.legs || [])));
+    const tableRows = await attachMissingTables([...(catalogue || []), ...(desired || []), ...liveLegs]);
+    const tables = [...(catalogue || []), ...(desired || []), ...tableRows];
+    const filtered = filterCodesLegs(desired || [], { catalogue: tables, minFloor, maxCap, histories, now: clock }).legs;
     const cleanedLive = live.map((row) => {
       if (row.seed || slipHasStarted(row, clock)) return row;
       const source = strategy === 'under25' ? under25OpenLegs(row, clock) : (row.legs || []);
-      const legs = filterCodesLegs(source, { catalogue, minFloor, maxCap, histories, now: clock }).legs;
+      const legs = filterCodesLegs(source, { catalogue: tables, minFloor, maxCap, histories, now: clock }).legs;
       return legs.length === (row.legs || []).length ? row : { ...row, legs };
     });
     const plan = planPackedRebook(cleanedLive, filtered, { now: clock, size: CODES_PART });
@@ -721,7 +757,11 @@ export function createBanker(options = {}) {
           forgetBankerCode(strategy, row.code);
         }
         state.order[key] = [];
-        if (emptyClosest) state.empty[key] = { closest: emptyClosest, at: new Date(clock).toISOString() };
+        const hadLegs = (filtered || []).length || plan.unlocked.some((row) => (row.legs || []).length);
+        const closest = hadLegs
+          ? { match: strategy, reason: `not enough qualifying games (minimum ${MIN_SLIP_LEGS} picks)` }
+          : emptyClosest;
+        if (closest) state.empty[key] = { closest, at: new Date(clock).toISOString() };
         save();
       }
       return [];

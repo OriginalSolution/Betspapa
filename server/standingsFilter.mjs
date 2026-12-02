@@ -1,13 +1,37 @@
 /**
  * Standing rule for every board: no top-5 v top-5, and no bottom-3 v
- * bottom-3. A match with no usable league table is kept, and logged.
+ * bottom-3. A match with no usable league table is kept, except in a top
+ * league (LaLiga, Premier League, and the other senior top flights listed
+ * below), where a missing table is left off rather than allowed to pass.
  * Tables smaller than 8 (typical cup groups) are treated as missing.
+ * Double chance 1X or X2 is only booked when the backed team sits higher
+ * on the league table. If the table is missing or the sides are level,
+ * DC is not booked.
  */
-import { isCupLeague, tableClash } from './bankerFilters.mjs';
+import { canon, isCupLeague, tableClash } from './bankerFilters.mjs';
+import { strongerSide } from './strongerSide.mjs';
 
 export const MIN_TABLE_SIZE = 8;
 export const STANDING_RULE =
-  'Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. A match with no league table is kept.';
+  'Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. A match with no league table is kept, except in a top league such as LaLiga, where a missing table is left off. Double chance 1X or X2 is only booked when the backed team sits higher on the league table; if there is no table, DC is not booked.';
+
+/** Senior top flights where a missing table must not silently pass the clash check. */
+const TOP_LEAGUE_RE =
+  /\b(laliga|bundesliga|serie a|ligue 1|eredivisie|primeira liga|liga portugal|efl championship|\bchampionship\b|super lig|superlig|scottish premiership|jupiler|pro league|liga mx|liga profesional|primera division|brasileirao|major league soccer|\bmls\b)\b/;
+
+const ENGLISH_PREMIER_RE = /^(the )?(barclays )?(english )?premier league$/;
+const ENGLAND_RE = /\b(england|english|united kingdom|\buk\b|great britain)\b/;
+
+export function isTopLeague(league, country = '') {
+  const name = canon(league);
+  const place = canon(country);
+  if (!name || isCupLeague(league)) return false;
+  if (ENGLISH_PREMIER_RE.test(name)) {
+    if (place && !ENGLAND_RE.test(place)) return false;
+    return true;
+  }
+  return TOP_LEAGUE_RE.test(name);
+}
 
 function leagueName(event) {
   return event?.tournament || event?.league || event?.competition || '';
@@ -20,6 +44,18 @@ function matchLabel(event) {
   return home && away ? `${home} vs ${away}` : home || away;
 }
 
+export function eventIdKeys(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return [];
+  const keys = new Set([raw]);
+  const num = raw.match(/(\d+)\s*$/);
+  if (num) {
+    keys.add(num[1]);
+    keys.add(`sr:match:${num[1]}`);
+  }
+  return [...keys];
+}
+
 /** Whether both sides have a place on a league-sized table. */
 export function hasLeagueTable(event) {
   const home = Number(event?.hpos);
@@ -29,30 +65,64 @@ export function hasLeagueTable(event) {
 }
 
 /**
+ * Double chance 1X backs the home side, X2 the away side. The backed team
+ * must sit higher on the table (the lower position number). A missing or
+ * level table does not book DC.
+ */
+export function dcStandingsVerdict(market, hpos, apos) {
+  const id = String(market || '');
+  if (id !== 'dc-1x' && id !== 'dc-x2') {
+    return { drop: false, reason: '', applies: false };
+  }
+  const side = strongerSide(hpos, apos);
+  if (!side) {
+    return { drop: true, reason: 'no league table, so double chance is not booked', applies: true };
+  }
+  if (id === 'dc-1x' && side !== 'home') {
+    return { drop: true, reason: 'home is not higher on the table, so DC 1X is not booked', applies: true };
+  }
+  if (id === 'dc-x2' && side !== 'away') {
+    return { drop: true, reason: 'away is not higher on the table, so DC X2 is not booked', applies: true };
+  }
+  return { drop: false, reason: '', applies: true };
+}
+
+export function dcBacksLeader(market, hpos, apos) {
+  return !dcStandingsVerdict(market, hpos, apos).drop;
+}
+
+/**
  * @returns {{ drop: boolean, missing: boolean, reason: string }}
- * `missing` means the rule could not be applied, so the pick is kept.
+ * `missing` means the clash rule could not be applied. In a top league that
+ * is also a drop; otherwise the pick is kept. Cups stay kept when there is
+ * no table.
  */
 export function standingsVerdict(event) {
+  const league = leagueName(event);
+  const cup = isCupLeague(league);
   if (!hasLeagueTable(event)) {
-    const cup = isCupLeague(leagueName(event));
+    const anyPlace = Number(event?.hpos) >= 1 && Number(event?.apos) >= 1;
+    if (!cup && isTopLeague(league, event?.country) && !anyPlace) {
+      return { drop: true, missing: true, reason: 'no league table for a top league' };
+    }
     return { drop: false, missing: true, reason: cup ? 'cup has no league table' : 'no league table' };
   }
   const reason = tableClash(event.hpos, event.apos, event.tableN);
   return { drop: Boolean(reason), missing: false, reason };
 }
 
-/** Drop clash fixtures; keep everything else, including those with no table. */
+/** Drop clash fixtures; keep everything else, including those with no table, except top leagues. */
 export function excludeTableClashes(events) {
   const kept = [];
   const dropped = [];
   const missing = [];
   for (const event of Array.isArray(events) ? events : []) {
     const verdict = standingsVerdict(event);
+    if (verdict.missing) missing.push({ event, reason: verdict.reason });
     if (verdict.drop) {
       dropped.push({ event, reason: verdict.reason });
       continue;
     }
-    if (verdict.missing) missing.push({ event, reason: verdict.reason });
     kept.push(event);
   }
   return { events: kept, dropped, missing };
@@ -65,7 +135,7 @@ export function standingsCoverage(events) {
   let clashes = 0;
   for (const event of list) {
     const verdict = standingsVerdict(event);
-    if (verdict.drop) clashes += 1;
+    if (verdict.drop && !verdict.missing) clashes += 1;
     else if (verdict.missing) missing += 1;
     else covered += 1;
   }
@@ -77,14 +147,16 @@ export function standingsNotes(result, label = 'fixtures') {
   const dropped = result?.dropped || [];
   const missing = result?.missing || [];
   if (dropped.length) {
-    notes.push(`${dropped.length} ${label} were left off because both sides are in the top 5 or both are in the bottom 3.`);
+    notes.push(`${dropped.length} ${label} were left off because both sides are in the top 5 or both are in the bottom 3, the table was missing in a top league, or double chance did not back the higher side.`);
     for (const row of dropped.slice(0, 8)) {
       const event = row.event || {};
-      notes.push(`${matchLabel(event)} ${row.reason} (table ${event.hpos}–${event.apos} of ${event.tableN}).`);
+      const table = event.tableN ? ` (table ${event.hpos}–${event.apos} of ${event.tableN})` : '';
+      notes.push(`${matchLabel(event)} ${row.reason}${table}.`);
     }
   }
-  if (missing.length) {
-    notes.push(`${missing.length} ${label} had no league table, so the standing rule was not applied.`);
+  const keptMissing = missing.filter((row) => !row.event || !standingsVerdict(row.event).drop);
+  if (keptMissing.length) {
+    notes.push(`${keptMissing.length} ${label} had no league table, so the standing rule was not applied.`);
   }
   return notes;
 }
@@ -98,23 +170,50 @@ export function logStandingsMisses(missing, log) {
   if (missing.length > 12) log(`[standings] ${missing.length - 12} more fixtures had no league table.`);
 }
 
-/** Enrich legs from a fixture catalogue, then drop standing-rule clashes. */
-export function applyStandingRule(legs, catalogue = []) {
+function catalogueMap(catalogue = []) {
   const byId = new Map();
   for (const event of catalogue || []) {
-    const id = String(event?.eventId || event?.id || '');
-    if (id) byId.set(id, event);
+    for (const key of eventIdKeys(event?.eventId || event?.id || '')) {
+      if (!byId.has(key)) byId.set(key, event);
+    }
   }
+  return byId;
+}
+
+function findInCatalogue(byId, eventId) {
+  for (const key of eventIdKeys(eventId)) {
+    const event = byId.get(key);
+    if (event) return event;
+  }
+  return null;
+}
+
+/** Enrich legs from a fixture catalogue, then drop standing-rule clashes and illegal DC. */
+export function applyStandingRule(legs, catalogue = []) {
+  const byId = catalogueMap(catalogue);
   const enriched = (Array.isArray(legs) ? legs : []).map((leg) => {
-    const event = byId.get(String(leg?.eventId || ''));
-    if (!event) return leg;
+    const event = findInCatalogue(byId, leg?.eventId);
+    if (!event) return { ...leg, market: leg?.market || leg?.grade || '' };
     return {
       ...leg,
       hpos: leg.hpos || event.hpos,
       apos: leg.apos || event.apos,
       tableN: leg.tableN || event.tableN,
       tournament: leg.tournament || leg.league || event.tournament || event.league,
+      league: leg.league || event.league || event.tournament,
+      market: leg.market || leg.grade || '',
     };
   });
-  return excludeTableClashes(enriched);
+  const standing = excludeTableClashes(enriched);
+  const kept = [];
+  const dropped = [...standing.dropped];
+  for (const leg of standing.events) {
+    const dc = dcStandingsVerdict(leg.market || leg.grade || '', leg.hpos, leg.apos);
+    if (dc.drop) {
+      dropped.push({ event: leg, reason: dc.reason });
+      continue;
+    }
+    kept.push(leg);
+  }
+  return { events: kept, dropped, missing: standing.missing };
 }

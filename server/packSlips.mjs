@@ -2,10 +2,17 @@
  * Shared slip packing for every Codes board. A match appears on a slip at
  * most once; a second market for the same event goes on a later slip. Slips
  * fill to CODES_PART (50), which is SportyBet Ghana’s share-code maximum.
+ * A slip is never published with fewer than MIN_SLIP_LEGS (5) tips: if fewer
+ * than 5 games qualify, there is no slip, and a short last slip is rebalanced
+ * so it has at least 5 tips.
  */
 
 /** SportyBet Ghana and Football.com accept up to 50 selections on one share code. */
 export const CODES_PART = 50;
+/** Every published slip must have at least this many unique tips. */
+export const MIN_SLIP_LEGS = 5;
+export const MIN_SLIP_RULE =
+  'Slips hold at least 5 picks and up to 50. If fewer than 5 games qualify, no slip is published. Each slip is filled before the next one starts, and a last slip is rebalanced so it never has fewer than 5 picks. A match never appears twice on one slip.';
 
 export function hasDuplicateEvents(legs) {
   const seen = new Set();
@@ -18,8 +25,43 @@ export function hasDuplicateEvents(legs) {
   return false;
 }
 
+function eventOn(group, eventId) {
+  return Boolean(eventId) && (group || []).some((row) => String(row.eventId || '') === eventId);
+}
+
+/** Move tips off a short last slip, or drop it, so no published slip is under `min`. */
+export function rebalanceParts(groups, size, min = MIN_SLIP_LEGS) {
+  const floor = Math.max(0, Number(min) || 0);
+  const parts = (groups || []).map((group) => group.slice());
+  if (floor <= 0) return parts;
+  const total = parts.reduce((n, group) => n + group.length, 0);
+  if (total < floor) return [];
+  while (parts.length > 1 && parts[parts.length - 1].length < floor) {
+    const last = parts[parts.length - 1];
+    const prev = parts[parts.length - 2];
+    const need = floor - last.length;
+    const stolen = [];
+    for (let i = prev.length - 1; i >= 0 && stolen.length < need; i -= 1) {
+      if (prev.length - stolen.length - 1 < floor) break;
+      const leg = prev[i];
+      const eventId = String(leg?.eventId || '');
+      if (eventOn(last, eventId) || stolen.some((row) => String(row.eventId || '') === eventId)) continue;
+      stolen.push(leg);
+      prev.splice(i, 1);
+    }
+    if (stolen.length < need) {
+      prev.push(...stolen.reverse());
+      parts.pop();
+      continue;
+    }
+    last.push(...stolen.reverse());
+  }
+  if (parts.length === 1 && parts[0].length < floor) return [];
+  return parts.filter((group) => group.length >= floor);
+}
+
 /** Pack legs into slips of `size` with no repeated eventId on a slip. */
-export function packCleanParts(legs, size) {
+export function packCleanParts(legs, size, min = MIN_SLIP_LEGS) {
   const width = Math.max(1, Number(size) || 1);
   const groups = [];
   for (const leg of Array.isArray(legs) ? legs : []) {
@@ -27,14 +69,14 @@ export function packCleanParts(legs, size) {
     let placed = false;
     for (const group of groups) {
       if (group.length >= width) continue;
-      if (eventId && group.some((row) => String(row.eventId || '') === eventId)) continue;
+      if (eventOn(group, eventId)) continue;
       group.push(leg);
       placed = true;
       break;
     }
     if (!placed) groups.push([leg]);
   }
-  return groups;
+  return rebalanceParts(groups, width, min);
 }
 
 export function kickMsOfLeg(leg) {
