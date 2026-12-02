@@ -44,3 +44,12 @@ test('a booked 2UP that later reads 1.66 on SportyBet is treated as out of band'
   assert.equal(priceStillOk('ladder', { ...leg, odds: 1.66 }), false);
   assert.equal(unstartedLegOutsideBand({ ...leg, odds: 1.66, kickMs: Date.now() - 1000 }, { strategy: 'ladder', now: Date.now() }), false);
 });
+
+test('a live price that drifts below the market floor is outside the band', () => {
+  const kickoff = new Date(Date.now() + 3600000).toISOString();
+  const dnb = { market: 'dnb-away', marketId: '11', odds: 1.22, kickoff, open: true };
+  assert.equal(unstartedLegOutsideBand(dnb, { strategy: 'master-dnb', eventOdds: { 'dnb-away': 1.16 }, now: Date.now() }), true);
+  assert.equal(priceStillOk('master-dnb', { market: 'dnb-away', odds: 1.16 }), false);
+  assert.equal(unstartedLegOutsideBand(dnb, { strategy: 'master-dnb', eventOdds: { 'dnb-away': 1.22 }, now: Date.now() }), false);
+  assert.equal(priceStillOk('master-dnb', { market: 'dnb-away', odds: 1.22 }), true);
+});

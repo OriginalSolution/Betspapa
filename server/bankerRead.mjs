@@ -54,7 +54,7 @@ export function parseShare(code, body) {
           outcomeId: String(outcome.id || ''),
           label: marketLabel(marketId, outcome.desc, side, market.specifier || ''),
           side,
-          grade: gradeKey(marketId, side, market.specifier || ''),
+          grade: gradeKey(marketId, side, market.specifier || '', outcome.desc || ''),
           odds: Number.isFinite(odds) ? odds : 0,
           status,
           open: isOpenStatus(status) && outcome.isActive !== 0 && odds > 1,
