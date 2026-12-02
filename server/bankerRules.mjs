@@ -320,10 +320,10 @@ export function priceStillOk(strategy, leg, cap = CAPPED_CAP) {
     return odds >= U45_PLUS_MIN - 1e-9 && odds <= U45_LEG_MAX + 1e-9;
   }
   if (strategy === 'outsidebox') return odds > 1;
-  if (!(odds >= MIN_LEG)) return false;
   if (strategy === 'capped' && odds > cap + 1e-9) return false;
   if ((strategy === 'ladder' || strategy === 'shield') && String(leg?.marketId) === '18' && !(odds < SHIELD_O25_MAX_EXCL)) return false;
   const market = leg?.market || leg?.grade || '';
-  if (market && !priceAllowed(market, odds, { minFloor: MIN_LEG, maxCap: strategy === 'capped' ? cap : undefined, leg: null })) return false;
-  return true;
+  const s1s5 = strategy === 'classic' || strategy === 'gold' || strategy === 'shield' || strategy === 'ladder' || strategy === 'capped';
+  if (market) return priceAllowed(market, odds, { minFloor: s1s5 ? MIN_LEG : undefined, maxCap: strategy === 'capped' ? cap : undefined, leg: null });
+  return odds >= (s1s5 ? MIN_LEG : 1.18) - 1e-9;
 }
