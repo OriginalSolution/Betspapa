@@ -149,6 +149,7 @@ export function rangeReason(market, price) {
   const range = rangeFor(market);
   const shown = Number.isFinite(Number(price)) ? Number(price).toFixed(2) : 'missing';
   if (!range) return `${shown} is on a market that is not priced.`;
+  if (range.max == null) return `${shown} is below the ${range.min.toFixed(2)} floor.`;
   const top = range.maxExclusive ? `under ${range.max.toFixed(2)}` : range.max.toFixed(2);
   return `${shown} is outside ${range.min.toFixed(2)}–${top}.`;
 }
