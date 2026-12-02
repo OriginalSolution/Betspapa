@@ -5,15 +5,16 @@
  * below), where a missing table is left off rather than allowed to pass.
  * Tables smaller than 8 (typical cup groups) are treated as missing.
  * Double chance 1X or X2 is only booked when the backed team sits higher
- * on the league table. If the table is missing or the sides are level,
- * DC is not booked.
+ * on an official league table. If the table is missing or the sides are
+ * level, DC is not booked. Cup ties have no league table, so DC is not
+ * booked there. A table reconstructed from match history is not used for DC.
  */
 import { canon, isCupLeague, tableClash } from './bankerFilters.mjs';
 import { strongerSide } from './strongerSide.mjs';
 
 export const MIN_TABLE_SIZE = 8;
 export const STANDING_RULE =
-  'Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. A match with no league table is kept, except in a top league such as LaLiga, where a missing table is left off. Double chance 1X or X2 is only booked when the backed team sits higher on the league table; if there is no table, DC is not booked.';
+  'Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. A match with no league table is kept, except in a top league such as LaLiga, where a missing table is left off. Double chance 1X or X2 is only booked when the backed team sits higher on an official league table; if there is no table, DC is not booked. Cup ties have no league table, so DC is not booked. A reconstructed history table is not used for DC.';
 
 /** Senior top flights where a missing table must not silently pass the clash check. */
 const TOP_LEAGUE_RE =
@@ -69,10 +70,38 @@ export function hasLeagueTable(event) {
  * must sit higher on the table (the lower position number). A missing or
  * level table does not book DC.
  */
-export function dcStandingsVerdict(market, hpos, apos) {
-  const id = String(market || '');
+/** Resolve a DC market id from a stored market, grade, or SportyBet label. */
+export function dcMarketId(legOrMarket) {
+  if (legOrMarket && typeof legOrMarket === 'object') {
+    const id = String(legOrMarket.market || legOrMarket.grade || '');
+    if (id === 'dc-1x' || id === 'dc-x2') return id;
+    const label = String(legOrMarket.label || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (/\bdc 1x\b/.test(label) || /double chance 1x/.test(label) || label === '1x') return 'dc-1x';
+    if (/\bdc x2\b/.test(label) || /double chance x2/.test(label) || label === 'x2') return 'dc-x2';
+    return id;
+  }
+  return String(legOrMarket || '');
+}
+
+/**
+ * Double chance 1X backs the home side, X2 the away side. The backed team
+ * must sit higher on an official league table (the lower position number).
+ * A missing or level table does not book DC. Cup competitions and tables
+ * reconstructed from history do not count as a league table for DC.
+ * `meta.league` is the competition name; `meta.tableSource` is `live` when
+ * the places came from an official season table.
+ */
+export function dcStandingsVerdict(market, hpos, apos, meta = {}) {
+  const id = dcMarketId(market);
   if (id !== 'dc-1x' && id !== 'dc-x2') {
     return { drop: false, reason: '', applies: false };
+  }
+  const league = meta.league || meta.tournament || '';
+  if (isCupLeague(league)) {
+    return { drop: true, reason: 'cup ties have no league table, so double chance is not booked', applies: true };
+  }
+  if (meta.tableSource && meta.tableSource !== 'live') {
+    return { drop: true, reason: 'no official league table, so double chance is not booked', applies: true };
   }
   const side = strongerSide(hpos, apos);
   if (!side) {
@@ -87,8 +116,8 @@ export function dcStandingsVerdict(market, hpos, apos) {
   return { drop: false, reason: '', applies: true };
 }
 
-export function dcBacksLeader(market, hpos, apos) {
-  return !dcStandingsVerdict(market, hpos, apos).drop;
+export function dcBacksLeader(market, hpos, apos, meta = {}) {
+  return !dcStandingsVerdict(market, hpos, apos, meta).drop;
 }
 
 /**
@@ -193,22 +222,27 @@ export function applyStandingRule(legs, catalogue = []) {
   const byId = catalogueMap(catalogue);
   const enriched = (Array.isArray(legs) ? legs : []).map((leg) => {
     const event = findInCatalogue(byId, leg?.eventId);
-    if (!event) return { ...leg, market: leg?.market || leg?.grade || '' };
+    if (!event) return { ...leg, market: leg?.market || leg?.grade || dcMarketId(leg) || '' };
+    const live = event.tableSource === 'live' && hasLeagueTable(event);
     return {
       ...leg,
-      hpos: leg.hpos || event.hpos,
-      apos: leg.apos || event.apos,
-      tableN: leg.tableN || event.tableN,
+      hpos: live ? event.hpos : (leg.hpos || event.hpos),
+      apos: live ? event.apos : (leg.apos || event.apos),
+      tableN: live ? event.tableN : (leg.tableN || event.tableN),
+      tableSource: live ? 'live' : (event.tableSource || leg.tableSource || ''),
       tournament: leg.tournament || leg.league || event.tournament || event.league,
       league: leg.league || event.league || event.tournament,
-      market: leg.market || leg.grade || '',
+      market: leg.market || leg.grade || dcMarketId(leg) || '',
     };
   });
   const standing = excludeTableClashes(enriched);
   const kept = [];
   const dropped = [...standing.dropped];
   for (const leg of standing.events) {
-    const dc = dcStandingsVerdict(leg.market || leg.grade || '', leg.hpos, leg.apos);
+    const dc = dcStandingsVerdict(dcMarketId(leg), leg.hpos, leg.apos, {
+      league: leg.league || leg.tournament,
+      tableSource: leg.tableSource,
+    });
     if (dc.drop) {
       dropped.push({ event: leg, reason: dc.reason });
       continue;

@@ -31,6 +31,7 @@ test('attachTableSides sets both places and the table size from the season table
   assert.equal(events[0].hpos, 2);
   assert.equal(events[0].apos, 16);
   assert.equal(events[0].tableN, 18);
+  assert.equal(events[0].tableSource, 'live');
 });
 
 test('a miss leaves the positions blank so the standing rule can keep the pick', async () => {
