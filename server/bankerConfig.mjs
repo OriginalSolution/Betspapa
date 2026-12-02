@@ -145,6 +145,7 @@ export const STRATEGIES = [
   { id: 'under25', code: 'S23', name: 'Under 2.5 filter', week: false },
   { id: 'perfect', code: 'S24', name: 'Perfect record', week: false },
   { id: 'home2plus', code: 'S25', name: 'Home win or 2+', week: false },
+  { id: 'similar', code: 'S26', name: 'Similar opponents', week: false },
   ...allMasterBoards(),
 ];
 
