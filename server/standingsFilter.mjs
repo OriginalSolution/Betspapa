@@ -62,7 +62,11 @@ export function hasLeagueTable(event) {
   const home = Number(event?.hpos);
   const away = Number(event?.apos);
   const size = Number(event?.tableN);
-  return Boolean(home && away && size >= MIN_TABLE_SIZE);
+  if (!(home && away && size >= MIN_TABLE_SIZE)) return false;
+  // A table rebuilt from past results is not official, so the clash rule
+  // cannot use it. In a top league that is a drop.
+  if (event?.tableSource && event.tableSource !== 'live') return false;
+  return true;
 }
 
 /**
@@ -130,9 +134,8 @@ export function standingsVerdict(event) {
   const league = leagueName(event);
   const cup = isCupLeague(league);
   if (!hasLeagueTable(event)) {
-    const anyPlace = Number(event?.hpos) >= 1 && Number(event?.apos) >= 1;
-    if (!cup && isTopLeague(league, event?.country) && !anyPlace) {
-      return { drop: true, missing: true, reason: 'no league table for a top league' };
+    if (!cup && isTopLeague(league, event?.country)) {
+      return { drop: true, missing: true, reason: 'no official league table for a top league' };
     }
     return { drop: false, missing: true, reason: cup ? 'cup has no league table' : 'no league table' };
   }
