@@ -397,11 +397,21 @@ export function tableAt(cursors, event, cutMs) {
 
 export function attachTables(events, cursors) {
   return (events || []).map((event) => {
+    if (event?.tableSource === 'live' && event?.hpos && event?.apos && event?.tableN) return event;
     if (event?.hpos && event?.apos && event?.tableN) return event;
+    const league = event?.tournament || event?.league || '';
+    if (isCupLeague(league)) return event;
     const table = tableAt(cursors, event, kickMsOf(event));
     if (!table) return event;
-    return { ...event, ...table };
+    return { ...event, ...table, tableSource: 'reconstructed' };
   });
+}
+
+function dcMeta(event) {
+  return {
+    league: event?.tournament || event?.league || '',
+    tableSource: event?.tableSource || '',
+  };
 }
 
 export function buildIndexes(matches) {
@@ -476,6 +486,7 @@ function pickShape(event, market, { confidence, reason, sample, hits, strategy, 
     hpos: event.hpos || null,
     apos: event.apos || null,
     tableN: event.tableN || null,
+    tableSource: event.tableSource || '',
   };
 }
 
@@ -488,7 +499,8 @@ export function pickFortress(event, indexes, cutMs, _priceOf) {
   if (home.played < 10 || home.wins < 8) return null;
   if (away.played < 10 || away.wins > 2) return null;
   const strong = home.wins >= 9 && away.wins <= 1;
-  const market = strong ? 'home' : 'dc-1x';
+  const dcOk = !strong && dcBacksLeader('dc-1x', event.hpos, event.apos, dcMeta(event));
+  const market = strong || !dcOk ? 'home' : 'dc-1x';
   return pickShape(event, market, {
     strategy: 'fortress',
     confidence: home.winRate,
@@ -669,7 +681,7 @@ export function pickCongestion(event, indexes, cutMs) {
   const homeBusy = homePrior >= 2;
   const awayBusy = awayPrior >= 2;
   if (!homeBusy && !awayBusy) return null;
-  if (awayBusy && !homeBusy) {
+  if (awayBusy && !homeBusy && dcBacksLeader('dc-1x', event.hpos, event.apos, dcMeta(event))) {
     return pickShape(event, 'dc-1x', {
       strategy: 'congestion',
       confidence: 0.8,
@@ -1253,7 +1265,7 @@ export function pickPerfectRecord(event, indexes, cutMs, priceOf, options = {}) 
   const dc = side === 'home' ? 'dc-1x' : 'dc-x2';
   const win = side === 'home' ? 'home' : 'away';
   const dnb = side === 'home' ? 'dnb-home' : 'dnb-away';
-  const dcOk = inBandPrice(event, dc, priceOf) && dcBacksLeader(dc, event.hpos, event.apos);
+  const dcOk = inBandPrice(event, dc, priceOf) && dcBacksLeader(dc, event.hpos, event.apos, dcMeta(event));
   const market = dcOk ? dc : inBandPrice(event, win, priceOf) ? win : inBandPrice(event, dnb, priceOf) ? dnb : '';
   if (!market) return null;
   const why = market === dc

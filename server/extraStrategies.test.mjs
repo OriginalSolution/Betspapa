@@ -31,7 +31,7 @@ import {
 const DAY = 86_400_000;
 const start = Date.parse('2026-09-01T15:00:00.000Z');
 
-function match(index, { home = 'Home FC', away = 'Away FC', homeId = 'sr:competitor:1', awayId = 'sr:competitor:2', ftHome, ftAway, htHome = 0, htAway = 0, tournament = 'Premier League', country = 'England', kickMs, hpos, apos, tableN } = {}) {
+function match(index, { home = 'Home FC', away = 'Away FC', homeId = 'sr:competitor:1', awayId = 'sr:competitor:2', ftHome, ftAway, htHome = 0, htAway = 0, tournament = 'Premier League', country = 'England', kickMs, hpos, apos, tableN, tableSource } = {}) {
   const kick = kickMs ?? start + index * DAY;
   return {
     matchId: 1000 + index,
@@ -51,6 +51,7 @@ function match(index, { home = 'Home FC', away = 'Away FC', homeId = 'sr:competi
     ...(hpos != null ? { hpos } : {}),
     ...(apos != null ? { apos } : {}),
     ...(tableN != null ? { tableN } : {}),
+    ...(tableSource ? { tableSource } : {}),
   };
 }
 
@@ -194,10 +195,21 @@ test('congestion fades an away side on its third game in 7 days', () => {
     match(18, { homeId: 'sr:competitor:2', awayId: 'sr:competitor:8', ftHome: 1, ftAway: 0, kickMs: cut - 2 * DAY }),
     match(19, { homeId: 'sr:competitor:9', awayId: 'sr:competitor:2', ftHome: 0, ftAway: 1, kickMs: cut - DAY }),
   ];
-  const fixture = match(20, { kickMs: cut });
+  const fixture = match(20, { kickMs: cut, hpos: 6, apos: 12, tableN: 20, tableSource: 'live' });
   const pick = pickCongestion(fixture, buildIndexes(prior), cut);
   assert.equal(pick.market, 'dc-1x');
   assert.match(pick.reason, /third game/i);
+});
+
+test('congestion does not book DC 1X when there is no official league table, and books under 3.5 instead', () => {
+  const cut = start + 20 * DAY;
+  const prior = [
+    match(18, { homeId: 'sr:competitor:2', awayId: 'sr:competitor:8', ftHome: 1, ftAway: 0, kickMs: cut - 2 * DAY }),
+    match(19, { homeId: 'sr:competitor:9', awayId: 'sr:competitor:2', ftHome: 0, ftAway: 1, kickMs: cut - DAY }),
+  ];
+  const fixture = match(20, { kickMs: cut, tournament: 'Copa del Rey' });
+  const pick = pickCongestion(fixture, buildIndexes(prior), cut);
+  assert.equal(pick.market, 'under35');
 });
 
 test('youth picks overs in a women’s league and skips senior football', () => {
@@ -746,6 +758,45 @@ test('perfect record backs an unbeaten away side with DC X2', () => {
   const pick = pickPerfectRecord(event, buildIndexes(history), start + 43 * DAY, null);
   assert.equal(pick.market, 'dc-x2');
   assert.match(pick.reason, /Traveller FC is unbeaten/);
+});
+
+test('perfect record does not book DC on a cup tie, even when the unbeaten side looks higher on a reconstructed table', () => {
+  const history = [
+    ...formHistory('sr:competitor:2', ['D', 'W', 'W', 'D', 'W'], 20),
+    ...formHistory('sr:competitor:1', ['W', 'L', 'D', 'W', 'L'], 1),
+  ];
+  const event = match(50, {
+    home: 'Rayo',
+    away: 'Mallorca',
+    tournament: 'Copa del Rey',
+    hpos: 14,
+    apos: 3,
+    tableN: 20,
+    tableSource: 'reconstructed',
+  });
+  event.odds = { 'dc-x2': 1.22, away: 1.4, 'away-dnb': 1.22 };
+  const pick = pickPerfectRecord(event, buildIndexes(history), start + 50 * DAY, null);
+  assert.equal(pick.market, 'away');
+  assert.match(pick.reason, /did not back the higher side on the table|win is booked/);
+});
+
+test('perfect record does not book DC from a reconstructed league table', () => {
+  const history = [
+    ...formHistory('sr:competitor:1', ['W', 'D', 'W', 'W', 'D'], 1),
+    ...formHistory('sr:competitor:2', ['W', 'L', 'W', 'D', 'W'], 20),
+  ];
+  const event = match(51, {
+    home: 'Daegu FC',
+    away: 'Hwaseong FC',
+    tournament: 'K-League 1',
+    hpos: 2,
+    apos: 10,
+    tableN: 12,
+    tableSource: 'reconstructed',
+  });
+  event.odds = { 'dc-1x': 1.22, home: 1.4, 'home-dnb': 1.22 };
+  const pick = pickPerfectRecord(event, buildIndexes(history), start + 51 * DAY, null);
+  assert.equal(pick.market, 'home');
 });
 
 test('perfect record books Draw or Under 2.5 when both sides are unbeaten and recent games are low scoring', () => {

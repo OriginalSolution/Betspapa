@@ -6,6 +6,7 @@ import { pickLeg } from './bankerRules.mjs';
 import {
   applyStandingRule,
   dcStandingsVerdict,
+  dcMarketId,
   excludeTableClashes,
   hasLeagueTable,
   isTopLeague,
@@ -155,3 +156,20 @@ test('DC 1X and X2 only back the side that sits higher on the table', () => {
   assert.equal(result.events.map((leg) => leg.market).join(','), 'dc-x2,home');
   assert.equal(result.dropped.some((row) => /DC 1X/.test(row.reason)), true);
 });
+
+test('DC is not booked on a cup tie, even when a table places the backed side higher', () => {
+  assert.equal(dcStandingsVerdict('dc-x2', 12, 3, { league: 'Copa del Rey' }).drop, true);
+  assert.match(dcStandingsVerdict('dc-x2', 12, 3, { league: 'Copa del Rey' }).reason, /cup ties have no league table/);
+  assert.equal(dcStandingsVerdict('dc-1x', 2, 8, { league: 'DBU Pokalen' }).drop, true);
+  assert.equal(dcStandingsVerdict('dc-1x', 2, 8, { league: 'K-League 1' }).drop, false);
+  const result = applyStandingRule([
+    { eventId: 'sr:match:1', market: 'dc-x2', odds: 1.22, home: 'Rayo', away: 'Mallorca', league: 'Copa del Rey', hpos: 14, apos: 3, tableN: 20 },
+    { eventId: 'sr:match:2', label: 'DC 1X', odds: 1.28, home: 'Copenhagen', away: 'Midtjylland', league: 'DBU Pokalen' },
+    { eventId: 'sr:match:3', market: 'dc-1x', odds: 1.22, home: 'Daegu FC', away: 'Hwaseong FC', league: 'K-League 1', hpos: 2, apos: 10, tableN: 12, tableSource: 'reconstructed' },
+    { eventId: 'sr:match:4', market: 'dc-1x', odds: 1.22, home: 'Home FC', away: 'Away FC', league: 'K-League 1', hpos: 2, apos: 10, tableN: 12, tableSource: 'live' },
+  ]);
+  assert.equal(result.events.map((leg) => leg.eventId).join(','), 'sr:match:4');
+  assert.equal(result.dropped.length, 3);
+  assert.equal(dcMarketId({ label: 'DC X2' }), 'dc-x2');
+});
+

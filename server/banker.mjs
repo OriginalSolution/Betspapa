@@ -202,6 +202,10 @@ function publicLeg(leg, crestFor) {
     tournamentId: leg.tournamentId || '',
     market: leg.grade || '',
     label: leg.label,
+    hpos: leg.hpos || null,
+    apos: leg.apos || null,
+    tableN: leg.tableN || null,
+    tableSource: leg.tableSource || '',
     odds: leg.odds,
     reason: leg.reason || '',
     confidence: Number.isFinite(Number(leg.confidence)) ? Number(leg.confidence) : undefined,
@@ -305,7 +309,7 @@ export function createBanker(options = {}) {
     for (const row of rows || []) {
       const id = String(row?.eventId || row?.id || '');
       if (!id || seen.has(id)) continue;
-      if (hasLeagueTable(row)) {
+      if (hasLeagueTable(row) && row.tableSource === 'live') {
         seen.add(id);
         continue;
       }
@@ -408,6 +412,12 @@ export function createBanker(options = {}) {
         awayId: prior?.awayId || leg.awayId || '',
         side: prior?.side || leg.side || '',
         backedSide: prior?.backedSide || leg.backedSide || '',
+        hpos: prior?.hpos ?? leg.hpos ?? null,
+        apos: prior?.apos ?? leg.apos ?? null,
+        tableN: prior?.tableN ?? leg.tableN ?? null,
+        tableSource: prior?.tableSource || leg.tableSource || '',
+        tournament: prior?.tournament || leg.tournament || '',
+        market: prior?.market || prior?.grade || leg.market || leg.grade || '',
       };
     });
     row.totalOdds = productOdds(row.legs);
@@ -897,6 +907,15 @@ export function createBanker(options = {}) {
         league: source.league || leg.league || '',
         tournamentId: source.tournamentId || leg.tournamentId || '',
         country: source.country || leg.country || '',
+        grade: source.grade || source.market || leg.grade || '',
+        market: source.market || source.grade || leg.market || '',
+        hpos: source.hpos ?? leg.hpos ?? null,
+        apos: source.apos ?? leg.apos ?? null,
+        tableN: source.tableN ?? leg.tableN ?? null,
+        tableSource: source.tableSource || leg.tableSource || '',
+        tournament: source.tournament || leg.tournament || '',
+        reason: source.reason || leg.reason || '',
+        confidence: source.confidence ?? leg.confidence,
       };
     });
   }
@@ -1273,13 +1292,19 @@ export function createBanker(options = {}) {
       specifier: sel?.specifier || '',
       outcomeId: sel?.outcomeId || '',
       label: leg.label || leg.market,
-      grade: leg.market,
+      grade: leg.market || leg.grade,
+      market: leg.market || leg.grade,
       odds: leg.odds,
       reason: leg.reason || '',
       league: leg.league || '',
+      tournament: leg.tournament || '',
       confidence: Number.isFinite(Number(leg.confidence)) ? Number(leg.confidence) : null,
       kickMs: leg.kickMs || Date.parse(leg.kickoff || '') || 0,
       open: true,
+      hpos: leg.hpos || null,
+      apos: leg.apos || null,
+      tableN: leg.tableN || null,
+      tableSource: leg.tableSource || '',
     };
   }
 
