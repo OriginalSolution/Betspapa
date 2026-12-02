@@ -152,7 +152,7 @@ test('the standing rule leaves a top-5 clash and a missing Bundesliga table off 
   assert.deepEqual(board.map((row) => row.id), ['sr:match:11']);
   assert.equal(board.standings.dropped.length, 2);
   assert.equal(board.standings.dropped[0].reason, 'top-5 v top-5');
-  assert.equal(board.standings.dropped[1].reason, 'no league table for a top league');
+  assert.equal(board.standings.dropped[1].reason, 'no official league table for a top league');
   assert.equal(board.standings.missing.length, 2);
 });
 

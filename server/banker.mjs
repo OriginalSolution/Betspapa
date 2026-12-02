@@ -762,7 +762,7 @@ export function createBanker(options = {}) {
    * Book or rebook one strategy slot: fill open slips to 50 before starting
    * another, and replace unstarted leftover slips with fuller share codes of at least 5 tips.
    */
-  async function commitPacked({ strategy, slot, id, weekId, desired, emptyClosest, placeGroup, cap = null, extraFields = {} }) {
+  async function commitPacked({ strategy, slot, id, weekId, desired, emptyClosest, placeGroup, cap = null, extraFields = {}, force = false }) {
     const key = slotKey(strategy, slot, id);
     const clock = now();
     const live = liveRowsForKey(key);
@@ -800,7 +800,7 @@ export function createBanker(options = {}) {
       }
       return [];
     }
-    if (plan.unchanged && !stripped) return [];
+    if (plan.unchanged && !stripped && !force) return [];
     const placedAll = [];
     for (const group of plan.groups) {
       try {
@@ -863,7 +863,7 @@ export function createBanker(options = {}) {
     return placedAll;
   }
 
-  async function bookSlot(strategy, slot, id, fromMs, toMs) {
+  async function bookSlot(strategy, slot, id, fromMs, toMs, opts = {}) {
     if (!bookEnabled || !request) return;
     if (strategy === 'outsidebox') return bookOutsideBox(slot, id, fromMs, toMs);
     if (isPackedDaily(strategy)) return;
@@ -889,6 +889,7 @@ export function createBanker(options = {}) {
       cap: strategy === 'capped' ? 1.45 : null,
       extraFields: isUnder45Strategy(strategy) ? { rulesVersion: U45_RULES } : {},
       placeGroup: (group) => place(strategy, group, strategy === 'capped' ? 1.45 : null),
+      force: Boolean(opts.force),
     });
   }
 
@@ -1411,7 +1412,7 @@ export function createBanker(options = {}) {
     }
   }
 
-  async function ensureBothAgree(day) {
+  async function ensureBothAgree(day, opts = {}) {
     if (!bookEnabled || !request) return;
     const id = day || isoDay(now());
     let fixtures = [];
@@ -1441,6 +1442,7 @@ export function createBanker(options = {}) {
       desired: open,
       emptyClosest: open.length ? null : { match: 'Both teams agree', reason: 'no bookable legs on the board' },
       placeGroup: (group) => placeAgree(group),
+      force: Boolean(opts.force),
     });
   }
 
@@ -1479,7 +1481,7 @@ export function createBanker(options = {}) {
     return collectMatches({ events, histories, now: clock });
   }
 
-  async function ensureLeagueStats(day) {
+  async function ensureLeagueStats(day, opts = {}) {
     if (!bookEnabled || !request) return;
     const id = day || isoDay(now());
     const clock = now();
@@ -1525,6 +1527,7 @@ export function createBanker(options = {}) {
       desired: open,
       emptyClosest: emptyWhy,
       placeGroup: (group) => placeAgree(group),
+      force: Boolean(opts.force),
     });
   }
 
@@ -1538,7 +1541,7 @@ export function createBanker(options = {}) {
     return skip || picked?.notes?.[0] || `no fixtures fit ${name} with a SportyBet price`;
   }
 
-  async function bookPackedDaily(strategyId, day, open, emptyWhy) {
+  async function bookPackedDaily(strategyId, day, open, emptyWhy, opts = {}) {
     const name = strategyById(strategyId)?.name || strategyId;
     await commitPacked({
       strategy: strategyId,
@@ -1549,22 +1552,23 @@ export function createBanker(options = {}) {
       emptyClosest: !open?.length && emptyWhy ? { match: name, reason: emptyWhy } : null,
       extraFields: strategyId === 'under25' ? { rulesVersion: UNDER25_RULES } : {},
       placeGroup: (group) => placeAgree(group),
+      force: Boolean(opts.force),
     });
   }
 
 
-  async function ensureMasterSlips(day) {
+  async function ensureMasterSlips(day, opts = {}) {
     if (!bookEnabled || !request) return;
     const clock = now();
     const id = day || dueDaily(clock) || isoDay(clock);
     const pool = collectSourceLegs(Object.values(state.codes || {}), { day: id, now: clock });
     const groups = buildMasterGroups(pool);
     for (const board of groups) {
-      await bookPackedDaily(board.id, id, board.parts.length ? board.legs : [], board.empty);
+      await bookPackedDaily(board.id, id, board.parts.length ? board.legs : [], board.empty, opts);
     }
   }
 
-  async function ensureExtraStrategies(day) {
+  async function ensureExtraStrategies(day, opts = {}) {
     if (!bookEnabled || !request) return;
     const clock = now();
     // After 21:00 GMT the next calendar day is due, same as the other dailies.
@@ -1607,11 +1611,42 @@ export function createBanker(options = {}) {
         log.error?.(`[codes] ${row.id}: ${error instanceof Error ? error.message : error}`);
         picked = { picks: [], skipped: [], notes: [] };
       }
-      await bookPackedDaily(row.id, id, picked.picks || [], extraSkipWhy(picked, row.name));
+      await bookPackedDaily(row.id, id, picked.picks || [], extraSkipWhy(picked, row.name), opts);
       combined.push(...(picked.picks || []));
     }
     const safety = buildSafetySlip(combined);
-    await bookPackedDaily('safety', id, safety, safety.length ? '' : 'no 90%+ legs from Fortress home, Late goals, or Women’s & youth');
+    await bookPackedDaily('safety', id, safety, safety.length ? '' : 'no 90%+ legs from Fortress home, Late goals, or Women’s & youth', opts);
+  }
+
+
+  const FORCE_REBOOK_STAMP = 'cap-150-2026-12-02';
+
+  async function rebookAllUnstarted() {
+    if (!bookEnabled || !request) return;
+    const clock = now();
+    const day = dueDaily(clock) || isoDay(clock);
+    const force = { force: true };
+    const fromMs = parseDay(day);
+    const toMs = parseDay(addDays(day, 1));
+    for (const strategy of STRATEGIES) {
+      if (isPackedDaily(strategy.id) || isMasterStrategy(strategy.id) || strategy.id === 'outsidebox') continue;
+      await bookSlot(strategy.id, 'daily', day, fromMs, toMs, force);
+    }
+    const monday = weekMonday(clock);
+    const weekEnd = parseDay(addDays(monday, 7));
+    if (clock < weekEnd) {
+      for (const strategy of STRATEGIES) {
+        if (!strategy.week || isPackedDaily(strategy.id) || isMasterStrategy(strategy.id) || strategy.id === 'outsidebox') continue;
+        const key = slotKey(strategy.id, 'week', monday);
+        const rows = (typeof liveRowsForKey === 'function' ? liveRowsForKey(key) : []);
+        const hasOpen = rows.some((row) => row.readOk && !row.frozen && !row.seed && !row.superseded && !(row.firstKick && row.firstKick <= clock));
+        if (hasOpen) await bookSlot(strategy.id, 'week', monday, parseDay(monday), weekEnd, force);
+      }
+    }
+    await queuedBothAgree(day, force);
+    await queuedLeagueStats(day, force);
+    await queuedExtraStrategies(day, force);
+    await queuedMasterSlips(day, force);
   }
 
   async function tick() {
@@ -1631,6 +1666,11 @@ export function createBanker(options = {}) {
       else if (driftDue(clock)) await readUnstarted(clock);
       await ensureFormHistories(clock);
       await repackOpenSlots();
+      if (state.forceRebookStamp !== FORCE_REBOOK_STAMP) {
+        await rebookAllUnstarted();
+        state.forceRebookStamp = FORCE_REBOOK_STAMP;
+        save();
+      }
       const week = dueWeek(clock);
       if (week) {
         const fromMs = Math.max(clock, parseDay(week));
@@ -1686,26 +1726,26 @@ export function createBanker(options = {}) {
   ensureSeed();
   save();
   let agreeLock = Promise.resolve();
-  function queuedBothAgree(day) {
-    const run = agreeLock.then(() => ensureBothAgree(day), () => ensureBothAgree(day));
+  function queuedBothAgree(day, opts = {}) {
+    const run = agreeLock.then(() => ensureBothAgree(day, opts), () => ensureBothAgree(day, opts));
     agreeLock = run.then(() => {}, () => {});
     return run;
   }
   let statsLock = Promise.resolve();
-  function queuedLeagueStats(day) {
-    const run = statsLock.then(() => ensureLeagueStats(day), () => ensureLeagueStats(day));
+  function queuedLeagueStats(day, opts = {}) {
+    const run = statsLock.then(() => ensureLeagueStats(day, opts), () => ensureLeagueStats(day, opts));
     statsLock = run.then(() => {}, () => {});
     return run;
   }
   let extraLock = Promise.resolve();
-  function queuedExtraStrategies(day) {
-    const run = extraLock.then(() => ensureExtraStrategies(day), () => ensureExtraStrategies(day));
+  function queuedExtraStrategies(day, opts = {}) {
+    const run = extraLock.then(() => ensureExtraStrategies(day, opts), () => ensureExtraStrategies(day, opts));
     extraLock = run.then(() => {}, () => {});
     return run;
   }
   let masterLock = Promise.resolve();
-  function queuedMasterSlips(day) {
-    const run = masterLock.then(() => ensureMasterSlips(day), () => ensureMasterSlips(day));
+  function queuedMasterSlips(day, opts = {}) {
+    const run = masterLock.then(() => ensureMasterSlips(day, opts), () => ensureMasterSlips(day, opts));
     masterLock = run.then(() => {}, () => {});
     return run;
   }

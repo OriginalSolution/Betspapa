@@ -41,7 +41,7 @@ test('top-5 v top-5 and bottom-3 v bottom-3 are dropped; a missing table is kept
   const missingTop = standingsVerdict(event({ hpos: null, apos: null, tableN: 0 }));
   assert.equal(missingTop.drop, true);
   assert.equal(missingTop.missing, true);
-  assert.equal(missingTop.reason, 'no league table for a top league');
+  assert.equal(missingTop.reason, 'no official league table for a top league');
   const missingLower = standingsVerdict(event({ tournament: 'League One', hpos: null, apos: null, tableN: 0 }));
   assert.equal(missingLower.drop, false);
   assert.equal(missingLower.missing, true);
@@ -54,8 +54,12 @@ test('top-5 v top-5 and bottom-3 v bottom-3 are dropped; a missing table is kept
   assert.equal(isTopLeague('Premier League'), true);
   assert.equal(hasLeagueTable(event({ tableN: 6, hpos: 1, apos: 2 })), false);
   const small = standingsVerdict(event({ tableN: 6, hpos: 1, apos: 2 }));
-  assert.equal(small.drop, false);
+  assert.equal(small.drop, true);
   assert.equal(small.missing, true);
+  assert.equal(small.reason, 'no official league table for a top league');
+  const smallLower = standingsVerdict(event({ tournament: 'League One', tableN: 6, hpos: 1, apos: 2 }));
+  assert.equal(smallLower.drop, false);
+  assert.equal(smallLower.missing, true);
 });
 
 test('a cup group table is not treated as a league table, but a 20-team table still applies', () => {
@@ -136,7 +140,7 @@ test('a LaLiga top-5 clash is dropped, and a missing LaLiga table does not pass'
     tableN: 0,
   }));
   assert.equal(missing.drop, true);
-  assert.equal(missing.reason, 'no league table for a top league');
+  assert.equal(missing.reason, 'no official league table for a top league');
 });
 
 test('DC 1X and X2 only back the side that sits higher on the table', () => {
@@ -173,3 +177,25 @@ test('DC is not booked on a cup tie, even when a table places the backed side hi
   assert.equal(dcMarketId({ label: 'DC X2' }), 'dc-x2');
 });
 
+
+test('a reconstructed table in a top league is treated as missing, so a LaLiga clash cannot slip through', () => {
+  const barca = {
+    eventId: 'sr:match:72478918',
+    home: 'Barcelona',
+    away: 'Atletico Madrid',
+    tournament: 'LaLiga',
+    country: 'Spain',
+    hpos: 9,
+    apos: 4,
+    tableN: 20,
+    tableSource: 'reconstructed',
+  };
+  const verdict = standingsVerdict(barca);
+  assert.equal(hasLeagueTable(barca), false);
+  assert.equal(verdict.drop, true);
+  assert.equal(verdict.missing, true);
+  const official = { ...barca, hpos: 1, apos: 2, tableSource: 'live' };
+  assert.equal(hasLeagueTable(official), true);
+  assert.equal(standingsVerdict(official).drop, true);
+  assert.equal(standingsVerdict(official).missing, false);
+});
