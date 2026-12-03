@@ -462,7 +462,7 @@ test('Record keeps last week when the week tab rolls on Monday', () => {
       },
       NEWWK: {
         code: 'NEWWK', strategy: 'classic', slot: 'week', week: '2026-11-30', day: '',
-        readOk: true, legs: [leg('open', 'sr:match:4')],
+        readOk: true, legs: [leg('open', 'sr:match:4'), leg('open', 'sr:match:5'), leg('open', 'sr:match:6'), leg('open', 'sr:match:7'), leg('open', 'sr:match:8')],
         totalOdds: 1.3, firstKick: 0, lastKick: 0,
       },
     },
@@ -481,7 +481,7 @@ test('Record keeps last week when the week tab rolls on Monday', () => {
   assert.equal(view.week.to, '2026-12-06');
   const classic = view.record.strategies.find((row) => row.id === 'classic');
   assert.equal(classic.week.id, '2026-11-30');
-  assert.equal(classic.week.open, 1);
+  assert.equal(classic.week.open, 5);
   assert.equal(classic.week.won, 0);
   const last = classic.weeks.find((row) => row.id === '2026-11-23');
   assert.ok(last, 'last week should stay on Record');
@@ -489,5 +489,8 @@ test('Record keeps last week when the week tab rolls on Monday', () => {
   assert.equal(last.lost, 1);
   assert.match(last.label, /23/);
   assert.equal(view.strategies.find((row) => row.id === 'classic').week.parts[0].code, 'NEWWK');
+  // A part under the 5-pick minimum (like the old 4-leg D9RZ3B) is not shown in the app.
+  const short = view.strategies.find((row) => row.id === 'classic').week.parts.filter((part) => part.legCount < 5);
+  assert.equal(short.length, 0);
 });
 
