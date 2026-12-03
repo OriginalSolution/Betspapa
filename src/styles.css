@@ -1749,10 +1749,13 @@ button.banner.banner-alert { font-size: 13px; line-height: 1.35; }
   overflow-x: auto;
   padding: 10px 14px 4px;
   scrollbar-width: none;
+  scroll-snap-type: x proximity;
+  scroll-padding-left: 14px;
 }
 .week-strip::-webkit-scrollbar { display: none; }
 .week-day {
   flex: none;
+  scroll-snap-align: start;
   width: 54px;
   height: 64px;
   border: 0;
