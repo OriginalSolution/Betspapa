@@ -23,6 +23,13 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: cp dist/index.html dist/404.html
+      # GitHub Pages answers unknown paths with HTTP 404. Give every app route its own copy of the app shell so deep links return 200.
+      - name: Route folders for deep links
+        run: |
+          for route in picks codes slips trends more inbox settings live following record lists rankings pro slips/booked slips/teams record/picks record/codes; do
+            mkdir -p "dist/$route"
+            cp dist/index.html "dist/$route/index.html"
+          done
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
