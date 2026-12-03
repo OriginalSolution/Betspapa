@@ -521,7 +521,8 @@ export function createBanker(options = {}) {
 
   function slotView(strategy, slot, id, clock) {
     const key = slotKey(strategy.id, slot, id);
-    const parts = shown(key).map(partOf);
+    // A code under the 5-pick minimum is old or broken. Keep it out of the app (the record still counts it).
+    const parts = shown(key).filter((row) => row.seed || (row.legs || []).length >= MIN_SLIP_LEGS).map(partOf);
     if (parts.length) return { parts, empty: '' };
     if ((strategy.id === 'ladder' || isPackedDaily(strategy.id)) && slot === 'week') {
       const name = strategyById(strategy.id)?.name || strategy.id;
