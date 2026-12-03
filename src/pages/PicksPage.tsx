@@ -1,3 +1,4 @@
+import { BoardSkeleton } from '../components/BoardSkeleton';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BothAgree } from '../components/BothAgree';
@@ -111,6 +112,7 @@ export function PicksPage() {
         ))}
       </div>
       {isPlayStoreBuild() && <p className="pick-disclaimer">18+. Tips are analysis, not guarantees. Bet responsibly.</p>}
+      {!ready && !problem && <BoardSkeleton label="Loading picks" />}
       <BothAgree lists={lists} matches={matches} catalog={catalog} desk={desk} />
       {!canSeeTier(tier) ? (
         <p className="pro-lock">
