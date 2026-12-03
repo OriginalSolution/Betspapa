@@ -1,3 +1,4 @@
+import { BoardSkeleton } from '../components/BoardSkeleton';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { BookMark } from '../components/BookMark';
@@ -71,7 +72,7 @@ export function SlipsPage() {
   const [params] = useSearchParams();
   const focus = params.get('trend');
   const requested = params.get('book');
-  const { state, problem } = useEngineSlips();
+  const { state, problem, ready } = useEngineSlips();
   const { picks, slip, lists } = useProduct();
   const { matches } = useStore();
   const [desk, setDesk] = useState<DeskId>(DESKS.includes(requested as DeskId) ? (requested as DeskId) : 'sportybet');
@@ -99,6 +100,7 @@ export function SlipsPage() {
 
   return (
     <div className="stack slips-page">
+      {!ready && !problem && <BoardSkeleton label="Loading slips" />}
       <SlipMonitor />
       <div className="book-switch" role="tablist" aria-label={isPlayStoreBuild() ? 'Code set' : 'Bookmaker'}>
         {DESKS.map((id, index) => (

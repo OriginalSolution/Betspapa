@@ -1,3 +1,4 @@
+import { BoardSkeleton } from './BoardSkeleton';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { bookingFailureMessage, bookGroups, type BookLeg } from '../lib/bookFollow';
@@ -119,7 +120,7 @@ export function SlipBuilder() {
 
   return (
     <div className="stack slip-builder">
-      {!state && <p className="lede">Loading today’s trends.</p>}
+      {!state && <BoardSkeleton label="Loading trends" />}
       {state && packs.length === 0 && <p className="lede">No {playTierPhrase('80%+')} trend is open inside the odds table right now.</p>}
       {packs.map((pack) => {
         const on = added.has(pack.id);
