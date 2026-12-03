@@ -31,6 +31,8 @@ import {
   type CodeSlot,
   type CodesView,
   weekCards,
+  waitingCards,
+  type CodeStrategy,
 } from '../lib/codes';
 import { playCodeLabel, playShotTier } from '../lib/pickCodes';
 import { isPlayStoreBuild } from '../lib/storeBuild';
@@ -153,6 +155,41 @@ function NextBooking({ line, none, title }: { line: string; none: boolean; title
     );
   }
   return <p className="code-when code-next">{line}</p>;
+}
+
+/** A strategy with nothing booked yet: same card, no copy button, and when the next codes book. */
+function WaitingCard({ item, reason, line }: { item: CodeStrategy; reason: string; line: string }) {
+  return (
+    <article className="code-card code-card-waiting">
+      <Link to={`/codes/${item.id}`} className="code-card-main">
+        <i>{item.code}</i>
+        <div>
+          <strong>{playCodeLabel(item.name)}</strong>
+          <span>{reason}</span>
+          <span>{line}</span>
+        </div>
+      </Link>
+    </article>
+  );
+}
+
+/** Shown while /api/codes is on its way, so the tab never looks empty or broken. */
+function CodesSkeleton() {
+  return (
+    <div className="code-list code-skel" role="status" aria-label="Loading codes">
+      {[0, 1, 2, 3].map((n) => (
+        <article className="code-card" key={n} aria-hidden="true">
+          <div className="code-card-main">
+            <i className="code-skel-bar" />
+            <div>
+              <strong className="code-skel-bar code-skel-title" />
+              <span className="code-skel-bar code-skel-line" />
+            </div>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
 }
 
 function SlotLine({ slot }: { slot: CodeSlot }) {
@@ -316,6 +353,8 @@ export function CodesPage() {
   const dailyRegular = dailyShown.filter((row) => !isMasterStrategyId(row.strategy.id));
   const regularStrategyCount = (data?.strategies || []).filter((item) => !isMasterStrategyId(item.id)).length;
   const quiet = !!data?.reading;
+  const waitingWeek = data ? waitingCards(data) : [];
+  const waitingDaily = data && selected ? waitingCards(data, selected) : [];
 
   return (
     <div className="codes">
@@ -340,6 +379,8 @@ export function CodesPage() {
       <button type="button" className="btn btn-quiet code-refresh" onClick={readBack} disabled={busy}>{busy ? 'Reading back' : 'Read back'}</button>
       {error && <p className="code-empty">{error}</p>}
       {data?.reading && <p className="code-empty">Reading the share codes back. Nothing is shown until a code comes back live.</p>}
+
+      {!data && !error && <CodesSkeleton />}
 
       {segment === 'week' && data && (
         <div className="code-list">
@@ -410,6 +451,10 @@ export function CodesPage() {
               </article>
             );
           })}
+          {waitingWeek.length > 0 && <h2 className="code-section-title">Waiting for codes</h2>}
+          {waitingWeek.map(({ strategy, reason }) => (
+            <WaitingCard key={strategy.id} item={strategy} reason={reason} line={weekBookingLine(now)} />
+          ))}
         </div>
       )}
 
@@ -478,6 +523,10 @@ export function CodesPage() {
               </article>
             );
           })}
+          {waitingDaily.length > 0 && <h2 className="code-section-title">Waiting for codes</h2>}
+          {waitingDaily.map(({ strategy, reason }) => (
+            <WaitingCard key={strategy.id} item={strategy} reason={reason} line={bookingLine(now, selected)} />
+          ))}
           {ladder.length > 0 && <h2 className="code-sub">Ladder dailies this week</h2>}
           {ladder.map((row) => {
             const part = row.slot.parts[0];

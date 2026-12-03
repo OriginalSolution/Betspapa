@@ -287,6 +287,17 @@ export function dailyCards(view: CodesView, day: string): Array<{ strategy: Code
     .filter((row): row is { strategy: CodeStrategy; slot: CodeSlot } => hasCode(row.slot));
 }
 
+/** Strategies with no code to show. They stay on the board as quiet cards with the reason and the next booking time. */
+export function waitingCards(view: CodesView, day?: string): Array<{ strategy: CodeStrategy; reason: string }> {
+  return view.strategies
+    .filter((item) => !isMasterStrategyId(item.id))
+    .filter((item) => (day ? !hasCode(view.dailies[day]?.[item.id]) : !hasCode(item.week) && !hasCode(item.today)))
+    .map((strategy) => ({
+      strategy,
+      reason: (day ? view.dailies[day]?.[strategy.id]?.empty : '') || strategy.today?.empty || strategy.week?.empty || 'No code yet',
+    }));
+}
+
 /** Ladder dailies this week, only the days that have a code. */
 export function ladderDays(view: CodesView): Array<{ iso: string; slot: CodeSlot }> {
   return view.days
