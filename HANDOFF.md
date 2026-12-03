@@ -1,10 +1,22 @@
 # Betspapa hand-off
 
-Written 28 Nov 2026, about 9:40 GMT (Africa/Accra). This file is the current picture of the product for the next person or agent. It names where secrets live. It does not contain passwords, API keys, tokens, private keys, or keystore material.
+Last updated **3 Dec 2026, about 10:00 GMT** (Africa/Accra). Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
 
-`main` at the start of this hand-off is `3a3daf3f51d9f66ab9431fd42d0e412ac524a562` (merge of PR #169). The public README lags the running system. Trust this file, then the code.
+**Owner:** Riddim Boss. Repo: [OriginalSolution/Betspapa](https://github.com/OriginalSolution/Betspapa), branch `main`. Ready pull requests are merged with a **merge commit**, without asking, once CI is green. Never squash. Keep this file updated in every change that alters behaviour, versions, workflows, or rules.
 
-**Owner:** Riddim Boss. Repo: [OriginalSolution/Betspapa](https://github.com/OriginalSolution/Betspapa). Ready pull requests are merged with a merge commit, without asking. Do not squash.
+## 0. Current state (3 Dec 2026)
+
+| Thing | State |
+| --- | --- |
+| `main` | Merge `36f59bb` (PR #244). Source version **0.4.59**, versionCode **82** (`android/app/build.gradle`, `src/lib/appVersion.ts`). |
+| Live web | [betspapa.com](https://betspapa.com) on GitHub Pages, built from `main` by `pages.yml`. Includes #245–#248 and #244. |
+| Live API | [api.betspapa.com](https://api.betspapa.com) (Render `srv-dbr5crdckfvc73d8i51g`), auto-deploys `main`. `/api/health` returns `ok`, `mode: live`. After a deploy the first `/api/codes` can take close to a minute (about 1.1 MB). |
+| Latest GitHub release | **v0.4.58** (2 Dec 2026, 19:57 GMT), asset `betspapa-0.4.58.apk` (about 30 MB). 0.4.59 is **not released**: no APK, tag, or release was made for it. |
+| Play | Internal testing build **0.4.42** (versionCode 65), published 28 Nov 2026. No production submission. |
+| Open PRs | [#137](https://github.com/OriginalSolution/Betspapa/pull/137) and [#160](https://github.com/OriginalSolution/Betspapa/pull/160). Both are deliberately left open (see §9). |
+| Monitor | Scheduled workflow green on 3 Dec. Red runs on 28 Nov–1 Dec were guardian "attention" (MSport/Betika codes missing), not code faults. |
+
+What changed on 3 Dec (PRs #245–#248, #244): the Download page resolves the latest APK from GitHub; deep links such as `/picks` return 200 on Pages; the Codes tab shows a loading skeleton and cards for strategies that have no code yet; crests are painted on tier slips by the API and leg crests are preferred on first paint; and S27 Handicap balance (0.4.59) is on `main`.
 
 ## 1. Product and repo layout
 
@@ -28,7 +40,7 @@ Admin is a password-protected PWA at [https://api.betspapa.com/admin](https://ap
 | Surface | Where |
 | --- | --- |
 | API | Render service `srv-dbr5crdckfvc73d8i51g`, workspace "Original Solutions" `tea-dbr591uc6qcc73crvc2g`. Public URL [https://api.betspapa.com](https://api.betspapa.com). Default host `https://betspapa-u7dd.onrender.com`. Auto-deploys from `main`. Paid Starter, Virginia, does not sleep. Dashboard: https://dashboard.render.com/web/srv-dbr5crdckfvc73d8i51g |
-| Website | GitHub Pages, [https://betspapa.com](https://betspapa.com) and `www.betspapa.com`. Workflow `.github/workflows/pages.yml` on push to `main`. |
+| Website | GitHub Pages, [https://betspapa.com](https://betspapa.com) and `www.betspapa.com`. Workflow `.github/workflows/pages.yml` on push to `main`: `npm ci`, `npm run build`, copies `dist/index.html` to `dist/404.html` (dynamic routes such as `/codes/:id`, `/match/:id`), and into route folders for `picks codes slips trends more inbox settings live following record lists rankings pro slips/booked slips/teams record/picks record/codes` so deep links return HTTP 200 (GitHub Pages redirects `/picks` to `/picks/`). **A new top-level route in `src/App.tsx` must be added to that folder list.** |
 | Data disk | 1 GB disk `dsk-dbsgb0ei0phs73d2b210`, mount `/var/data`, `ENGINE_DATA_DIR=/var/data`. Devices, the booked board, and promo state live there. |
 | Old Render service | `srv-d9c2n3bbc2fs73b5eh80` (`https://betspapa.onrender.com`) is suspended. Do not unsuspend it. Delete only after an explicit yes. |
 | Other Render workspaces | "betspapa.com" `tea-d9c299navr4c73a67vs0` and "My Workspace" `tea-d95t79laeets73bjrlb0` are not this API. Do not change the unrelated apps in those workspaces. |
@@ -53,6 +65,10 @@ Health: `GET https://api.betspapa.com/api/health`. Expect `ok`, `mode: live`, `p
 
 Betway is skipped. It needs a logged-in account. Never invent a code. Never trigger Predict2u. Codes strategies book SportyBet and Football.com only. The engine's tier slips still use the five desks above.
 
+**Download page.** `public/download/index.html` (https://betspapa.com/download/) calls `api.github.com/repos/OriginalSolution/Betspapa/releases/latest`, takes the first asset ending `.apk`, and points the button at it with the version and size. If the call fails or JS is off, the button opens the latest release page. So every release only needs an `.apk` asset attached; the name does not matter.
+
+**Crests.** The server paints `homeCrest` / `awayCrest` on picks, trends, slips, and tier legs (`paintEngineCrests` in `server/engine.mjs`, also used by `/api/codes`). The client prefers those and keeps a fixture-join fallback (`src/lib/matchPicks.ts`, `src/lib/slipPacks.ts`). A first paint may show an initials stand-in for a moment while the badge image loads; that is the `Crest` component fading in, not missing data. `uA()` in the client drops any crest URL from sofascore or sportybet hosts.
+
 ### Workflows
 
 | Workflow | File | When |
@@ -67,7 +83,7 @@ Betway is skipped. It needs a logged-in account. Never invent a code. Never trig
 
 ## 3. Android and Play
 
-Package `com.betspapa.scores`. Current Play internal build: **0.4.42**, versionCode **65**, published 28 Nov 2026 at 04:30 GMT. That build is the layout fixes on top of the higher-table rule and the no-DC12 rule. It does not yet contain Under 4.5 Goals, Under 4.5 Goals 1.29+, or Shots Outside Box. Those are on the website and the API. They go into the next app build.
+Package `com.betspapa.scores`. Current Play internal build: **0.4.42** (main is now 0.4.59, so Play is far behind main), versionCode **65**, published 28 Nov 2026 at 04:30 GMT. That build is the layout fixes on top of the higher-table rule and the no-DC12 rule. It does not yet contain Under 4.5 Goals, Under 4.5 Goals 1.29+, or Shots Outside Box. Those are on the website and the API. They go into the next app build.
 
 Play Console app to use: `4974678700321192662`. Never touch `4976459280848511213`. Internal testers: https://play.google.com/apps/internaltest/4699626149544871882
 
@@ -125,6 +141,9 @@ Both-teams-agree sits on Picks under the 10/10, 9/10+, and 8/10+ rings (PR #159)
 
 A published pick still has to clear the trend (last 10, at least 8 scored, at least 80%), the team check, and the league check in `server/research.mjs`. Reasons for a drop are on `GET /api/engine`.
 
+
+**Owner bands as last quoted by the owner (3 Dec 2026).** Win / team 2+ 1.20–1.49; DNB and DC 1.20–1.33; O/U 1.5 1.20–1.30; O/U 2.5 1.20–1.49; O/U 3.5 1.20–1.60; GG / NG 1.20–1.49; team over 0.5 1.18–1.30; 1H over 0.5 1.18–1.25; 1H over 1.5 under 1.80; 2H over 0.5 1.18–1.25. These differ in places from the table above, which is what `server/oddsRange.mjs` enforces today (and a 1.50 hard cap). **When you touch odds, read `server/oddsRange.mjs` and ask the owner which wins before changing a band.** Codes strategies are exempt from this table and use their own rules, still under the 1.50 cap.
+
 ## 5. Codes strategies
 Every booked slip is checked a last time by `guardPublishedLegs` in `server/slipValidator.mjs` before a share code is requested. The shared Codes booking path (`filterCodesLegs`) attaches league tables at book time and then applies every standing rule: no top-5 v top-5, no bottom-3 v bottom-3, and a missing table in a top league such as LaLiga is left off rather than allowed to pass. Double chance 1X or X2 is only booked when the backed team sits higher on an official league table; if there is no table, DC is not booked. Cup ties have no league table, so DC is not booked. A table reconstructed from match history is not used for DC or for the top-5 / bottom-3 clash rule; in a top league a reconstructed or missing official table is left off. Book-time table places (hpos, apos, tableN, tableSource) are stored on the legs and shown on the codes API. A team we back must not have lost 3 or more of its last 5 finished games. Team-backed markets are checked on that side. Match-level markets are only checked when the strategy has already named a stronger or favourite side. A side with fewer than 5 finished games, or with no history, is kept. A published slip has at least 5 picks and at most 50. If fewer than 5 games qualify, no slip is published. When packing, a last slip is rebalanced so it never has fewer than 5 picks.
 
@@ -163,20 +182,67 @@ Validation on 28 Nov 2026: Brentford 4–0 Everton (23 Nov) came out 4 and 2, ma
 
 On the morning of 28 Nov 2026 the Under 4.5 week codes were `BT5S0T` (50) and `F5D5JW` (38), and the 1.29+ codes were `F8CVPR` (50) and `DA0SHC` (29). Shots Outside Box had 104 priced fixtures and no line both teams reached at 8/10, so no share code was posted. Those codes change at the next booking. Read `GET /api/codes` rather than this paragraph.
 
+### All Codes strategies (generated from the live `/api/codes` on 3 Dec 2026)
+
+The strategy-specific rules are in the table. Common to all: standing table rule (no top-5 v top-5, no bottom-3 v bottom-3; DC only for the side higher on an official table), form rule (the backed team has not lost 3 or more of its last 5), slips of 5 to 50 picks (fewer than 5 qualifying games means no slip is published), a match never twice on one slip, 1.50 hard cap. Codes are published in parts of at most 50 picks, each with its own Copy button. Desks are SportyBet and Football.com only. The live source of truth is the `rules` array of each strategy in `GET /api/codes`; the Codes tab also shows it.
+
+| id | S | Name | Rules specific to the strategy |
+| --- | --- | --- | --- |
+| `classic` | S1 | Banker Classic | Favourite on AH −1 at 2.00 or under. Skip a favourite under 1.30 on 1X2, an away favourite without 3 wins in its last 5 away games, top-5 v top-5, bottom-3 v bottom-3 (a cup with no league table is kept), and youth, reserve, women and SRL. AH −1 under 1.80: favourite 2UP. AH −1 from 1.80 to 2.00: favourite 1UP, or drop the game if 1UP is not offered. No per-leg price cap. Packed into slips of at least 5 and at most 50 tips, lowest AH −1 first. SportyBet accepts up to 50 legs on one code. Every leg is 1.20 or more. … |
+| `gold` | S2 | Banker Gold | Favourite on AH −1 at 2.00 or under. Skip a favourite under 1.30 on 1X2, an away favourite without 3 wins in its last 5 away games, top-5 v top-5, bottom-3 v bottom-3 (a cup with no league table is kept), and youth, reserve, women and SRL. Same legs as Classic, and only when match Over 2.5 is under 1.40. Over 2.5 is a filter, not the leg. Every leg is 1.20 or more. No padding. A match sits on at most this strategy’s week code and one of its dailies. |
+| `shield` | S3 | Banker Shield | Favourite on AH −1 at 2.00 or under. Skip a favourite under 1.30 on 1X2, an away favourite without 3 wins in its last 5 away games, top-5 v top-5, bottom-3 v bottom-3 (a cup with no league table is kept), and youth, reserve, women and SRL. Good defence: at least 6 games at that venue this season, and goals conceded per game at or below the league average on the same split. Then 2UP if AH −1 is under 1.80, or 1UP from 1.80 to 2.00. Leaky defence: match Over 2.5 under 1.60. No usable defence table: drop the game. … |
+| `capped` | S4 | Banker Capped | Favourite on AH −1 at 2.00 or under. Skip a favourite under 1.30 on 1X2, an away favourite without 3 wins in its last 5 away games, top-5 v top-5, bottom-3 v bottom-3 (a cup with no league table is kept), and youth, reserve, women and SRL. AH −1 under 1.60: match Over 2.5. From 1.60 to under 2.00: favourite 2UP. Every leg at or under 1.45. If the main pick is over the cap, use the favourite’s team Over 1.5 when that is at or under the cap. Otherwise drop the game. Every leg is 1.20 or more. No padding. A match … |
+| `ladder` | S5 | Banker Ladder | Favourite on AH −1 at 2.00 or under. Skip a favourite under 1.30 on 1X2, an away favourite without 3 wins in its last 5 away games, top-5 v top-5, bottom-3 v bottom-3 (a cup with no league table is kept), and youth, reserve, women and SRL. Weaker side scored in 6 or more of its last 10: match Over 2.5 from 1.20 to under 1.60. If Over 2.5 is 1.60 or more, fall through to 2UP when that qualifies, otherwise drop the game. Weaker side scored in 3 or fewer, and the favourite scored 2 or more in 6 or more of its last … |
+| `under45` | S6 | Under 4.5 Goals | Under 4.5 goals above 1.25 is the filter, not the leg. Youth, reserve, women and SRL matches are skipped. No live league table: skip the match. Top-5 v top-5 and bottom-3 v bottom-3 are skipped. A top-5 side against a bottom-3 side can still be booked. Last 10 competitive games, at least 8 for each team. Expected goals = average of home scored and away conceded, plus average of away scored and home conceded. Over 2.5 when expected goals are 2.8 or more and both teams scored in at least 7 of their last 10 (70% when … |
+| `under45plus` | S7 | Under 4.5 Goals 1.29+ | Same games as Under 4.5 Goals: Under 4.5 above 1.25 is the filter, not the leg. Youth, reserve, women and SRL matches are skipped. No live league table: skip the match. Top-5 v top-5 and bottom-3 v bottom-3 are skipped. A top-5 side against a bottom-3 side can still be booked. Last 10 competitive games, at least 8 for each team. Expected goals = average of home scored and away conceded, plus average of away scored and home conceded. Over 2.5 when expected goals are 2.8 or more and both teams scored in at least 7 … |
+| `outsidebox` | S8 | Shots Outside Box | Match Shots Outside Box. A shot is outside the 18-yard box when the timeline places it more than 16.5m from the goal line, or wider than the box. Home attacks the high X, away the low X. Each line is checked on both teams’ last 10 competitive games. A match with no shot positions is left out of the sample. A team needs at least 8 positioned games. Both teams must have reached the line in at least 8 of that sample. The tier is the lower of the two rates. 100 is 10/10 only. 90+ is at least 9 in 10, or every game of … |
+| `bothagree` | S9 | Both teams agree | Both teams’ last 10 competitive games agree on the same line, at 80% or better from a sample of at least 8. Every tip on the board is booked. The lead market is used when SportyBet offers that selection; otherwise the next agreeing market on the card (for example Over 1.5, 2nd half over 0.5, or to score). There is no odds-band filter on this board. The current board is packed into slips of at least 5 and at most 50 tips, with no match repeated on a slip. |
+| `leaguestats` | S10 | League Stats | League Stats first finds each league’s banker markets from settled results: 1X2, double chance, over/under 0.5–3.5, BTTS, home or away to score, and second-half over 0.5. A banker needs at least 30 matches and an 80% hit rate, counted only from games that had already finished. Some leagues have a favourite that often fails to win but rarely loses. In those leagues the booked market is double chance to the stronger side, from the league table or, if there is no table, from season-to-date form. Today’s fixtures are … |
+| `fortress` | S11 | Fortress home | Fortress home: the home side has won at least 8 of its last 10 home games, and the visitor has won at most 2 of its last 10 away games. Both samples must be 10 games, counted only from matches that had already finished. The booked market is the home win when the home side has 9 or 10 home wins and the visitor has at most 1 away win; otherwise DC 1X. |
+| `lategoals` | S12 | Late goals | Late goals uses second-half scores (full time minus half time), not minute 60+, because stored history carries half-time and full-time only. The league’s 2nd half over 0.5 must have hit at least 80% over 30 earlier games, and both teams at least 70% in their last 10. If 2nd half over 1.5 also hits 80% in the league and both teams fit, that is the booked market instead. |
+| `youth` | S13 | Women’s & youth | Women’s & youth: only women’s, youth, reserve or academy fixtures that SportyBet Ghana prices, never virtual or SRL. The league’s over / BTTS / to-score market must have hit at least 80% over 16 earlier games, and both sides must fit. |
+| `safety` | S14 | Safety slip | Safety slip: each day the top 10 legs from Fortress home, Late goals, or Women’s & youth at 90% or higher confidence, one match per slip, packed as one short code. |
+| `bounce` | S15 | Bounce-back | Bounce-back: a side in the top half of the reconstructed table, coming off a loss, against a side at least 3 places below. The booked market is the win at home when the gap is 5 or more places; otherwise that side to score. On 36 days of past results this hit 69.5% (299 of 430). |
+| `congestion` | S16 | Fixture congestion | Fixture congestion: a side on its third game in 7 days. If only the away side is congested, the fresher home side is booked as DC 1X. If the home side is congested, or both are, the booked market is under 3.5. On 36 days of past results this hit 61.7% (325 of 527). |
+| `sleepers` | S17 | Defensive sleepers | Defensive sleepers: the league’s under 3.5 has hit at least 80% over 30 earlier games, both teams’ last 10 also fit, and both have conceded at most 1.1 goals a game. Under 2.5 is booked when that line also hits the same bars. On 36 days of past results this hit 86.7% (13 of 15). |
+| `dnb` | S18 | Draw no bet | Draw no bet is used in leagues where a clear favourite often draws. The favourite is the higher team on the reconstructed table by 3 or more places, or, with no table, the side with at least 0.5 more points per game over its last 10. The league must show a favourite-draw rate of 28% or more, and the favourite’s DNB hit rate (excluding draws) must be at least 78% from 30 earlier favourite matches. On 36 days of past results this had 2 decided picks (1 won, 1 lost). |
+| `h2h` | S19 | Head to head | Head to head: a market that has hit in at least 80% of 6 or more previous meetings between these two sides, counted only from matches that had already finished. Side markets are taken from the current home side’s point of view. The strongest qualifying market is booked. On 36 days of past results this hit 80.0% (12 of 15). |
+| `movers` | S20 | Market movers | Market movers books the SportyBet Ghana market whose price has dropped 10% or more from the first snapshot of the day, and is still 1.18 or more. The first snapshot is kept in the morning when one exists, otherwise the first later snapshot that day. There was no historical series to score before this went live. |
+| `nowin` | S21 | No win | No win: a side priced between 1.60 and 1.80 (inclusive) to score — team to score over 0.5 — is faded, and the opponent’s win is booked. If both sides sit in that band, the match is skipped for this leg. If over 2.5 is priced under 2.00 and the favourite’s 1X2 win is under 1.45, the favourite win is booked. If over 2.5 is under 2.00 and the favourite is 1.45 or longer, favourite draw no bet is booked. The favourite is the shorter 1X2 price. Equal prices are skipped. A match is booked only once, in that order (fade … |
+| `totalgoals` | S22 | Total goals | Total goals books Over 2.5 when one team scored 3 or more in at least 3 of its last 5 games at this venue, and the other team conceded 3 or more in at least 3 of its last 5 games at this venue. Either pairing can qualify (home scores and away concedes, or away scores and home concedes). The booked market must be priced at 1.18 or more on SportyBet Ghana. On SportyBet prices from 28–30 Nov 2026 this hit 75.0% (3 of 4 decided), with 2 still open. The sample is small because the 3+ / 3-of-5 venue cut is tight. A … |
+| `under25` | S23 | Under 2.5 filter | Under 2.5 filter uses an Under 2.5 price as a selector only. It never books Under 2.5. If a side’s team Under 2.5 is priced under 2.00 and the other side’s is not (or is longer), that side’s win is booked when the win sits in the shared win band (1.20–1.45). Otherwise, when the match Under 2.5 is under 2.00, match Over 2.5 is booked when that price is in the same band. On SportyBet prices from 28 Nov–1 Dec 2026 this hit 50.0% (28 of 56 decided), average odds 1.40: the team win 2 of 5, and Over 2.5 26 of 51 … |
+| `perfect` | S24 | Perfect record | Perfect record looks at each side’s last 5 finished games, in all competitions. A side is unbeaten when those 5 games have no losses, so the sample must be a full 5. If exactly one team is unbeaten, that team is backed. Double chance (the unbeaten team or a draw) is booked when it sits in the shared 1.20–1.30 band and that team sits higher on the league table. If there is no table, or the unbeaten team is not higher, or double chance is outside that band, the unbeaten team’s win is booked when that price sits in … |
+| `home2plus` | S25 | Home win or 2+ | Home win or 2+ looks at the home side’s team total Under 2.5 (SportyBet market 19, specifier total=2.5). That price must be 1.32 or more, so the home side is not strongly expected to score 3 or more. If the away side’s price to score (team-to-score Over 0.5) is over 1.70, the Home 2UP win is booked (market 60100). If 2UP is not offered or is priced under 1.18, the Home win is booked instead. If the away side’s price to score is under 1.30, match Over 2.5 is booked. Any other priced case books Home 2+ — the home … |
+| `similar` | S26 | Similar opponents | Similar opponents rates each side on its results against teams of similar strength to today’s opponent: official or reconstructed league table position within 3 places, and/or last-5 form points within 2 points. Only the same competition is used, in the current season. If that sample is under 4 games, last season against similarly placed or similarly in-form sides is added. Each similar-opponent record has win/draw/loss rate, points per game, goals for and against per game, both-teams-to-score rate, and Over 2.5 … |
+| `handicap` | S27 | Handicap balance | Handicap balance reads SportyBet’s European handicap (market 14): Home (1:0), specifier hcp=1:0, and Away (0:1), specifier hcp=0:1. Each side is given a one-goal start in turn. When both prices sit within 1.40–1.60, neither side is trusted to win on its own, and the game is read as open for goals. If market 14 is not offered, the same bets are read from double chance 1X and X2 plus 0.02, because SportyBet prices the handicap about 0.02 above them. GG or Over 1.5 is then chosen from each side’s last 10 finished … |
+
+**S26 Similar opponents** (`similar`, PR #243): books from how each side fared against opponents like today's opponent. See its `rules` in `/api/codes`.
+
+**S27 Handicap balance** (`handicap`, PR #244, 0.4.59). Daily only, no week code. Reads SportyBet European handicap market 14: Home (1:0) and Away (0:1). When both prices sit in 1.40–1.60 neither side is trusted to win, and the game is read as open. GG or Over 1.5 is then chosen from each side's last 10 (at least 6 each): GG when both score in at least 60% of games and the BTTS rates average at least 50%; otherwise Over 1.5 when at least 70% of games had 2+ goals. A GG match whose GG price is outside 1.18–1.45 is booked as Over 1.5. Over 1.5 must be 1.20–1.30. 1.50 cap, 5 to 50 picks, no top-5 v top-5 or bottom-3 v bottom-3. If market 14 is missing it is read from double chance 1X/X2 plus 0.02. Its own back-test on 28 Nov–2 Dec: 78.1% (25 of 32 decided). On 3 Dec, right after the deploy, the board read "0 qualified, not enough qualifying games (minimum 5 picks)" for every day; the first booking at 21:00 GMT is the real test. **Check it the next evening.**
+
+**Empty strategies in the app.** A strategy with no code is not hidden. It shows as a "Waiting for codes" card with its reason and the "next books …" line (`waitingCards()` in `src/lib/codes.ts`, `WaitingCard` in `src/pages/CodesPage.tsx`). Master boards stay hidden when empty. While `/api/codes` loads the tab shows a skeleton.
+
 ## 6. Owner standing rules
 
-- No dummy data and no SofaScore.
-- QC with live data. For a native change, photograph the real build against the production API at 360–412px, Z Fold cover and inner, tablet, landscape, large font, and safe areas. Check Xiaomi HyperOS sound: HyperOS leaves Sound off for a new app, and the cheer stays silent until it is turned on (`SettingsPage.tsx`).
-- Do not ship an APK or AAB that still has a known gap.
-- Mockups and the owner's approval come before a design change.
-- Real crests only. Never initials as the intended mark.
-- Merge a green pull request with the merge method. Do not ask first.
-- Any charge needs the owner's yes in the same chat.
-- A production release, a Play production submission, or a store-listing change needs the owner's yes.
-- The AI fixer (`.github/workflows/ai-fixer.yml`) never publishes a release, never pushes a tag, and never touches a keystore or an env file.
-- Pro prices are GHS 15 / 45 / 399 (`src/lib/proAccess.ts`). The flag `PRO_UI_ENABLED` in `src/lib/proFlag.ts` is **false**. Leave it false until Play products and real AdMob units exist.
-- Keep the developer name **TraffiAlert GH** until the owner has the approvals. Do not accept the Play Terms of Service for him.
-- Do not print secrets in chat, in a pull request, or in this file.
+- **Odds.** Use the odds table in §4. Codes use each strategy's own rules. 1.50 hard cap everywhere.
+- **Stronger team.** Team to score, DNB, and DC back the side higher on the current league table. No table, no leg.
+- **Never DC12.** Never pick or recommend double chance 12.
+- **U4.5 table rule.** Both Under 4.5 strategies skip top-5 v top-5 and bottom-3 v bottom-3, and skip a match with no live table. The same top-5/bottom-3 exclusion applies to every Codes strategy.
+- **Blacklist always excludes.** A green light never overrides the blacklist or the odds band.
+- **No dummy data.** No SofaScore (never use, scrape, or brand with it). SportyBet is never the source of odds for Picks, Trends, or Slips beyond the existing priced read-backs used by Codes; do not add new SportyBet odds scraping for the picks board without asking.
+- **Codes.** Parts of at most 50 picks, each with a Copy button. Desks SportyBet and Football.com only. Skip Betway. Never invent a code. Never trigger Predict2u.
+- **Merge when green.** Merge ready PRs with a merge commit without asking.
+- **Mockups before design changes.** Show a mockup and get approval before changing the look. Keep the existing card style.
+- **APK only after QC.** QC with live data at 360, 412, and 768px (and, for native, Z Fold, tablet, landscape, large font). Do not ship an APK or AAB with a known gap. Releases need the owner's yes.
+- **Play build is copy-only.** No bookmaker names, logos, or Load buttons in the Play flavour.
+- **Never print or commit secrets.**
+- **Charges need the owner's yes** in the same chat. **Production submission, store listing changes, and any release need the owner's yes.**
+- **Keep this file updated** with every change.
+- Real crests only; initials are only a brief stand-in.
+- The AI fixer never publishes a release, never pushes a tag, never touches a keystore or env file.
+- Pro prices GHS 15 / 45 / 399. `PRO_UI_ENABLED` stays false until Play products and real AdMob units exist.
+- Developer name stays TraffiAlert GH. Do not accept the Play Terms of Service for the owner.
+- Xiaomi HyperOS leaves Sound off for new apps; the goal cheer is silent until the owner turns it on.
 
 ## 7. Secrets (names and locations only)
 
@@ -193,7 +259,7 @@ A 13 Nov 2026 env backup also listed names that current code does not read: `ADM
 
 The monitor workflow also looks for `GMAIL_APP_PASSWORD`. It is not required for the product.
 
-## 8. Recent history (about 27–28 Nov 2026)
+## 8. Recent history (27 Nov – 3 Dec 2026)
 
 There is no pull request 158.
 
@@ -218,37 +284,81 @@ There is no pull request 158.
 | [#167](https://github.com/OriginalSolution/Betspapa/pull/167) | Under 4.5 Goals 1.29+, leaving the original strategy's prices alone |
 | [#168](https://github.com/OriginalSolution/Betspapa/pull/168) | Table extremes on both Under 4.5 strategies |
 | [#169](https://github.com/OriginalSolution/Betspapa/pull/169) | Shots Outside Box |
+| [#165](https://github.com/OriginalSolution/Betspapa/pull/165)–[#169](https://github.com/OriginalSolution/Betspapa/pull/169) | 28 Nov: Play 0.4.42 (vc65), Under 4.5 Goals, Under 4.5 1.29+, table extremes, Shots Outside Box |
+| #170–#243 | 28 Nov – 2 Dec (summarised from the git log, not itemised): more Codes strategies (S9–S26, incl. Similar opponents #243), live SportyBet read-backs on win/DNB (#242), keep current codes visible during a rebuild (#241), unstarted rebook retry (#240), sideload releases v0.4.56 – v0.4.58 (v0.4.58 on 2 Dec 19:57 GMT) |
+| [#244](https://github.com/OriginalSolution/Betspapa/pull/244) | 3 Dec: S27 Handicap balance, 0.4.59 (source only, not released). Merge `36f59bb` |
+| [#245](https://github.com/OriginalSolution/Betspapa/pull/245) | 3 Dec: Download page resolves the latest APK from GitHub. Merge `c434a8d` |
+| [#246](https://github.com/OriginalSolution/Betspapa/pull/246) | 3 Dec: Pages deep links return 200 (route folders). Merge `598e22f` |
+| [#247](https://github.com/OriginalSolution/Betspapa/pull/247) | 3 Dec: Codes loading skeleton and waiting cards. Merge `2430dd1` |
+| [#248](https://github.com/OriginalSolution/Betspapa/pull/248) | 3 Dec: crests painted on tiers by the API; leg crests preferred on first paint. Merge `6c91081` |
 
-## 9. Open items
+A 3 Dec read-only audit found: the live web and API were healthy; crest coverage on the API was 100% (the "22%" seen in early screenshots was the first-paint initials stand-in); the Download button linked to a non-existent asset; deep links 404'd; the Codes tab looked blank while loading and hid empty strategies. #245–#248 fix those. Post-deploy QC screenshots are in `/workspace/betspapa-audit/after/` on the build box (not in the repo).
 
-Do not start these without the owner's yes where the list says so.
+## 9. Open items and known issues (ranked)
 
-1. **Xiaomi, app swiped away.** Confirm the goal cheer still plays, or fails in a known way, after the app is swiped off the recents list. HyperOS sound must be on.
-2. **Pro billing.** Products `betspapa_pro_weekly`, `betspapa_pro_monthly`, `betspapa_pro_yearly` at GHS 15 / 45 / 399. `PRO_UI_ENABLED` stays false.
-3. **Store listing, screenshots, and production submission.** Needs the owner's yes. Do not accept the Play Terms of Service for him. Developer name stays TraffiAlert GH until he has the approvals.
-4. **Data-deletion page** and **trader name** for the store listing. Not written yet.
-5. **Reviewer promo code.** Not issued. Do not invent one.
-6. **AdMob.** Not created. The Pro flag comment says test ads appear only when that flag is on.
-7. **Signing-key history.** The keystore was removed from the tree on 21 Nov 2026 and remains in older git history. Do not recommit it. A history rewrite needs the owner's yes.
-8. **[PR #137](https://github.com/OriginalSolution/Betspapa/pull/137)** is still open (`0.4.32: track several slips at once`). Its sideload `apk` check is failing. Later slip work landed in #151 and #152. Do not merge #137 on top of `main` without reading the diff.
-9. **[PR #160](https://github.com/OriginalSolution/Betspapa/pull/160)** is still open (native emulator QC).
-10. **GitHub Pages.** The site workflow has failed at the artifact step on some 28 Nov pushes. After a `main` merge, confirm https://betspapa.com actually updated.
-11. **`render.yaml` and the README** still lag the live service.
-12. **`RENDER_DEPLOY_HOOK`** is unset, so the monitor cannot redeploy by itself.
-13. **Suspended Render service** `srv-d9c2n3bbc2fs73b5eh80`. Delete only after an explicit yes.
-14. **Shots Outside Box** had no qualifying line on the morning of 28 Nov. The next 21:00 GMT booking will try again. Do not lower the 8/10 bar unless the owner says so.
+Do not start items marked "owner" without the owner's yes.
 
-## 10. Ship a change
+1. **S27 first real booking.** Confirm after 21:00 GMT that Handicap balance books (or honestly says 0 qualified), legs sit in the stated bands and under 1.50, and parts hold 5–50 picks.
+2. **Release 0.4.59.** Not made. It needs QC and the owner's yes. When approved, attach the signed APK to a GitHub release (any `.apk` name works for the Download page). Run the Sideload APK workflow (`workflow_dispatch`) for the artifact first; it failed once on 2 Dec 08:02 and then passed.
+3. **Play build is old (0.4.42).** The Play flavour lacks everything since 28 Nov (Under 4.5, Shots Outside Box, S9–S27). A new AAB is copy-only; the owner uploads it. (owner)
+4. **Shots Outside Box** needs 8 of 10 on both teams. It books Thursday 21:00 GMT. Do not lower the bar.
+5. **[PR #137](https://github.com/OriginalSolution/Betspapa/pull/137)** (0.4.32 track several slips at once): open, sideload `apk` check failing, superseded by #151/#152. Do not merge. Recommend closing with the owner's yes.
+6. **[PR #160](https://github.com/OriginalSolution/Betspapa/pull/160)** (native emulator QC for both-teams agree): open, left alone. Review before merging; the workflow pin must match `build.gradle`.
+7. **`/api/codes` is slow after a deploy** (about 45 s cold, 1.1 MB). The skeleton covers it. Consider compression or caching.
+8. **Dynamic routes** (`/codes/:id`, `/match/:id`) still reach the app through `404.html`, so the status code is 404 for a direct hit.
+9. **`render.yaml` and the README** lag the live service. **`RENDER_DEPLOY_HOOK`** is unset, so the monitor cannot redeploy by itself.
+10. **Suspended Render service** `srv-d9c2n3bbc2fs73b5eh80`. Delete only on an explicit yes.
+11. **Signing key in old git history.** A rewrite needs the owner's yes. Do not recommit it.
+12. **Branches.** About 171 remote branches, roughly 10 stale for 30 days or more. Prune only on a yes.
+13. **Store listing, production submission, trader name, reviewer promo code, AdMob, Pro billing.** All owner-gated; see earlier notes: products `betspapa_pro_weekly/monthly/yearly`, `public/delete-data` page exists.
+14. **Xiaomi swiped-away goal cheer** still to confirm.
+15. **Build box disk.** `/workspace` was 100% full on 3 Dec; `npm` fails with ENOSPC there. Use `npm_config_cache=/tmp/npmcache` and work under `/tmp`.
+16. **SportyBet prices vs the standing rule.** The owner's rule is no SportyBet as an odds source, yet the Codes desks are SportyBet and Football.com and S27 and #242 read SportyBet market prices. Confirm with the owner exactly where the line sits before adding more SportyBet price reads.
+17. A historical Classic week part `D9RZ3B` has 4 legs (settled, lost). Not a bug to chase.
+
+## Next steps
+
+1. Check the S27 board after tonight's 21:00 GMT booking and the first Shots Outside Box Thursday booking.
+2. Ask the owner whether to cut release 0.4.59 (QC first), and whether to refresh the Play build.
+3. Ask the owner whether to close #137 and review #160.
+4. Reconcile the odds bands (§4) with the owner, then update `server/oddsRange.mjs` and this file together.
+
+## 10. Build, test, deploy, release
 
 ```bash
 git clone https://github.com/OriginalSolution/Betspapa.git
 cd Betspapa
-git checkout main
-npm install
-npm test
-npm run dev    # site :5173, API :8787
+npm ci
+npm test          # vitest + node --test (about 430 server tests)
+npm run build     # tsc --noEmit && vite build -> dist/
+npm run dev       # site :5173, API :8787 (Vite proxies /api)
+npm run ci        # monitor judge tests + npm test + npm run build
 ```
 
-Land the change with a merge commit. Wait for CI. Render deploys `main` by itself. Check `/api/health` and the surface you changed. For a Play bundle, change `android/app/build.gradle` and `src/lib/appVersion.ts` together so the workflow runs, then read the run log for the signer line and the `sha256sum` of `app-release.aab`. Do not upload that file, and do not push a tag, unless the owner has said yes to a release.
+Do one change per branch and pull request:
+
+```bash
+git checkout -b fix/<what> main
+# edit, then:
+npm run build && npm test
+git commit -am "<what>" && git push -u origin fix/<what>
+gh pr create -B main -t "<title>" -b "<why, how verified>"
+gh run list --workflow CI -L 3          # wait for success
+gh api -X PUT repos/OriginalSolution/Betspapa/pulls/<n>/merge -f merge_method=merge
+```
+
+(`gh pr merge --merge` also works in a terminal; in a non-interactive shell use the API call above.)
+
+After merge: Pages (`Deploy Betspapa`) publishes the site in about 1 minute; Render redeploys the API in a few minutes (health may return 502 meanwhile). Verify:
+
+```bash
+curl -s https://api.betspapa.com/api/health
+curl -sL -o /dev/null -w '%{http_code}\n' https://betspapa.com/picks
+curl -s https://api.betspapa.com/api/codes | head -c 300
+```
+
+**Releases (owner's yes first).** Bump `android/app/build.gradle` (versionCode, versionName) and `src/lib/appVersion.ts` together, and the version pin in `native-qc.yml`. The Sideload APK and Play AAB workflows then build signed artifacts (see §3). A GitHub release with the `.apk` attached is a manual owner-approved step; the Download page picks it up by itself. The AI fixer and agents never publish, tag, or upload to Play.
+
+**Build-box tips.** Playwright with `channel="chrome"` works for QC; the bundled Chromium is not installed. Keep screenshots small. Do not delete other agents' files in `/workspace`.
 
 When the product changes in a way the next person would miss, update this file and date it.
