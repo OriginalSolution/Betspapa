@@ -1750,7 +1750,7 @@ button.banner.banner-alert { font-size: 13px; line-height: 1.35; }
   padding: 10px 14px 4px;
   scrollbar-width: none;
   scroll-snap-type: x proximity;
-  scroll-padding-left: 14px;
+  scroll-padding-left: 6px;
 }
 .week-strip::-webkit-scrollbar { display: none; }
 .week-day {

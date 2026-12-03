@@ -24,7 +24,8 @@ export function WeekStrip() {
     // Centre the day, then snap to a whole-day boundary so the first visible day is never cut off at the left edge.
     const pitch = selected.offsetWidth + 8;
     const raw = selected.offsetLeft - parent.clientWidth / 2 + selected.clientWidth / 2;
-    parent.scrollLeft = Math.max(0, Math.round(raw / pitch) * pitch);
+    // +8 hides the previous day completely (its right edge sits 8px before the first day); the first day then has a 6px margin.
+    parent.scrollLeft = Math.max(0, Math.round(raw / pitch) * pitch + 8);
   }, [date, today]);
 
   return (
