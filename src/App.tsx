@@ -1,3 +1,4 @@
+import { BoardSkeleton } from './components/BoardSkeleton';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
@@ -62,7 +63,7 @@ function prefetchScreens() {
 }
 
 function PageWait() {
-  return <p className="lede page-wait" aria-busy="true">Loading…</p>;
+  return <BoardSkeleton label="Loading" rows={3} />;
 }
 
 const titles: Record<string, string> = {
