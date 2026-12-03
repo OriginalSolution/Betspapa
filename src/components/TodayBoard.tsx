@@ -21,7 +21,10 @@ export function WeekStrip() {
     const parent = scroller.current;
     const selected = parent?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (!parent || !selected) return;
-    parent.scrollLeft = selected.offsetLeft - parent.clientWidth / 2 + selected.clientWidth / 2;
+    // Centre the day, then snap to a whole-day boundary so the first visible day is never cut off at the left edge.
+    const pitch = selected.offsetWidth + 8;
+    const raw = selected.offsetLeft - parent.clientWidth / 2 + selected.clientWidth / 2;
+    parent.scrollLeft = Math.max(0, Math.round(raw / pitch) * pitch);
   }, [date, today]);
 
   return (
