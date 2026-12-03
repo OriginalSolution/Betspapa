@@ -39,6 +39,10 @@ export function MorePage() {
           <strong>Privacy policy</strong>
           <span>What alerts send and how to delete it</span>
         </a>
+        <a href="https://betspapa.com/data-deletion/" target="_blank" rel="noopener noreferrer">
+          <strong>Delete my data</strong>
+          <span>What is stored and how to remove it</span>
+        </a>
       </nav>
     </div>
   );
