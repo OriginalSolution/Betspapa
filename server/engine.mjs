@@ -173,6 +173,7 @@ export function paintEngineCrests(view, events, crestFor = () => '') {
     ...view,
     master: paintSlip(view.master),
     trends: (view.trends || []).map(paintSlip),
+    tiers: (view.tiers || []).map(paintSlip),
   };
 }
 
