@@ -31,8 +31,8 @@ function ask(port, { path = '/', headers = {} } = {}) {
 
 test('public reads name a short cache and crests stay immutable', () => {
   assert.equal(publicCacheControl('/api/live', 200), 'public, max-age=15');
-  assert.equal(publicCacheControl('/api/engine', 200), 'public, max-age=30');
-  assert.equal(publicCacheControl('/api/fixtures', 200), 'public, max-age=60');
+  assert.equal(publicCacheControl('/api/engine', 200), 'public, max-age=30, stale-while-revalidate=300, stale-if-error=3600');
+  assert.equal(publicCacheControl('/api/fixtures', 200), 'public, max-age=60, stale-while-revalidate=300, stale-if-error=3600');
   assert.equal(publicCacheControl('/api/matches', 409), 'public, max-age=300');
   assert.equal(staticCacheControl('/crests/arsenal.png'), 'public, max-age=31536000, immutable');
   assert.equal(staticCacheControl('/crests/crests.json'), 'public, max-age=300');
