@@ -16,3 +16,15 @@ describe('Play store build', () => {
     expect(text).not.toContain('BK1');
   });
 });
+
+describe('Play wording', () => {
+  it('removes bookmaker names but keeps codes and links', async () => {
+    const { neutralizePayload, withoutBookmakerNames } = await import('./storeBuild');
+    expect(withoutBookmakerNames('SportyBet and Football.com only. Selections that SportyBet Ghana prices.')).toBe('the bookmaker only. Selections that the bookmaker prices.');
+    const out = neutralizePayload({ rules: ['Prices on SportyBet'], empty: '8 no 10%+ SportyBet odds drop', link: 'https://www.sportybet.com/x', code: 'ABC123' });
+    expect(out.rules[0]).toBe('Prices on the bookmaker');
+    expect(out.empty).not.toMatch(/sportybet/i);
+    expect(out.link).toContain('sportybet.com');
+    expect(out.code).toBe('ABC123');
+  });
+});

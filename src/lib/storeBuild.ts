@@ -9,3 +9,28 @@ const BOOKMAKER_URL = /https?:\/\/(?:www\.)?(?:sportybet\.com|football\.com|mspo
 export function withoutBookmakerUrls(text: string): string {
   return text.replace(BOOKMAKER_URL, '').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
+
+const BOOKMAKER_NAME = /\b(?:sportybet|football\.com|msport|betika|betpawa|betway)(?:\s+ghana)?\b/gi;
+
+/** Play copy never names a bookmaker. Server rules and notes that do are reworded for the Play build. */
+export function withoutBookmakerNames(text: string): string {
+  return text
+    .replace(/\b(?:sportybet|football\.com|msport|betika|betpawa|betway)(?:\s+ghana)?(?:\s*(?:,|and|or|&)\s*(?:sportybet|football\.com|msport|betika|betpawa|betway)(?:\s+ghana)?)+/gi, 'the bookmaker')
+    .replace(BOOKMAKER_NAME, 'the bookmaker')
+    .replace(/\bthe bookmaker(?:\s+only)?\s+only\b/gi, 'the bookmaker only');
+}
+
+const KEEP_AS_IS = new Set(['link', 'footballLink', 'code', 'footballCode', 'id', 'strategy']);
+
+/** Deep copy of a server payload with bookmaker names removed from every display string. Links and codes are untouched. */
+export function neutralizePayload<T>(value: T): T {
+  const walk = (node: unknown, key = ''): unknown => {
+    if (typeof node === 'string') return KEEP_AS_IS.has(key) ? node : withoutBookmakerNames(node);
+    if (Array.isArray(node)) return node.map((item) => walk(item, key));
+    if (node && typeof node === 'object') {
+      return Object.fromEntries(Object.entries(node as Record<string, unknown>).map(([k, v]) => [k, walk(v, k)]));
+    }
+    return node;
+  };
+  return walk(value) as T;
+}
