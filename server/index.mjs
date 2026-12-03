@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createBodyMemo, createEncodeCache, picksOnlyView } from './responseMemo.mjs';
-import { encodePayload, etagMatches, NOT_LIVE_RETRY_SECONDS, publicCacheControl, staticCacheControl, takeRequest, clientIp } from './bandwidth.mjs';
+import { STALE_OK, encodePayload, etagMatches, NOT_LIVE_RETRY_SECONDS, publicCacheControl, staticCacheControl, takeRequest, clientIp } from './bandwidth.mjs';
 import { hasSession } from './adminAuth.mjs';
 import { handleAdminApi, handleAdminPage } from './adminHttp.mjs';
 import { latestBooking, submitBooking } from './booking.mjs';
@@ -557,7 +557,7 @@ async function handleApi(req, res, url) {
   if (url.pathname === '/api/codes') {
     if (req.method === 'GET') {
       const view = banker.view();
-      send(req, res, 200, view, 'public, max-age=30');
+      send(req, res, 200, view, `public, max-age=30, ${STALE_OK}`);
       const stats = view.strategies?.find((row) => row.id === 'leaguestats');
       if (!stats?.today?.parts?.length) void banker.ensureLeagueStats();
       const extras = SHIPPED_EXTRA_IDS;
@@ -1044,5 +1044,14 @@ if (invoked) {
   promoTimer.unref?.();
 })();
   }, 1500);
+  // After a deploy the first visitor used to pay for building and compressing the big
+  // responses. Ask for them ourselves once the starters have settled so the caches are hot.
+  setTimeout(() => {
+    for (const path of ['/api/engine?view=app', '/api/codes', '/api/health']) {
+      fetch(`http://127.0.0.1:${port}${path}`, { headers: { 'Accept-Encoding': 'gzip, br' }, signal: AbortSignal.timeout(60_000) })
+        .then((response) => response.arrayBuffer())
+        .catch(() => undefined);
+    }
+  }, 20_000).unref?.();
   });
 }

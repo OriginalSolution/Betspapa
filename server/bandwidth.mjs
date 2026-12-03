@@ -16,12 +16,15 @@ export function clientIp(req) {
   return forwarded || req?.socket?.remoteAddress || 'local';
 }
 
+/** Let the CDN and browsers serve a slightly old board while the server rebuilds after a deploy. */
+export const STALE_OK = 'stale-while-revalidate=300, stale-if-error=3600';
+
 export function publicCacheControl(pathname, status) {
   if (status === 409) return `public, max-age=${NOT_LIVE_RETRY_SECONDS}`;
   if (status >= 400) return 'private, no-store';
   if (pathname === '/api/health' || pathname === '/api/live') return 'public, max-age=15';
-  if (pathname === '/api/engine' || pathname === '/api/guardian' || pathname === '/api/guardian/incidents') return 'public, max-age=30';
-  if (pathname === '/api/fixtures' || pathname === '/api/sportybet/upcoming' || pathname === '/api/promos' || pathname === '/api/config') return 'public, max-age=60';
+  if (pathname === '/api/engine' || pathname === '/api/guardian' || pathname === '/api/guardian/incidents') return `public, max-age=30, ${STALE_OK}`;
+  if (pathname === '/api/fixtures' || pathname === '/api/sportybet/upcoming' || pathname === '/api/promos' || pathname === '/api/config') return `public, max-age=60, ${STALE_OK}`;
   if (pathname.startsWith('/api/matches')) return 'public, max-age=15';
   if (pathname.startsWith('/api/')) return 'public, max-age=30';
   return 'public, max-age=60';
