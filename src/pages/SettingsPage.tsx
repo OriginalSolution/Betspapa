@@ -183,7 +183,7 @@ export function SettingsPage() {
         </div>
         {dataNote && <p className="lede">{dataNote}</p>}
         <p className="lede">
-          <a href="https://betspapa.com/delete-data/">What is stored, and how to ask for the rest to be deleted</a>
+          <a href="https://betspapa.com/data-deletion/">What is stored, and how to ask for the rest to be deleted</a>
         </p>
       </section>
 
