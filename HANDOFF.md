@@ -8,11 +8,11 @@ Last updated **3 Dec 2026, about 10:00 GMT** (Africa/Accra). Read this file firs
 
 | Thing | State |
 | --- | --- |
-| `main` | Merge `589d5c8` (PR #260). Source version **0.4.59**. Source version **0.4.60**, versionCode **83** (Play build without ads or billing) (`android/app/build.gradle`, `src/lib/appVersion.ts`). |
+| `main` | Source version **0.4.60**, versionCode **83** (Play build without ads or billing). See `android/app/build.gradle` and `src/lib/appVersion.ts`. |
 | Live web | [betspapa.com](https://betspapa.com) on GitHub Pages, built from `main` by `pages.yml`. Includes #245–#248 and #244. |
 | Live API | [api.betspapa.com](https://api.betspapa.com) (Render `srv-dbr5crdckfvc73d8i51g`), auto-deploys `main`. `/api/health` returns `ok`, `mode: live`. After a deploy the first `/api/codes` can take close to a minute (about 1.1 MB). |
-| Latest GitHub release | **v0.4.58** (2 Dec 2026, 19:57 GMT), asset `betspapa-0.4.58.apk` (about 30 MB). 0.4.59 is **not released**: no APK, tag, or release was made for it. |
-| Play | Internal testing build **0.4.42** (versionCode 65), published 28 Nov 2026. No production submission. |
+| Latest GitHub release | **v0.4.58** (2 Dec 2026, 19:57 GMT), asset `betspapa-0.4.58.apk` (about 30 MB). 0.4.59 and 0.4.60 have no GitHub tag or sideload release. |
+| Play | **0.4.60** (versionCode 83) submitted for production review on 3 Dec 2026 at about 12:18 GMT. Internal testing is also on 0.4.60. See §11. |
 | Open PRs | None. #137 and #160 were closed on 3 Dec 2026 as superseded (their useful parts are in #258). |
 | Monitor | Scheduled workflow green on 3 Dec. Red runs on 28 Nov–1 Dec were guardian "attention" (MSport/Betika codes missing), not code faults. |
 
@@ -83,7 +83,7 @@ Betway is skipped. It needs a logged-in account. Never invent a code. Never trig
 
 ## 3. Android and Play
 
-Package `com.betspapa.scores`. Current Play internal build: **0.4.42** (main is now 0.4.59, so Play is far behind main), versionCode **65**, published 28 Nov 2026 at 04:30 GMT. That build is the layout fixes on top of the higher-table rule and the no-DC12 rule. It does not yet contain Under 4.5 Goals, Under 4.5 Goals 1.29+, or Shots Outside Box. Those are on the website and the API. They go into the next app build.
+Package `com.betspapa.scores`. Play internal testing and the production-review release are both **0.4.60**, versionCode **83**, uploaded 3 Dec 2026. That build has no AdMob and no Play Billing. The earlier internal artifacts (0.4.42 vc65, then 0.4.57 vc80) were replaced; see §11. A GitHub sideload release of 0.4.60 has not been cut.
 
 Play Console app to use: `4974678700321192662`. Never touch `4976459280848511213`. Internal testers: https://play.google.com/apps/internaltest/4699626149544871882
 
@@ -292,6 +292,7 @@ There is no pull request 158.
 | [#247](https://github.com/OriginalSolution/Betspapa/pull/247) | 3 Dec: Codes loading skeleton and waiting cards. Merge `2430dd1` |
 | #252–#257, #259 | 3 Dec: Picks/Slips/Trends skeleton (#252), Today date strip snap (#253, #259), hide under-5-leg parts (#254), API stale-while-revalidate and self warm-up (#255), data-deletion page (#256), render.yaml matches live (#257) |
 | #265 | 3 Dec: Play 0.4.60 (vc83) removes AdMob and Play Billing from the Play flavour. Official AAB run 47097248488, QC run 47097254668. Merge `b208d9e` |
+| — | 3 Dec, about 12:18 GMT: 0.4.60 (vc83) submitted to Google Play for production review. Internal testing moved from 0.4.57 vc80 to 0.4.60. See §11. |
 | #258, #260, #262, #263 | 3 Dec: native QC for every tab with layout checks, longer Maven retry; Play wording fix |
 | [#250](https://github.com/OriginalSolution/Betspapa/pull/250) | 3 Dec: fix for a #246 regression. Pages redirects `/picks` to `/picks/`, and the tab shell compares exact paths, so Picks/Slips/Trends rendered blank. `src/main.tsx` now strips the trailing slash before the router starts. Merge `2ea743b` |
 | [#248](https://github.com/OriginalSolution/Betspapa/pull/248) | 3 Dec: crests painted on tiers by the API; leg crests preferred on first paint. Merge `6c91081` |
@@ -303,8 +304,8 @@ A 3 Dec read-only audit found: the live web and API were healthy; crest coverage
 Do not start items marked "owner" without the owner's yes.
 
 1. **S27 first real booking.** Confirm after 21:00 GMT that Handicap balance books (or honestly says 0 qualified), legs sit in the stated bands and under 1.50, and parts hold 5–50 picks.
-2. **Release 0.4.59.** Not made. It needs QC and the owner's yes. When approved, attach the signed APK to a GitHub release (any `.apk` name works for the Download page). Run the Sideload APK workflow (`workflow_dispatch`) for the artifact first; it failed once on 2 Dec 08:02 and then passed.
-3. **Play build is old (0.4.42).** The Play flavour lacks everything since 28 Nov (Under 4.5, Shots Outside Box, S9–S27). A new AAB is copy-only; the owner uploads it. (owner)
+2. **GitHub sideload release of 0.4.60.** Not made. Needs the owner's yes. When approved, run the Sideload APK workflow (`workflow_dispatch`) and attach the signed APK to a GitHub release (any `.apk` name works for the Download page). That workflow failed once on 2 Dec 08:02 and then passed.
+3. **Play production review** of 0.4.60 is in flight (submitted 3 Dec 2026, about 12:18 GMT). Watch for Google's result (up to 7 days). Managed publishing is OFF, so an approval goes live by itself. See §11.
 4. **Shots Outside Box** needs 8 of 10 on both teams. It books Thursday 21:00 GMT. Do not lower the bar.
 5. **PR #137** (multi-slip tracking): closed 3 Dec 2026 as superseded by #151/#152.
 6. **PR #160** (native QC): closed 3 Dec 2026; main already had the workflow, and the useful parts landed in #258.
@@ -314,7 +315,7 @@ Do not start items marked "owner" without the owner's yes.
 10. **Suspended Render service** `srv-d9c2n3bbc2fs73b5eh80`. Delete only on an explicit yes.
 11. **Signing key in old git history.** A rewrite needs the owner's yes. Do not recommit it.
 12. **Branches.** 161 fully merged branches were deleted on 3 Dec 2026 (about 25 remain: unmerged or open work; review before deleting).
-13. **Store listing, production submission, trader name, reviewer promo code, AdMob, Pro billing.** All owner-gated; see earlier notes: products `betspapa_pro_weekly/monthly/yearly`, `public/delete-data` page exists.
+13. **After Play approval (owner).** Developer name stays TraffiAlert GH until the owner has the approvals. Pro billing and ads stay off; putting them back follows §11 and needs the owner's yes. A reviewer promo code is not needed (no paid features, no login). Products `betspapa_pro_weekly/monthly/yearly` exist as names only.
 14. **Xiaomi swiped-away goal cheer** still to confirm.
 15. **Build box disk.** `/workspace` was 100% full on 3 Dec; `npm` fails with ENOSPC there. Use `npm_config_cache=/tmp/npmcache` and work under `/tmp`.
 16. **SportyBet prices vs the standing rule.** The owner's rule is no SportyBet as an odds source, yet the Codes desks are SportyBet and Football.com and S27 and #242 read SportyBet market prices. Confirm with the owner exactly where the line sits before adding more SportyBet price reads.
@@ -322,10 +323,12 @@ Do not start items marked "owner" without the owner's yes.
 
 ## Next steps
 
-1. Check the S27 board after tonight's 21:00 GMT booking and the first Shots Outside Box Thursday booking.
-2. Ask the owner whether to cut release 0.4.59 (QC first), and whether to refresh the Play build.
-3. Re-measure API latency after the next deploy.
-4. Reconcile the odds bands (§4) with the owner, then update `server/oddsRange.mjs` and this file together.
+1. Watch the Google Play production review of 0.4.60 (up to 7 days). Managed publishing is OFF, so an approval goes live by itself. See §11.
+2. After the owner has the approvals, change the Play developer name from TraffiAlert GH if he wants that. Do not do it first.
+3. Pro billing (and ads) later, only with the owner's yes, following the restore steps in §11.
+4. Check the S27 board after the 3 Dec 21:00 GMT booking, and Shots Outside Box after the Thursday 21:00 GMT booking.
+5. Ask the owner whether to cut a GitHub sideload release of 0.4.60.
+6. Re-measure API latency after the next deploy, and reconcile the odds bands in §4 with the owner only if he wants that.
 
 ## 10. Build, test, deploy, release
 
@@ -361,17 +364,28 @@ curl -sL -o /dev/null -w '%{http_code}\n' https://betspapa.com/picks
 curl -s https://api.betspapa.com/api/codes | head -c 300
 ```
 
-**Releases (owner's yes first).** Bump `android/app/build.gradle` (versionCode, versionName) and `src/lib/appVersion.ts` together, and the version pin in `native-qc.yml`. The Sideload APK and Play AAB workflows then build signed artifacts (see §3). A GitHub release with the `.apk` attached is a manual owner-approved step; the Download page picks it up by itself. The AI fixer and agents never publish, tag, or upload to Play.
+**Releases (owner's yes first).** Bump `android/app/build.gradle` (versionCode, versionName) and `src/lib/appVersion.ts` together, and the version pin in `native-qc.yml`. The Sideload APK and Play AAB workflows then build signed artifacts (see §3). A GitHub release with the `.apk` attached is a manual owner-approved step; the Download page picks it up by itself. The AI fixer and agents never publish, tag, or upload to Play unless the owner has said yes to that specific step. Production review of 0.4.60 was submitted on 3 Dec 2026 with his yes (see §11).
 
 **Build-box tips.** Playwright with `channel="chrome"` works for QC; the bundled Chromium is not installed. Keep screenshots small. Do not delete other agents' files in `/workspace`.
 
 When the product changes in a way the next person would miss, update this file and date it.
 
-## 11. Play submission (prepared 3 Dec 2026; NOT submitted)
+## 11. Play submission (submitted 3 Dec 2026, about 12:18 GMT)
 
-Nothing has been submitted to Google. Do not submit, do not accept Play terms, do not set a trader status: those are the owner's. Internal-testing upload is a manual Console step.
+**Status.** 0.4.60 (versionCode 83) was submitted to Google Play for **production review** on 3 Dec 2026 at about 12:18 GMT, after the owner's yes. Managed publishing is **OFF**, so the app goes live automatically once Google approves it. Watch for the review result (Google can take up to 7 days). Do not accept Play Terms of Service for the owner if the Console asks again.
+
+**Console.** Use `/u/0`. Developer account: MEDIT USA LTD, id `6977922132613897579`. App id **`4974678700321192662`**. Never touch `4976459280848511213`. Internal testers: https://play.google.com/apps/internaltest/4699626149544871882
+
 
 **Build.** Workflow `Play bundle` (`play-aab.yml`, `workflow_dispatch`). Official 0.4.60 run [47097248488](https://github.com/OriginalSolution/Betspapa/actions/runs/47097248488) on `main` @ `b208d9e` (merge of #265): artifact `betspapa-0.4.60-vc83-aab` (28.5 MB, kept 30 days), versionName 0.4.60, versionCode 83, targetSdk 36, signed with the upload key (SHA-256 `D0:B4:D5:86:87:33:F9:3E:05:50:77:FB:47:27:E4:D5:28:D4:25:65:D9:8C:7C:13:A5:8E:F7:84:3B:3C:A5:E7`, checked by the workflow), `app-release.aab` sha256 `f8d497949971572dfebc509e1880ad39b62dcd33ccb09fe6a0e1c66c529d0440`. `bundletool dump manifest` on that artifact contains no `AD_ID`, no `com.android.vending.BILLING`, and no `com.google.android.gms.ads` (the workflow fails if any of those return). Rebuild after any later app change; this hash then changes. The earlier 0.4.59 AAB (run 47089354572) is superseded.
+
+**What went in the submission (12 changes in one go).** The production release covers 178 countries and regions plus rest of world; the en-GB store listing; the content rating questionnaire, resubmitted under category All Other App Types and rated ESRB M17+, PEGI 18 and IARC 18+, with age-restricted "gambling" promotion answered Yes; target audience 18+; privacy URL https://betspapa.com/privacy/; Ads No; Advertising ID No; Data safety with 4 data types collected and none shared, purchase history removed, and deletion URL https://betspapa.com/data-deletion/; Health apps none; trader status inherited from the developer account (trader), so no extra trader form was filled; category Sports.
+
+**Internal testing.** Moved from 0.4.57 (versionCode 80) to 0.4.60 (versionCode 83). That replacement was required before production could be submitted.
+
+**Lesson.** An old active artifact that still has `AD_ID` on any testing track blocks production submission with "Incomplete advertising ID declaration", even when the new declaration is No. The fix is to replace every testing-track build with the no-`AD_ID` build (here, 0.4.60) before submitting.
+
+**Warning only.** No deobfuscation file was uploaded. That did not block submission.
 
 **Play flavour.** Copy-only: no bookmaker names, logos, links or Load button; tiers 10/10, 9/10+, 8/10+; line "18+. Tips are analysis, not guarantees. Bet responsibly." on Picks; `PRO_UI_ENABLED` false. From 0.4.60 the Play AAB has **no AdMob SDK, no advertising ID permission, and no Play Billing library or BILLING permission**. The Play source set (`android/app/src/play/`) ships no-op Capacitor stubs and strips those entries from the merged manifest. The sideload APK still compiles the real plugins in `android/app/src/commercial/` (behind the Pro flag, which stays false). Server strategy text that names SportyBet or Football.com is reworded in the Play build (`neutralizePayload` in `src/lib/storeBuild.ts`, applied in `codesView`). All strategies, including both U4.5, Shots Outside Box, S26 and S27, reach the Play build through `/api/codes`.
 
@@ -385,4 +399,4 @@ Nothing has been submitted to Google. Do not submit, do not accept Play terms, d
 
 **Data deletion.** https://betspapa.com/data-deletion/ (old `/delete-data/` still works). Linked from the privacy policy, Settings, and More. Privacy policy dated 3 Dec 2026.
 
-**Still owner-only:** accept Console terms; production/review submission; trader status and details; developer name and phone; confirm closed-testing requirement for the account; approve listing text and graphics; keystore history rewrite (not needed for Play). Ads and billing were removed from the Play build in 0.4.60; putting them back is an owner-gated follow-up (see above).
+**After review (owner).** Watch for Google's result. The developer name stays TraffiAlert GH until the owner has the approvals. Putting ads or billing back for Pro follows the steps above and needs the owner's yes. A GitHub sideload release of 0.4.60 also needs the owner's yes. A keystore-history rewrite is not needed for Play. Do not accept Play Terms of Service for the owner.
