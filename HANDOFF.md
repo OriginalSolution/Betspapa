@@ -309,7 +309,7 @@ Do not start items marked "owner" without the owner's yes.
 6. **PR #160** (native QC): closed 3 Dec 2026; main already had the workflow, and the useful parts landed in #258.
 7. **API is slow right after a deploy** (mitigated in #255 with stale-while-revalidate headers and a self warm-up 20 s after boot; re-measure on the next deploy) (health took 31 s, `/api/codes` about 45 s cold, `view=app` 9 s on 3 Dec shortly after deploys; normal is under 1 s). The skeleton covers Codes; Picks has no skeleton and looks blank while loading. Worth a look at cold start and `/api/codes` size (1.1 MB). The skeleton covers it. Consider compression or caching.
 8. **Dynamic routes** (`/codes/:id`, `/match/:id`) still reach the app through `404.html`, so the status code is 404 for a direct hit.
-9. **`render.yaml` and the README** lag the live service. **`RENDER_DEPLOY_HOOK`** is unset, so the monitor cannot redeploy by itself.
+9. **`render.yaml`** now mirrors the live service (#257); the README may still lag. **`RENDER_DEPLOY_HOOK`** is unset, so the monitor cannot redeploy by itself.
 10. **Suspended Render service** `srv-d9c2n3bbc2fs73b5eh80`. Delete only on an explicit yes.
 11. **Signing key in old git history.** A rewrite needs the owner's yes. Do not recommit it.
 12. **Branches.** 161 fully merged branches were deleted on 3 Dec 2026 (about 25 remain: unmerged or open work; review before deleting).
