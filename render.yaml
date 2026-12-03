@@ -1,35 +1,31 @@
+# Mirrors the LIVE Render service (read on 3 Dec 2026): web service "Betspapa",
+# srv-dbr5crdckfvc73d8i51g, workspace "Original Solutions". Render does not read this file
+# for the existing service (settings live in the dashboard); keep it in step if you change them.
+# Secret values are never stored here. Names are listed in HANDOFF.md section 7.
 services:
   - type: web
-    name: betspapa
+    name: Betspapa
     runtime: node
-    buildCommand: npm install && npm run build
-    startCommand: npm start
-    healthCheckPath: /api/health
+    region: virginia
+    plan: standard # dashboard shows plan "1c-2g" (1 CPU, 2 GB)
+    branch: main
+    autoDeployTrigger: commit
+    rootDir: ""
+    buildCommand: cd server && npm install
+    startCommand: cd server && npm start
+    # healthCheckPath is empty on the live service. /api/health exists if you want to set it.
+    numInstances: 1
+    disk:
+      name: disk
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
-      - key: NODE_ENV
-        value: production
-      - key: DATA_MODE
-        value: live
       - key: ENGINE_DATA_DIR
         value: /var/data
-      - key: FOOTBALL_DATA_API_KEY
+      - key: ADMIN_EMAIL
         sync: false
-      - key: ENGINE_RUN_TOKEN
-        generateValue: true
-  - type: cron
-    name: betspapa-engine
-    runtime: node
-    schedule: "*/15 * * * *"
-    buildCommand: npm install
-    startCommand: node server/engine-tick.mjs
-    envVars:
-      - key: BETSPAPA_URL
-        fromService:
-          name: betspapa
-          type: web
-          envVarKey: RENDER_EXTERNAL_URL
-      - key: ENGINE_RUN_TOKEN
-        fromService:
-          name: betspapa
-          type: web
-          envVarKey: ENGINE_RUN_TOKEN
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
+      - key: FCM_SERVICE_ACCOUNT_JSON
+        sync: false
+# There is no cron service. The engine, booking, results, and push loops run inside the web process.
