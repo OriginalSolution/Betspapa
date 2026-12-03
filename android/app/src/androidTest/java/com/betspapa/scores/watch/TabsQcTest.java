@@ -70,7 +70,7 @@ public class TabsQcTest {
             Thread.sleep(400);
             dismissAnr(device);
             shot(device, name + "-" + tab[0] + "-bottom");
-            if (metrics.contains("\"problem\":\"")) problems.append(tab[0]).append(' ').append(metrics).append("; ");
+            if (!metrics.contains("\"problem\":\"\"")) problems.append(tab[0]).append(' ').append(metrics).append("; ");
         }
         assertTrue("layout problems: " + problems, problems.length() == 0);
     }
