@@ -8,12 +8,12 @@ Last updated **3 Dec 2026, about 10:00 GMT** (Africa/Accra). Read this file firs
 
 | Thing | State |
 | --- | --- |
-| `main` | Merge of PR #250 (`2ea743b`) on top of #244 (`36f59bb`). Source version **0.4.59**, versionCode **82** (`android/app/build.gradle`, `src/lib/appVersion.ts`). |
+| `main` | Merge `589d5c8` (PR #260). Source version **0.4.59**. Source version **0.4.59**, versionCode **82** (`android/app/build.gradle`, `src/lib/appVersion.ts`). |
 | Live web | [betspapa.com](https://betspapa.com) on GitHub Pages, built from `main` by `pages.yml`. Includes #245–#248 and #244. |
 | Live API | [api.betspapa.com](https://api.betspapa.com) (Render `srv-dbr5crdckfvc73d8i51g`), auto-deploys `main`. `/api/health` returns `ok`, `mode: live`. After a deploy the first `/api/codes` can take close to a minute (about 1.1 MB). |
 | Latest GitHub release | **v0.4.58** (2 Dec 2026, 19:57 GMT), asset `betspapa-0.4.58.apk` (about 30 MB). 0.4.59 is **not released**: no APK, tag, or release was made for it. |
 | Play | Internal testing build **0.4.42** (versionCode 65), published 28 Nov 2026. No production submission. |
-| Open PRs | [#137](https://github.com/OriginalSolution/Betspapa/pull/137) and [#160](https://github.com/OriginalSolution/Betspapa/pull/160). Both are deliberately left open (see §9). |
+| Open PRs | None. #137 and #160 were closed on 3 Dec 2026 as superseded (their useful parts are in #258). |
 | Monitor | Scheduled workflow green on 3 Dec. Red runs on 28 Nov–1 Dec were guardian "attention" (MSport/Betika codes missing), not code faults. |
 
 What changed on 3 Dec (PRs #245–#248, #244): the Download page resolves the latest APK from GitHub; deep links such as `/picks` return 200 on Pages; the Codes tab shows a loading skeleton and cards for strategies that have no code yet; crests are painted on tier slips by the API and leg crests are preferred on first paint; and S27 Handicap balance (0.4.59) is on `main`.
@@ -274,7 +274,7 @@ There is no pull request 158.
 | [#156](https://github.com/OriginalSolution/Betspapa/pull/156) | 0.4.38 |
 | [#157](https://github.com/OriginalSolution/Betspapa/pull/157) | 0.4.39 neutral Play codes and a full settle score |
 | [#159](https://github.com/OriginalSolution/Betspapa/pull/159) | Both teams agree under the Picks rings |
-| [#160](https://github.com/OriginalSolution/Betspapa/pull/160) | Still **open**. Native emulator QC for both-teams agree |
+| [#160](https://github.com/OriginalSolution/Betspapa/pull/160) | Closed 3 Dec as superseded; carried over in #258 |
 | [#161](https://github.com/OriginalSolution/Betspapa/pull/161) | Higher-placed side on team lines |
 | [#162](https://github.com/OriginalSolution/Betspapa/pull/162) | Never recommend double chance 12 |
 | [#163](https://github.com/OriginalSolution/Betspapa/pull/163) | Tab bar clearance and full Last 10 |
@@ -290,6 +290,8 @@ There is no pull request 158.
 | [#245](https://github.com/OriginalSolution/Betspapa/pull/245) | 3 Dec: Download page resolves the latest APK from GitHub. Merge `c434a8d` |
 | [#246](https://github.com/OriginalSolution/Betspapa/pull/246) | 3 Dec: Pages deep links return 200 (route folders). Merge `598e22f` |
 | [#247](https://github.com/OriginalSolution/Betspapa/pull/247) | 3 Dec: Codes loading skeleton and waiting cards. Merge `2430dd1` |
+| #252–#257, #259 | 3 Dec: Picks/Slips/Trends skeleton (#252), Today date strip snap (#253, #259), hide under-5-leg parts (#254), API stale-while-revalidate and self warm-up (#255), data-deletion page (#256), render.yaml matches live (#257) |
+| #258, #260 | 3 Dec: native QC for every tab with layout checks, longer Maven retry; Play wording fix |
 | [#250](https://github.com/OriginalSolution/Betspapa/pull/250) | 3 Dec: fix for a #246 regression. Pages redirects `/picks` to `/picks/`, and the tab shell compares exact paths, so Picks/Slips/Trends rendered blank. `src/main.tsx` now strips the trailing slash before the router starts. Merge `2ea743b` |
 | [#248](https://github.com/OriginalSolution/Betspapa/pull/248) | 3 Dec: crests painted on tiers by the API; leg crests preferred on first paint. Merge `6c91081` |
 
@@ -303,14 +305,14 @@ Do not start items marked "owner" without the owner's yes.
 2. **Release 0.4.59.** Not made. It needs QC and the owner's yes. When approved, attach the signed APK to a GitHub release (any `.apk` name works for the Download page). Run the Sideload APK workflow (`workflow_dispatch`) for the artifact first; it failed once on 2 Dec 08:02 and then passed.
 3. **Play build is old (0.4.42).** The Play flavour lacks everything since 28 Nov (Under 4.5, Shots Outside Box, S9–S27). A new AAB is copy-only; the owner uploads it. (owner)
 4. **Shots Outside Box** needs 8 of 10 on both teams. It books Thursday 21:00 GMT. Do not lower the bar.
-5. **[PR #137](https://github.com/OriginalSolution/Betspapa/pull/137)** (0.4.32 track several slips at once): open, sideload `apk` check failing, superseded by #151/#152. Do not merge. Recommend closing with the owner's yes.
-6. **[PR #160](https://github.com/OriginalSolution/Betspapa/pull/160)** (native emulator QC for both-teams agree): open, left alone. Review before merging; the workflow pin must match `build.gradle`.
-7. **API is slow after a deploy and sometimes intermittently** (health took 31 s, `/api/codes` about 45 s cold, `view=app` 9 s on 3 Dec shortly after deploys; normal is under 1 s). The skeleton covers Codes; Picks has no skeleton and looks blank while loading. Worth a look at cold start and `/api/codes` size (1.1 MB). The skeleton covers it. Consider compression or caching.
+5. **PR #137** (multi-slip tracking): closed 3 Dec 2026 as superseded by #151/#152.
+6. **PR #160** (native QC): closed 3 Dec 2026; main already had the workflow, and the useful parts landed in #258.
+7. **API is slow right after a deploy** (mitigated in #255 with stale-while-revalidate headers and a self warm-up 20 s after boot; re-measure on the next deploy) (health took 31 s, `/api/codes` about 45 s cold, `view=app` 9 s on 3 Dec shortly after deploys; normal is under 1 s). The skeleton covers Codes; Picks has no skeleton and looks blank while loading. Worth a look at cold start and `/api/codes` size (1.1 MB). The skeleton covers it. Consider compression or caching.
 8. **Dynamic routes** (`/codes/:id`, `/match/:id`) still reach the app through `404.html`, so the status code is 404 for a direct hit.
 9. **`render.yaml` and the README** lag the live service. **`RENDER_DEPLOY_HOOK`** is unset, so the monitor cannot redeploy by itself.
 10. **Suspended Render service** `srv-d9c2n3bbc2fs73b5eh80`. Delete only on an explicit yes.
 11. **Signing key in old git history.** A rewrite needs the owner's yes. Do not recommit it.
-12. **Branches.** About 171 remote branches, roughly 10 stale for 30 days or more. Prune only on a yes.
+12. **Branches.** 161 fully merged branches were deleted on 3 Dec 2026 (about 25 remain: unmerged or open work; review before deleting).
 13. **Store listing, production submission, trader name, reviewer promo code, AdMob, Pro billing.** All owner-gated; see earlier notes: products `betspapa_pro_weekly/monthly/yearly`, `public/delete-data` page exists.
 14. **Xiaomi swiped-away goal cheer** still to confirm.
 15. **Build box disk.** `/workspace` was 100% full on 3 Dec; `npm` fails with ENOSPC there. Use `npm_config_cache=/tmp/npmcache` and work under `/tmp`.
@@ -321,7 +323,7 @@ Do not start items marked "owner" without the owner's yes.
 
 1. Check the S27 board after tonight's 21:00 GMT booking and the first Shots Outside Box Thursday booking.
 2. Ask the owner whether to cut release 0.4.59 (QC first), and whether to refresh the Play build.
-3. Ask the owner whether to close #137 and review #160.
+3. Re-measure API latency after the next deploy.
 4. Reconcile the odds bands (§4) with the owner, then update `server/oddsRange.mjs` and this file together.
 
 ## 10. Build, test, deploy, release
@@ -363,3 +365,21 @@ curl -s https://api.betspapa.com/api/codes | head -c 300
 **Build-box tips.** Playwright with `channel="chrome"` works for QC; the bundled Chromium is not installed. Keep screenshots small. Do not delete other agents' files in `/workspace`.
 
 When the product changes in a way the next person would miss, update this file and date it.
+
+## 11. Play submission (prepared 3 Dec 2026; NOT submitted)
+
+Nothing has been submitted to Google. Do not submit, do not accept Play terms, do not set a trader status: those are the owner's. Internal-testing upload is a manual Console step.
+
+**Build.** Workflow `Play bundle` (`play-aab.yml`, `workflow_dispatch`). Run [47086442149](https://github.com/OriginalSolution/Betspapa/actions/runs/47086442149) on `main` @ `589d5c8`: artifact `betspapa-0.4.59-vc82-aab` (30.6 MB, kept 30 days), versionName 0.4.59, versionCode 82, targetSdk 36, signed with the upload key (SHA-256 `D0:B4:D5:86:87:33:F9:3E:05:50:77:FB:47:27:E4:D5:28:D4:25:65:D9:8C:7C:13:A5:8E:F7:84:3B:3C:A5:E7`, checked by the workflow), `app-release.aab` sha256 `e9fe06b0f95bdce414a73e440a276e6c2728662306d55c5ff47fee6f1dac2a06`. Rebuild after any later change; this hash then changes.
+
+**Play flavour.** Copy-only: no bookmaker names, logos, links or Load button; tiers 10/10, 9/10+, 8/10+; line "18+. Tips are analysis, not guarantees. Bet responsibly." on Picks; `PRO_UI_ENABLED` false. The bundle still contains the AdMob SDK (Google test app id) and the BILLING permission with everything off: owner decision, see `/workspace/play-submission/07-owner-only-items.md` item 6. Server strategy text that names SportyBet or Football.com is reworded in the Play build (`neutralizePayload` in `src/lib/storeBuild.ts`, applied in `codesView`). All strategies, including both U4.5, Shots Outside Box, S26 and S27, reach the Play build through `/api/codes`.
+
+**Native QC.** `native-qc.yml` (PR runs when the QC files change, or `workflow_dispatch`) runs `TabsQcTest` for the sideload and Play flavours at 360, 412, Z Fold cover (280dp), Z Fold inner (673dp), tablet (800dp), landscape (915x412), large font (1.3) and a cutout/safe-area profile. It photographs Today, Picks, Codes, Slips, Trends, More and Settings (plus a scrolled-to-bottom shot), checks the header and tab bar are on screen and the last row clears the tab bar, and (Play) fails on any bookmaker name or Load button. Screenshots are the artifact `native-qc-play` / `native-qc-sideload`. First run (PR #258): layout was clean at every size; it found bookmaker names in server rule text on the Codes tab in the Play build, fixed by #260. The old `AgreeQcTest` shots are best effort because that section depends on live data.
+
+**Landscape "action row under tab bar" (#160).** At landscape widths the side nav replaces the tab bar, and the QC metrics show content clear of the tab bar at every phone size, so the gap does not reproduce. #160 is closed as superseded.
+
+**Store pack.** `/workspace/play-submission/` on the build box (not in the repo; copy it somewhere durable if the box is replaced): listing text, Data safety answers, content-rating answers, app-content declarations, reviewer notes, contacts and URLs, owner-only list, screenshots.
+
+**Data deletion.** https://betspapa.com/data-deletion/ (old `/delete-data/` still works). Linked from the privacy policy, Settings, and More. Privacy policy dated 3 Dec 2026.
+
+**Still owner-only:** accept Console terms; production/review submission; trader status and details; developer name and phone; AdMob/billing SDK decision; confirm closed-testing requirement for the account; approve listing text and graphics; keystore history rewrite (not needed for Play).
