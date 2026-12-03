@@ -4,6 +4,7 @@
 set -euo pipefail
 
 FLAVOR="${1:-sideload}"
+FAILED=0
 OUT="${GITHUB_WORKSPACE:-/tmp}/native-qc-shots"
 mkdir -p "$OUT"
 adb wait-for-device
@@ -32,15 +33,24 @@ profile() {
   adb shell settings put system font_scale "$font"
   adb shell am force-stop com.betspapa.scores || true
   sleep 2
+  # Every tab, with layout checks. A failing check fails the job but the shots are still pulled.
+  local status=0
+  adb shell am instrument -w \
+    -e class com.betspapa.scores.watch.TabsQcTest \
+    -e name "${FLAVOR}-${label}" \
+    com.betspapa.scores.test/androidx.test.runner.AndroidJUnitRunner | tee "$OUT/${FLAVOR}-${label}-instrument.txt" || status=1
+  grep -q "OK (" "$OUT/${FLAVOR}-${label}-instrument.txt" || status=1
+  # The both-teams section is data dependent, so its shots are best effort.
   adb shell am instrument -w \
     -e class com.betspapa.scores.watch.AgreeQcTest \
     -e name "${FLAVOR}-${label}" \
-    com.betspapa.scores.test/androidx.test.runner.AndroidJUnitRunner
+    com.betspapa.scores.test/androidx.test.runner.AndroidJUnitRunner >> "$OUT/${FLAVOR}-${label}-instrument.txt" || true
   adb shell ls /sdcard/Download/betspapa-qc | tr -d '\r' | while read -r file; do
     case "$file" in
-      "${FLAVOR}-${label}-"*.png) adb pull "/sdcard/Download/betspapa-qc/${file}" "$OUT/" ;;
+      "${FLAVOR}-${label}-"*.png|"${FLAVOR}-${label}-metrics.txt") adb pull "/sdcard/Download/betspapa-qc/${file}" "$OUT/" ;;
     esac
   done
+  if [ "$status" -ne 0 ]; then echo "QC FAILED for ${FLAVOR}-${label}"; FAILED=1; fi
 }
 
 profile 360 360 800 1.0 420
@@ -59,3 +69,4 @@ adb shell wm size reset || true
 adb shell wm density reset || true
 adb shell settings put system font_scale 1.0 || true
 echo "saved $(find "$OUT" -name "${FLAVOR}-*.png" | wc -l) screenshots"
+exit "$FAILED"
