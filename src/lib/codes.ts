@@ -1,6 +1,7 @@
 import { ApiError, apiJson, apiUrl } from './apiJson';
 import { formatCompactOdds, formatFullOdds } from './oddsFormat';
 import type { HomeAwayTable } from './homeAway';
+import { isPlayStoreBuild, neutralizePayload } from './storeBuild';
 /** Client for GET /api/codes. The server is the only place a code is booked. */
 
 export type CodeLeg = {
@@ -131,7 +132,7 @@ export function codesUrl(): string {
 
 function codesView(body: CodesView): CodesView {
   if (!body || !Array.isArray(body.strategies)) throw new ApiError('Codes could not be read. Check your connection and try again.', 200);
-  return body;
+  return isPlayStoreBuild() ? neutralizePayload(body) : body;
 }
 
 const CODES_CACHE = 'betspapa.codes.v1';
