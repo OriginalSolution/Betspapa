@@ -90,6 +90,8 @@ jobs:
           if echo "$MANIFEST" | grep -q 'SystemForegroundService\|ScoreWatchService'; then echo "Play manifest still has a foreground service component"; exit 1; fi
           if echo "$MANIFEST" | grep -q 'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'; then echo "Play build must not request a battery exemption"; exit 1; fi
           if echo "$MANIFEST" | grep -Eiq 'sportybet|football\.com|msport|betika|betpawa'; then echo "Play manifest must not name a bookmaker"; exit 1; fi
+          if echo "$MANIFEST" | grep -Eiq 'AD_ID|vending.BILLING|com.google.android.gms.ads'; then echo "Play manifest must not contain ads or billing"; echo "$MANIFEST"; exit 1; fi
+          echo "absent AD_ID, BILLING, and AdMob"
           echo "$MANIFEST" | grep -q 'BetspapaFirebaseService'
           BUNDLE_SHA=$(keytool -printcert -jarfile "$AAB" | grep -m1 'SHA256:' | awk '{print $2}')
           echo "bundle signer  $BUNDLE_SHA"
