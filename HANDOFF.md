@@ -8,7 +8,7 @@ Last updated **3 Dec 2026, about 10:00 GMT** (Africa/Accra). Read this file firs
 
 | Thing | State |
 | --- | --- |
-| `main` | Merge `36f59bb` (PR #244). Source version **0.4.59**, versionCode **82** (`android/app/build.gradle`, `src/lib/appVersion.ts`). |
+| `main` | Merge of PR #250 (`2ea743b`) on top of #244 (`36f59bb`). Source version **0.4.59**, versionCode **82** (`android/app/build.gradle`, `src/lib/appVersion.ts`). |
 | Live web | [betspapa.com](https://betspapa.com) on GitHub Pages, built from `main` by `pages.yml`. Includes #245–#248 and #244. |
 | Live API | [api.betspapa.com](https://api.betspapa.com) (Render `srv-dbr5crdckfvc73d8i51g`), auto-deploys `main`. `/api/health` returns `ok`, `mode: live`. After a deploy the first `/api/codes` can take close to a minute (about 1.1 MB). |
 | Latest GitHub release | **v0.4.58** (2 Dec 2026, 19:57 GMT), asset `betspapa-0.4.58.apk` (about 30 MB). 0.4.59 is **not released**: no APK, tag, or release was made for it. |
@@ -290,6 +290,7 @@ There is no pull request 158.
 | [#245](https://github.com/OriginalSolution/Betspapa/pull/245) | 3 Dec: Download page resolves the latest APK from GitHub. Merge `c434a8d` |
 | [#246](https://github.com/OriginalSolution/Betspapa/pull/246) | 3 Dec: Pages deep links return 200 (route folders). Merge `598e22f` |
 | [#247](https://github.com/OriginalSolution/Betspapa/pull/247) | 3 Dec: Codes loading skeleton and waiting cards. Merge `2430dd1` |
+| [#250](https://github.com/OriginalSolution/Betspapa/pull/250) | 3 Dec: fix for a #246 regression. Pages redirects `/picks` to `/picks/`, and the tab shell compares exact paths, so Picks/Slips/Trends rendered blank. `src/main.tsx` now strips the trailing slash before the router starts. Merge `2ea743b` |
 | [#248](https://github.com/OriginalSolution/Betspapa/pull/248) | 3 Dec: crests painted on tiers by the API; leg crests preferred on first paint. Merge `6c91081` |
 
 A 3 Dec read-only audit found: the live web and API were healthy; crest coverage on the API was 100% (the "22%" seen in early screenshots was the first-paint initials stand-in); the Download button linked to a non-existent asset; deep links 404'd; the Codes tab looked blank while loading and hid empty strategies. #245–#248 fix those. Post-deploy QC screenshots are in `/workspace/betspapa-audit/after/` on the build box (not in the repo).
@@ -304,7 +305,7 @@ Do not start items marked "owner" without the owner's yes.
 4. **Shots Outside Box** needs 8 of 10 on both teams. It books Thursday 21:00 GMT. Do not lower the bar.
 5. **[PR #137](https://github.com/OriginalSolution/Betspapa/pull/137)** (0.4.32 track several slips at once): open, sideload `apk` check failing, superseded by #151/#152. Do not merge. Recommend closing with the owner's yes.
 6. **[PR #160](https://github.com/OriginalSolution/Betspapa/pull/160)** (native emulator QC for both-teams agree): open, left alone. Review before merging; the workflow pin must match `build.gradle`.
-7. **`/api/codes` is slow after a deploy** (about 45 s cold, 1.1 MB). The skeleton covers it. Consider compression or caching.
+7. **API is slow after a deploy and sometimes intermittently** (health took 31 s, `/api/codes` about 45 s cold, `view=app` 9 s on 3 Dec shortly after deploys; normal is under 1 s). The skeleton covers Codes; Picks has no skeleton and looks blank while loading. Worth a look at cold start and `/api/codes` size (1.1 MB). The skeleton covers it. Consider compression or caching.
 8. **Dynamic routes** (`/codes/:id`, `/match/:id`) still reach the app through `404.html`, so the status code is 404 for a direct hit.
 9. **`render.yaml` and the README** lag the live service. **`RENDER_DEPLOY_HOOK`** is unset, so the monitor cannot redeploy by itself.
 10. **Suspended Render service** `srv-d9c2n3bbc2fs73b5eh80`. Delete only on an explicit yes.
