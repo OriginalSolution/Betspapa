@@ -9,6 +9,11 @@ import { ProductProvider } from './state/product';
 import { StoreProvider } from './state/store';
 import './styles.css';
 
+// GitHub Pages serves route folders (/picks/) with a trailing slash. The tab shell compares exact paths, so drop it before the router starts.
+if (window.location.pathname.length > 1 && window.location.pathname.endsWith('/')) {
+  window.history.replaceState(null, '', window.location.pathname.replace(/\/+$/, '') + window.location.search + window.location.hash);
+}
+
 registerServiceWorker();
 installCheerUnlock();
 
