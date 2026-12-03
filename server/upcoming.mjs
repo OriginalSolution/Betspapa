@@ -154,6 +154,12 @@ export function parseOdds(markets = []) {
         const line = String(market.specifier || '');
         if (line.includes('2.5') && (oid === '74' || desc === 'yes')) odds['draw-or-under-25'] = value;
       }
+      else if (id === '14') {
+        // European handicap. Home (1:0) and Away (0:1) are read for Handicap balance (S27).
+        const spec = String(market.specifier || '').replace(/\s+/g, '');
+        if (spec === 'hcp=1:0' && (oid === '1711' || desc.startsWith('home'))) odds['hcp10-home'] = value;
+        if (spec === 'hcp=0:1' && (oid === '1713' || desc.startsWith('away'))) odds['hcp01-away'] = value;
+      }
       else if (id === '60100') {
         if (oid === '1' || desc === 'home' || desc.startsWith('home')) odds['2up-home'] = value;
         if (oid === '3' || desc === 'away' || desc.startsWith('away')) odds['2up-away'] = value;
@@ -354,6 +360,36 @@ export async function loadExtraPrices({ fetchImpl = fetch } = {}) {
       extraCache.pending = null;
     });
   return extraCache.pending;
+}
+
+const HANDICAP_MARKETS = '14';
+const handicapCache = { loadedAt: 0, prices: new Map(), pending: null };
+
+/** European handicap prices (market 14), loaded on their own so the main catalogue stays light. */
+export async function loadHandicapPrices({ fetchImpl = fetch } = {}) {
+  if (handicapCache.prices.size && Date.now() - handicapCache.loadedAt < CACHE_TTL_MS) return handicapCache.prices;
+  if (handicapCache.pending) return handicapCache.pending;
+  handicapCache.pending = loadAll(fetchImpl, HANDICAP_MARKETS)
+    .then((events) => {
+      const prices = new Map();
+      for (const event of events) {
+        const odds = {};
+        if (event.odds?.['hcp10-home']) odds['hcp10-home'] = event.odds['hcp10-home'];
+        if (event.odds?.['hcp01-away']) odds['hcp01-away'] = event.odds['hcp01-away'];
+        if (Object.keys(odds).length) prices.set(event.eventId, odds);
+      }
+      handicapCache.prices = prices;
+      handicapCache.loadedAt = Date.now();
+      return prices;
+    })
+    .catch((error) => {
+      console.error(`[fixtures] Handicap prices failed: ${error instanceof Error ? error.message : error}`);
+      return handicapCache.prices;
+    })
+    .finally(() => {
+      handicapCache.pending = null;
+    });
+  return handicapCache.pending;
 }
 
 export function mergePrices(events, extra) {

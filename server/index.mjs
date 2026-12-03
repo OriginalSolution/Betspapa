@@ -27,7 +27,7 @@ import { crestStore, scheduleNightly } from './crestStore.mjs';
 import { createResults } from './results.mjs';
 import { createLineups, lineupNote, lineupWanted } from './lineups.mjs';
 import { bankerNote, bankerWanted, createBanker } from './banker.mjs';
-import { flattenPrematch, loadUpcomingEvents } from './upcoming.mjs';
+import { flattenPrematch, loadHandicapPrices, loadUpcomingEvents, mergePrices } from './upcoming.mjs';
 import { createPastFixtures, fixturesCacheControl, isPastRange } from './pastFixtures.mjs';
 import { maybeSaveOddsSnapshot } from './oddsSnapshots.mjs';
 import { SHIPPED_EXTRA_IDS } from './extraStrategies.mjs';
@@ -246,7 +246,8 @@ const banker = createBanker({
   fetchImpl: fetch,
   results,
   coverage: () => getCachedEvents(),
-  extraBoard: () => loadUpcomingEvents(),
+  // Handicap balance (S27) reads European handicap prices, loaded on their own.
+  extraBoard: async () => mergePrices(await loadUpcomingEvents(), await loadHandicapPrices()),
   crestFor: (id, name) => crests.crestFor(id, name) || '',
   pastMatches: (fromMs, toMs) => pastFixtures.archivedInRange(fromMs, toMs),
   loadPast: (fromMs, toMs) => pastFixtures.fixturesForRange({ fromMs, toMs }),
