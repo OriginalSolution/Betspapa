@@ -803,6 +803,21 @@ export function createBanker(options = {}) {
     return uniqueCodes(state.order[key] || []).map((code) => state.codes[code]).filter((row) => row && row.readOk && !row.superseded);
   }
 
+  /**
+   * The share desk returns the same code for the same selections, so two strategies (S28 and a ladder rung, for example)
+   * can hold one code. Retiring it for one strategy must not mark it dead for the other that still lists it.
+   */
+  function retireRow(key, strategy, old, replaced) {
+    const row = state.codes[old.code] || old;
+    const heldElsewhere = Object.entries(state.order).some(([other, codes]) => other !== key && (codes || []).includes(row.code));
+    if (!heldElsewhere) {
+      row.superseded = true;
+      row.readOk = false;
+      if (replaced !== undefined) row.replaced = replaced;
+    }
+    forgetBankerCode(strategy, row.code);
+  }
+
   function forgetBankerCode(strategy, code) {
     if (!code || typeof options.results?.dropBankerCode !== 'function') return;
     options.results.dropBankerCode(`banker:${strategy}:${code}`);
@@ -837,7 +852,11 @@ export function createBanker(options = {}) {
       if (row.seed || slipHasStarted(row, clock)) return row;
       const source = strategy === 'under25' ? under25OpenLegs(row, clock) : (row.legs || []);
       const recheck = filterCodesLegs(source, { catalogue: tables, minFloor, maxCap, histories, now: clock });
-      const legs = guardPublishedLegs(recheck.legs, { kind: 'pool', catalogue: tables, minFloor, maxCap, histories, now: clock });
+      // A booked NerdyTips slip is not re-judged on table or form data that a thin or rate-limited board may lack;
+      // its legs passed every rule when it was booked. Only a leg whose own price left the band is removed.
+      const legs = strategy === 'nerdytips'
+        ? source.filter((leg) => !(recheck.oddsDropped || []).includes(leg))
+        : guardPublishedLegs(recheck.legs, { kind: 'pool', catalogue: tables, minFloor, maxCap, histories, now: clock });
       if (legs.length !== source.length) {
         logLegDrops(strategy, `live ${row.code} drop (standings)`, recheck.standingDropped, (item) => item?.reason || 'standing rule');
         logLegDrops(strategy, `live ${row.code} drop (last-5 form)`, recheck.formDropped, (item) => item?.reason || 'lost 3 or more of the last 5');
@@ -859,12 +878,7 @@ export function createBanker(options = {}) {
         if (plan.unlocked.length) {
           logOnce(`[codes] ${strategy} ${slot} ${id}: retiring ${plan.unlocked.map((row) => `${row.code} (${(row.legs || []).length} legs left of ${(live.find((item) => item.code === row.code)?.legs || []).length})`).join(', ')}: ${(desired || []).length} offered, ${(filtered || []).length} kept, minimum ${MIN_SLIP_LEGS}`);
         }
-        for (const old of plan.unlocked) {
-          const row = state.codes[old.code] || old;
-          row.superseded = true;
-          row.readOk = false;
-          forgetBankerCode(strategy, row.code);
-        }
+        for (const old of plan.unlocked) retireRow(key, strategy, old);
         state.order[key] = [];
         const hadLegs = (filtered || []).length || plan.unlocked.some((row) => (row.legs || []).length);
         const closest = hadLegs
@@ -896,13 +910,7 @@ export function createBanker(options = {}) {
       return placedAll;
     }
     const replaced = plan.unlocked[0]?.code || '';
-    for (const old of plan.unlocked) {
-      const row = state.codes[old.code] || old;
-      row.superseded = true;
-      row.readOk = false;
-      row.replaced = replaced;
-      forgetBankerCode(strategy, row.code);
-    }
+    for (const old of plan.unlocked) retireRow(key, strategy, old, replaced);
     const startPart = Math.max(0, ...plan.locked.map((row) => Number(row.part) || 0));
     for (const [index, placed] of placedAll.entries()) {
       const legs = placed.legs || [];
@@ -1054,9 +1062,7 @@ export function createBanker(options = {}) {
     for (const old of dropped) {
       const row = state.codes[old.code] || old;
       if (keep.get(Number(row.rung) || (row.legs || []).length)?.code === row.code) continue;
-      row.superseded = true;
-      row.readOk = false;
-      forgetBankerCode(strategy, row.code);
+      retireRow(key, strategy, row);
     }
     const final = [...keep.entries()].sort((a, b) => a[0] - b[0]).map(([, row]) => row.code);
     state.order[key] = final;

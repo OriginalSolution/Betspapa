@@ -130,3 +130,64 @@ test('per-leg drop reasons are logged when the rules remove legs', async () => {
   assert.ok(lines.some((line) => /nerdytips skip Home Alpha vs Away Alpha: price outside the odds band/.test(line)), lines.join('\n'));
   assert.ok(lines.some((line) => /nerdytips 2026-11-29: 6 rows, 6 with a tip, 6 matched to a fixture, 5 pass the rules/.test(line)), lines.join('\n'));
 });
+
+// The desk returns one code for one set of selections, so S28 and a ladder rung can hold the same code.
+function sharedCodeDesk() {
+  const bySig = new Map();
+  const slips = new Map();
+  const request = async (method, url, opts = {}) => {
+    if (String(url).includes('pcUpcomingEvents')) return {};
+    if (!/sportybet\.com|football\.com/.test(String(url))) return {};
+    if (method === 'POST') {
+      const selections = opts.body?.selections || [];
+      const sig = selections.map((sel) => `${sel.eventId}|${sel.marketId}|${sel.outcomeId}`).sort().join(',');
+      if (!bySig.has(sig)) bySig.set(sig, `S${bySig.size + 1}SHARED`);
+      const code = bySig.get(sig);
+      slips.set(code, selections);
+      return { bizCode: 10000, data: { shareCode: code, outcomes: selections.map(() => ({ matchStatus: 'Not start' })) } };
+    }
+    const selections = slips.get(String(url).split('/').pop().split('?')[0]);
+    if (!selections) return { bizCode: 19000 };
+    return {
+      bizCode: 10000,
+      data: {
+        shareCode: 'x',
+        outcomes: selections.map((sel) => ({
+          eventId: sel.eventId, matchStatus: 'Not start', status: 0, estimateStartTime: KICK, homeTeamName: 'H', awayTeamName: 'A',
+          markets: [{ id: sel.marketId, specifier: sel.specifier || '', outcomes: [{ id: sel.outcomeId, odds: '1.40', isActive: 1, desc: 'Home' }] }],
+        })),
+      },
+    };
+  };
+  return request;
+}
+
+test('retiring a code for one strategy does not kill it for the strategy that shares it', async () => {
+  resetBookerCache();
+  const events = [0, 1, 2, 3, 4, 5].map(fixture);
+  let board = events;
+  const tipsOf = () => new Map(board.map((event) => [event.eventId, {
+    id: event.eventId, home: event.home, away: event.away, tip: 'Home team wins', market: 'home', confidence: 9, tipOdds: 1.4, gate: null,
+  }]));
+  const engine = createBanker({
+    dir: mkdtempSync(join(tmpdir(), 'shared-code-')),
+    now: () => now,
+    book: true,
+    request: sharedCodeDesk(),
+    extraBoard: async () => board,
+    statsHistory: async () => [],
+    nerdyFeed: { prepare: async () => ({ ready: true, tips: tipsOf(), note: '', rows: 6, tipped: 6 }), status: () => ({}) },
+    log: { info: () => {}, error: () => {} },
+  });
+  const partsOf = (id) => engine.view().strategies.find((entry) => entry.id === id)?.today?.parts || [];
+  await engine.ensureExtraStrategies('2026-11-29');
+  const first = partsOf('nerdytips')[0]?.code;
+  assert.ok(first);
+  // Seven fixtures now qualify, so S28 rebooks to a new code while the ladder rung keeps the shared one or rebooks too.
+  board = [...events, { ...fixture(5), eventId: 'sr:match:9999', home: 'Home Extra', away: 'Away Extra', homeId: 'sr:competitor:99', awayId: 'sr:competitor:98' }];
+  await engine.ensureExtraStrategies('2026-11-29');
+  board = [];
+  await engine.ensureExtraStrategies('2026-11-29');
+  assert.equal(partsOf('nerdytips').length >= 1, true, 'S28 keeps a code after a thin pass');
+  assert.ok(partsOf('nerdytips').every((part) => part.code && part.legs.length >= 5));
+});
