@@ -627,6 +627,8 @@ async function handleApi(req, res, url) {
       devices: watch.devices,
       checks: watch.checks,
       disk: diskHealth(),
+      // NerdyTips 50 (S28): configured = login present in env (never the values); reachable = public GET of nerdytips.com/login.
+      nerdytips: banker.nerdyStatus?.() || null,
     });
     return;
   }

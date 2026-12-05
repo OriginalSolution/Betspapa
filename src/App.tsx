@@ -116,6 +116,7 @@ function screenTitle(pathname: string, search: string): string {
       home2plus: 'Home win or 2+',
       similar: 'Similar opponents',
       handicap: 'Handicap balance',
+      nerdytips: isPlayStoreBuild() ? 'Expert 50' : 'NerdyTips 50',
     };
     return names[pathname.split('/')[2] || ''] || 'Codes';
   }

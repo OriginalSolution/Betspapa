@@ -147,6 +147,7 @@ export const STRATEGIES = [
   { id: 'home2plus', code: 'S25', name: 'Home win or 2+', week: false },
   { id: 'similar', code: 'S26', name: 'Similar opponents', week: false },
   { id: 'handicap', code: 'S27', name: 'Handicap balance', week: false },
+  { id: 'nerdytips', code: 'S28', name: 'NerdyTips 50', week: false },
   ...allMasterBoards(),
 ];
 

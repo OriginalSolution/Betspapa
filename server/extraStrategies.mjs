@@ -11,6 +11,8 @@ import { teamUid } from './occurrence.mjs';
 import { labelFor } from './occurrence.mjs';
 import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
 import { STANDING_RULE, dcBacksLeader } from './standingsFilter.mjs';
+import { sideAllowed } from './strongerSide.mjs';
+import { NT_KICK_MARGIN_MS, NT_O25_MIN_ODDS, NT_O25_MAX_ODDS, NT_O25_MIN_SOT, NT_O25_MIN_BTTS, NT_MIN_VENUE_GAMES, NT_MAX_LEGS } from './nerdyTips.mjs';
 
 export const EXTRA_PART = 50;
 export const SAFETY_SIZE = 10;
@@ -35,6 +37,7 @@ export const EXTRA_STRATEGIES = [
   { id: 'home2plus', code: 'S25', name: 'Home win or 2+', week: false },
   { id: 'similar', code: 'S26', name: 'Similar opponents', week: false },
   { id: 'handicap', code: 'S27', name: 'Handicap balance', week: false },
+  { id: 'nerdytips', code: 'S28', name: 'NerdyTips 50', week: false },
 ];
 
 export const EXTRA_BY_ID = new Map(EXTRA_STRATEGIES.map((row) => [row.id, row]));
@@ -58,6 +61,7 @@ export const SHIPPED_EXTRA = [
   { id: 'home2plus', code: 'S25', name: 'Home win or 2+', week: false },
   { id: 'similar', code: 'S26', name: 'Similar opponents', week: false },
   { id: 'handicap', code: 'S27', name: 'Handicap balance', week: false },
+  { id: 'nerdytips', code: 'S28', name: 'NerdyTips 50', week: false },
 ];
 export const SHIPPED_EXTRA_IDS = SHIPPED_EXTRA.map((row) => row.id);
 export const SAFETY_PARENTS = ['fortress', 'lategoals', 'youth'];
@@ -1801,6 +1805,52 @@ export function pickHandicapBalance(event, indexes, cutMs, priceOf, options = {}
 }
 
 
+/**
+ * NerdyTips 50 (S28). Books NerdyTips' own best tip for the match, never another
+ * market. `options.nerdy.tips` maps eventId to the prepared tip (server/nerdyTips.mjs).
+ */
+const NERDY_SIDE_MARKETS = new Set(['dc-1x', 'dc-x2', 'home-score', 'away-score', 'home-over15', 'away-over15', 'dnb-home', 'dnb-away']);
+
+export function nerdySkipReason(event, tip, priceOf, now = 0) {
+  if (!tip) return 'no NerdyTips tip';
+  const market = tip.market;
+  if (!market) return 'NerdyTips tip is not a bookable market';
+  if (market === 'dc-12') return 'DC12 is never booked';
+  if (market === 'under25') return 'Under 2.5 is not booked';
+  const kick = kickMsOf(event);
+  if (now && kick && kick <= now + NT_KICK_MARGIN_MS) return 'kicks off within 15 minutes';
+  const price = priceOn(event, market, priceOf);
+  if (!(price > 1)) return 'no SportyBet Ghana price';
+  if (!priceInRange(market, price, null)) return 'price outside the odds band';
+  if (market === 'over25') {
+    if (price < NT_O25_MIN_ODDS - 1e-9 || price > NT_O25_MAX_ODDS + 1e-9) return 'Over 2.5 price outside 1.20–1.50';
+    if (!tip.gate) return 'Over 2.5: no shots-on-target data';
+    if (!tip.gate.ok) return `Over 2.5: ${tip.gate.reason}`;
+  }
+  if (NERDY_SIDE_MARKETS.has(market)) {
+    const verdict = sideAllowed(market, event.hpos, event.apos);
+    if (!verdict.keep) return `stronger-team rule: ${verdict.reason}`;
+    if ((market === 'dc-1x' || market === 'dc-x2') && !dcBacksLeader(market, event.hpos, event.apos, dcMeta(event))) {
+      return 'double chance needs an official table with the backed side higher';
+    }
+  }
+  return '';
+}
+
+export function pickNerdyTips(event, _indexes, _cutMs, priceOf, options = {}) {
+  const tip = options?.nerdy?.tips?.get?.(event.eventId);
+  if (nerdySkipReason(event, tip, priceOf, options?.nerdy?.now || 0)) return null;
+  const gate = tip.gate?.stats;
+  const extra = tip.market === 'over25' && gate
+    ? ` Shots-on-target gate: expected ${gate.sot} (needs ${NT_O25_MIN_SOT}+), BTTS ${Math.round(gate.btts * 100)}%, last-6 Over ${Math.round(gate.last6 * 100)}%.`
+    : '';
+  return pickShape(event, tip.market, {
+    strategy: 'nerdytips',
+    confidence: Math.max(0, Math.min(1, Number(tip.confidence) / 10)),
+    reason: `NerdyTips best tip “${tip.tip}”, confidence ${tip.confidence}/10.${extra}`,
+  });
+}
+
 const PICKERS = {
   fortress: pickFortress,
   lategoals: pickLateGoals,
@@ -1818,6 +1868,7 @@ const PICKERS = {
   home2plus: pickHomeWinOr2Plus,
   similar: pickSimilarOpponents,
   handicap: pickHandicapBalance,
+  nerdytips: pickNerdyTips,
 };
 
 export function eligibleEvent(event, strategy, { now = 0 } = {}) {
@@ -1849,7 +1900,7 @@ function withEventId(event) {
  * results and the standing rule is applied. `requireOdds` is reserved for
  * live booking (SportyBet prices); the backtest can leave it off.
  */
-export function pickStrategy(strategy, events, indexes, { now = 0, requireOdds = false, priceOf, keepSkipped = true, snapshots = [] } = {}) {
+export function pickStrategy(strategy, events, indexes, { now = 0, requireOdds = false, priceOf, keepSkipped = true, snapshots = [], nerdy = null } = {}) {
   if (strategy === 'safety') {
     return { picks: [], skipped: [], dropped: [], missing: [], notes: ['Safety slip is built from the other strategies’ 90%+ legs.'] };
   }
@@ -1868,7 +1919,13 @@ export function pickStrategy(strategy, events, indexes, { now = 0, requireOdds =
     const cut = kickMsOf(event);
     const pick = strategy === 'movers'
       ? pickMovers(event, indexes, cut, priceOf, snapshots)
-      : picker(event, indexes, cut, priceOf);
+      : strategy === 'nerdytips'
+        ? pickNerdyTips(event, indexes, cut, priceOf, { nerdy: { ...(nerdy || {}), now } })
+        : picker(event, indexes, cut, priceOf);
+    if (strategy === 'nerdytips' && !pick) {
+      if (keepSkipped) skipped.push({ event, reason: nerdySkipReason(event, nerdy?.tips?.get?.(event.eventId), priceOf, now) || 'did not fit' });
+      continue;
+    }
     if (strategy === 'movers' && !pick) {
       if (keepSkipped) {
         const first = firstSnapshotOdds(snapshots, event.eventId);
@@ -2085,6 +2142,18 @@ export function rulesForExtra(id) {
       'Any other priced case books Home 2+ — the home side’s team Over 1.5 goals.',
       'The booked market must be priced at 1.18 or more on SportyBet Ghana. Codes are packed in clean 50-tip slips, and a match never appears twice on one slip.',
       'On SportyBet prices from 28–30 Nov 2026 this hit 61.8% (42 of 68 decided): (a) 2UP / win fallback 75.0% (9 of 12), (b) Over 2.5 90.0% (9 of 10), (c) Home 2+ 52.2% (24 of 46). Applying the same branches to the stronger team, home or away, was only 57.0% (57 of 100). 2UP itself had no archived prices, so branch (a) was priced and settled as a full-time win. The priced window is short, and the combined rate is below the usual 74% line.',
+    ];
+  }
+  if (id === 'nerdytips') {
+    return [
+      standing,
+      form,
+      minSlip,
+      'NerdyTips 50 books NerdyTips’ own best tip for each match and nothing else: no other source fills a gap. Tips are read from the owner’s NerdyTips subscriber account. Ranked by NerdyTips confidence, the top 50 that pass every rule are booked; if fewer pass, only those are booked.',
+      'Every leg must sit in the published odds band for its market, under the 1.50 cap. DC12 is never booked. For team to score, team 2+, draw no bet and double chance 1X / X2, the backed side must be higher on the league table; with no table the leg is skipped. Youth, reserve, II / B and women’s sides are skipped, as is any match that kicks off within 15 minutes.',
+      `Under 2.5 tips are never booked. Over 2.5 is booked only at 1.20–1.50 when, from current-season league games on Sportradar (at least ${NT_MIN_VENUE_GAMES} home games for the home side and ${NT_MIN_VENUE_GAMES} away games for the away side), expected match shots on target is ${NT_O25_MIN_SOT} or more, the two sides’ both-teams-scored rate averages ${Math.round(NT_O25_MIN_BTTS * 100)}% or more, and their last 6 games averaged at least 2 in 3 over 2.5. With no shots-on-target data the Over leg is skipped.`,
+      `Up to ${NT_MAX_LEGS} legs a day. The next day’s list is read from 21:00 GMT and the code is refreshed through the day: a leg that drifts out of its band or is withdrawn is rebooked before the first kick-off.`,
+      pack,
     ];
   }
   if (id === 'handicap') {
