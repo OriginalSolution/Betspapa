@@ -1,12 +1,9 @@
 /**
- * NerdyTips Ladder (S29). The same NerdyTips tips that pass the S28 rules, ranked
- * best-first and booked as nested codes: the top 10, top 15, ... top 50.
+ * NerdyTips Ladder (S29). The day's NerdyTips tips that pass the league index (server/ntScore.mjs), ranked best-first
+ * and booked as nested codes: the top 10, top 15, ... top 50.
  *
- * Ranking (from the 5 Dec 2026 history study):
- *   1. 10/10 confidence priced 1.20-1.30
- *   2. Bankers (9/10 and above)
- *   3. everything else by confidence, then the lower price
- * Ties go by kick-off, then event id.
+ * Ranking (5 Dec 2026, owner: do our own research): the validated expected hit rate of the tip for its league, market,
+ * confidence and odds band; ties by the history ROI of that market and odds band, then NerdyTips confidence, then kick-off.
  */
 export const LADDER_STRATEGY = 'nerdyladder';
 export const LADDER_STEP = 5;
@@ -14,8 +11,6 @@ export const LADDER_FIRST = 10;
 export const LADDER_MAX = 50;
 /** A ladder code is never published with fewer tips than this (same floor as every Codes slip). */
 export const LADDER_MIN = 5;
-export const LADDER_TOP_MIN_ODDS = 1.2;
-export const LADDER_TOP_MAX_ODDS = 1.3;
 
 function confidenceOf(pick) {
   const raw = Number(pick?.confidence);
@@ -23,20 +18,13 @@ function confidenceOf(pick) {
   return Math.round(raw * 100) / 10;
 }
 
-/** 0 = 10/10 at 1.20-1.30, 1 = Banker (9/10+), 2 = the rest. */
-export function ladderTier(pick) {
-  const conf = confidenceOf(pick);
-  const odds = Number(pick?.odds) || 0;
-  if (conf >= 10 - 1e-9 && odds >= LADDER_TOP_MIN_ODDS - 1e-9 && odds <= LADDER_TOP_MAX_ODDS + 1e-9) return 0;
-  if (conf >= 9 - 1e-9) return 1;
-  return 2;
-}
+const scoreOf = (pick) => (Number.isFinite(Number(pick?.score)) ? Number(pick.score) : confidenceOf(pick) / 10);
 
 export function rankLadder(picks) {
   return [...(picks || [])].sort((a, b) => (
-    ladderTier(a) - ladderTier(b)
+    scoreOf(b) - scoreOf(a)
+    || (Number(b.roiPrior) || 0) - (Number(a.roiPrior) || 0)
     || confidenceOf(b) - confidenceOf(a)
-    || (Number(a.odds) || 0) - (Number(b.odds) || 0)
     || (Number(a.kickMs) || 0) - (Number(b.kickMs) || 0)
     || String(a.eventId).localeCompare(String(b.eventId))
   ));
@@ -83,27 +71,17 @@ export function ladderPickKey(row, leg) {
   return `banker:${row.strategy}:${row.day || ''}:${leg.eventId}|${leg.grade || leg.marketId}`;
 }
 
-/** Bankers Treble (S30): the top 3 NerdyTips Bankers (9/10+) of the day, one code, only when 3 qualify. */
+/** Treble (S30): the 3 best-scored NerdyTips tips of the day, one code, only when 3 qualify. */
 export const TREBLE_STRATEGY = 'nerdytreble';
 export const TREBLE_SIZE = 3;
-export const TREBLE_MIN_CONFIDENCE = 9;
 
-/** Bankers by confidence, then the lower price, then the earlier kick-off. Nothing pads a short list. */
 export function trebleGroups(legs) {
   const seen = new Set();
-  const bankers = [...(legs || [])]
-    .filter((leg) => confidenceOf(leg) >= TREBLE_MIN_CONFIDENCE - 1e-9)
-    .sort((a, b) => (
-      confidenceOf(b) - confidenceOf(a)
-      || (Number(a.odds) || 0) - (Number(b.odds) || 0)
-      || (Number(a.kickMs) || 0) - (Number(b.kickMs) || 0)
-      || String(a.eventId).localeCompare(String(b.eventId))
-    ))
-    .filter((leg) => {
-      const id = String(leg?.eventId || '');
-      if (!id || seen.has(id)) return false;
-      seen.add(id);
-      return true;
-    });
-  return bankers.length >= TREBLE_SIZE ? [{ rung: TREBLE_SIZE, legs: bankers.slice(0, TREBLE_SIZE) }] : [];
+  const top = rankLadder(legs).filter((leg) => {
+    const id = String(leg?.eventId || '');
+    if (!id || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  return top.length >= TREBLE_SIZE ? [{ rung: TREBLE_SIZE, legs: top.slice(0, TREBLE_SIZE) }] : [];
 }

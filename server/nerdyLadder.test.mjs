@@ -7,9 +7,13 @@ import { createBanker } from './banker.mjs';
 import { collectMatches } from './leagueStats.mjs';
 import { rulesFor, strategyById } from './bankerConfig.mjs';
 import {
-  ladderGroups, ladderPickKey, ladderRungs, ladderTier, rankLadder, LADDER_STRATEGY, TREBLE_STRATEGY, trebleGroups,
+  ladderGroups, ladderPickKey, ladderRungs, rankLadder, LADDER_STRATEGY, TREBLE_STRATEGY, trebleGroups,
 } from './nerdyLadder.mjs';
 import { guardPublishedLegs } from './slipValidator.mjs';
+import { setScoreModel } from './ntScore.mjs';
+
+// Every synthetic tip scores 0.80 (market rate), so ranking falls to ROI, confidence and kick-off in these fixtures.
+setScoreModel({ pm: { home: 0.8, 'dc-1x': 0.8 }, band: {}, bro: {}, league: {}, leagueOnly: {} });
 
 const DAY = 86_400_000;
 const START = Date.parse('2026-09-01T15:00:00.000Z');
@@ -30,24 +34,20 @@ test('rungs: 10, 15, ... up to the largest step that fits, plus the full count w
   assert.deepEqual(ladderRungs(120), [10, 15, 20, 25, 30, 35, 40, 45, 50]);
 });
 
-test('ranking: 10/10 at 1.20-1.30, then Bankers, then confidence and lower price, ties by kick-off', () => {
-  const leg = (eventId, confidence, odds, kickMs = 1) => ({ eventId, confidence: confidence / 10, odds, kickMs });
+test('ranking: league-index score first, then history ROI, then confidence, then kick-off', () => {
+  const leg = (eventId, score, roiPrior, confidence, kickMs = 1) => ({ eventId, score, roiPrior, confidence: confidence / 10, odds: 1.3, kickMs });
   const ranked = rankLadder([
-    leg('c', 8, 1.2),
-    leg('b9', 9, 1.25),
-    leg('b10wide', 10, 1.4),
-    leg('t1', 10, 1.28, 5),
-    leg('t0', 10, 1.2, 9),
-    leg('b9low', 9, 1.2),
-    leg('d', 8, 1.2, 0),
-    leg('tie2', 10, 1.28, 3),
+    leg('lowscore', 0.7, 0.5, 10),
+    leg('top', 0.9, -0.1, 7),
+    leg('roi', 0.8, 0.02, 7),
+    leg('conf', 0.8, -0.02, 9),
+    leg('late', 0.8, -0.02, 8, 9),
+    leg('early', 0.8, -0.02, 8, 2),
   ]);
-  assert.deepEqual(ranked.map((row) => row.eventId), ['t0', 'tie2', 't1', 'b10wide', 'b9low', 'b9', 'd', 'c']);
-  assert.equal(ladderTier(leg('x', 10, 1.31)), 1);
-  assert.equal(ladderTier(leg('x', 7.5, 1.2)), 2);
+  assert.deepEqual(ranked.map((row) => row.eventId), ['top', 'roi', 'conf', 'early', 'late', 'lowscore']);
   const groups = ladderGroups(ranked);
-  assert.deepEqual(groups.map((g) => g.rung), [8]);
-  assert.equal(groups[0].legs.length, 8);
+  assert.deepEqual(groups.map((g) => g.rung), [6]);
+  assert.equal(groups[0].legs.length, 6);
 });
 
 test('ladder pick keys are shared across rungs so the record counts a tip once', () => {
@@ -63,7 +63,7 @@ test('S29 is registered after S28 with rules, and rulesFor names the ranking and
   assert.equal(row.name, 'NerdyTips Ladder');
   const text = rulesFor(LADDER_STRATEGY).join(' ');
   assert.match(text, /top 10/);
-  assert.match(text, /10\/10 confidence priced 1\.20–1\.30/);
+  assert.match(text, /expected hit rate/);
   assert.match(text, /Nothing else fills a gap/);
   assert.match(text, /bottom-3 v bottom-3|bottom-3 versus bottom-3/);
 });
@@ -182,13 +182,13 @@ test('a rung whose first game has kicked off stays as booked while unstarted run
   assert.deepEqual(second, first, 'both rungs hold the early game, so both stay as booked');
 });
 
-test('treble: the top 3 Bankers by confidence then lower odds, and nothing when fewer than 3 qualify', () => {
-  const leg = (eventId, confidence, odds, kickMs = 1) => ({ eventId, confidence: confidence / 10, odds, kickMs });
-  const pool = [leg('a', 9, 1.2), leg('b', 10, 1.4), leg('c', 10, 1.25), leg('d', 8, 1.2), leg('e', 9.5, 1.3), leg('c', 10, 1.25)];
+test('treble: the 3 best league-index scores, and nothing when fewer than 3 qualify', () => {
+  const leg = (eventId, score, confidence = 8, odds = 1.3) => ({ eventId, score, confidence: confidence / 10, odds, kickMs: 1 });
+  const pool = [leg('a', 0.7), leg('b', 0.9), leg('c', 0.85), leg('d', 0.6), leg('e', 0.8), leg('c', 0.85)];
   const [group] = trebleGroups(pool);
-  assert.deepEqual(group.legs.map((row) => row.eventId), ['c', 'b', 'e']);
+  assert.deepEqual(group.legs.map((row) => row.eventId), ['b', 'c', 'e']);
   assert.equal(group.rung, 3);
-  assert.deepEqual(trebleGroups([leg('a', 9, 1.2), leg('b', 9, 1.3), leg('d', 8.5, 1.2)]), []);
+  assert.deepEqual(trebleGroups([leg('a', 0.9), leg('b', 0.8)]), []);
 });
 
 test('a 3-leg code passes the code guard only when the caller allows 3 as the minimum', () => {
@@ -197,7 +197,7 @@ test('a 3-leg code passes the code guard only when the caller allows 3 as the mi
   assert.equal(guardPublishedLegs(legs, { kind: 'codes', minLegs: 3 }).length, 3);
 });
 
-test('the Bankers Treble books exactly 3 Bankers as one code and stays empty with fewer than 3', async () => {
+test('the Treble books exactly 3 tips as one code and stays empty with fewer than 3', async () => {
   const boardRows = Array.from({ length: 12 }, (_, i) => fixture(i, KICK, 1.3));
   const booked = [];
   const engine = engineFor(boardRows, (i) => (i < 4 ? 9 : 7), { booked });
@@ -210,11 +210,11 @@ test('the Bankers Treble books exactly 3 Bankers as one code and stays empty wit
   assert.ok(parts[0].code && parts[0].footballCode && parts[0].totalOdds > 1);
   assert.equal(parts[0].rung, undefined);
   // fewer than 3 Bankers: nothing published, and the reason says so
-  const few = engineFor(boardRows, (i) => (i < 2 ? 9 : 7), { booked: [] });
+  const few = engineFor(boardRows.slice(0, 2), () => 9, { booked: [] });
   await few.ensureExtraStrategies('2026-12-05');
   const slot = few.view().dailies['2026-12-05'][TREBLE_STRATEGY];
   assert.equal(slot.parts.length, 0);
-  assert.match(slot.empty, /fewer than 3 Bankers/);
+  assert.match(slot.empty, /fewer than 3 tips/);
 });
 
 test('a thin or empty later pass never removes codes that are already booked', async () => {

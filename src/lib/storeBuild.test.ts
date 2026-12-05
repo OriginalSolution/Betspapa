@@ -28,9 +28,10 @@ describe('Play wording', () => {
     expect(out.code).toBe('ABC123');
   });
   it('shows the NerdyTips Ladder as Expert Ladder and never names the tip source', async () => {
-    const { withoutBookmakerNames } = await import('./storeBuild');
+    const { withoutBookmakerNames, withoutSourceBrand } = await import('./storeBuild');
     expect(withoutBookmakerNames('NerdyTips Ladder')).toBe('Expert Ladder');
-    expect(withoutBookmakerNames('NerdyTips Bankers Treble')).toBe('Bankers Treble');
+    expect(withoutBookmakerNames('NerdyTips Treble')).toBe('Expert Treble');
+    expect(withoutSourceBrand('NerdyTips Ascending, NerdyTips Descending and NerdyTips Confidence')).toBe('Expert Ascending, Expert Descending and Expert Confidence');
     expect(withoutBookmakerNames('NerdyTips Ladder books NerdyTips’ own tips on SportyBet')).not.toMatch(/nerdytips|sportybet/i);
   });
 });

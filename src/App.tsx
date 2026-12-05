@@ -118,7 +118,11 @@ function screenTitle(pathname: string, search: string): string {
       handicap: 'Handicap balance',
       nerdytips: isPlayStoreBuild() ? 'Expert 50' : 'NerdyTips 50',
       nerdyladder: isPlayStoreBuild() ? 'Expert Ladder' : 'NerdyTips Ladder',
-      nerdytreble: isPlayStoreBuild() ? 'Bankers Treble' : 'NerdyTips Bankers Treble',
+      nerdytreble: isPlayStoreBuild() ? 'Expert Treble' : 'NerdyTips Treble',
+      nerdyasc: isPlayStoreBuild() ? 'Expert Ascending' : 'NerdyTips Ascending',
+      nerdydesc: isPlayStoreBuild() ? 'Expert Descending' : 'NerdyTips Descending',
+      nerdyconf: isPlayStoreBuild() ? 'Expert Confidence' : 'NerdyTips Confidence',
+      nerdycombo: isPlayStoreBuild() ? 'Expert Combos' : 'NerdyTips Combos',
     };
     return names[pathname.split('/')[2] || ''] || 'Codes';
   }

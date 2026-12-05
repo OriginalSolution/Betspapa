@@ -165,6 +165,26 @@ export function nerdyMarket(tip) {
  * screen-reader line: "A vs B, League, kick-off HH:MM. Odds: …. Best tip: X,
  * odds Y, confidence Z/10." The best tip is only present when unlocked.
  */
+/** The per-market columns of an All Matches row: 1X2 (pickscore), Total Goals (goals), BTTS (btts) and Best Tip (besttip). */
+const COLUMN_MARKETS = {
+  pickscore: { 1: 'home', 2: 'away', X: 'draw', '1X': 'dc-1x', X2: 'dc-x2', 12: 'dc-12' },
+  goals: { 'O1.5': 'over15', 'O2.5': 'over25', 'O3.5': 'over35', 'U1.5': 'under15', 'U2.5': 'under25', 'U3.5': 'under35' },
+  btts: { Yes: 'btts', No: 'btts-no' },
+};
+
+export function parseNerdyColumns(block) {
+  const cols = {};
+  const re = /tbm-(pickscore|goals|btts|besttip)[^"]*"[^>]*data-tt="The (?:trust for (.+?) is|best tip is (.+?) with a trust of) ([\d.]+)\/10 and the odd is ([\d.]+)"/g;
+  let hit;
+  while ((hit = re.exec(String(block || '')))) {
+    const [, col, trustPick, bestPick, trust, odd] = hit;
+    const pick = decodeHtml(trustPick || bestPick || '').trim();
+    const market = col === 'besttip' ? '' : (COLUMN_MARKETS[col]?.[pick] || '');
+    cols[col] = { pick, market, trust: Number(trust), odds: Number(odd) };
+  }
+  return cols;
+}
+
 export function parseNerdyList(html) {
   const out = new Map();
   const re = /<a href="(\/match-details\/[^"]+)" data-match="(\d+)" data-kick="([^"]*)"[^>]*>\s*<span class="sr-only">([^<]*)<\/span>/g;
@@ -173,6 +193,8 @@ export function parseNerdyList(html) {
     const [, path, id, kick, srRaw] = found;
     if (out.has(id)) continue;
     const sr = decodeHtml(srRaw);
+    const blockEnd = html.indexOf('</a>', re.lastIndex);
+    const cols = parseNerdyColumns(blockEnd > 0 ? html.slice(re.lastIndex, blockEnd) : '');
     const m = sr.match(/^(.*) vs (.*), (.*), kick-off (\d\d:\d\d)\.(?: Odds: ([-+\d.]+) home, ([-+\d.]+) draw, ([-+\d.]+) away\.)?(?: Best tip: (.*), odds ([-+\d.]+), confidence ([\d.]+)\/10\.)?/);
     if (!m) continue;
     out.set(id, {
@@ -185,6 +207,7 @@ export function parseNerdyList(html) {
       tip: m[8] ? m[8].trim() : '',
       tipOdds: m[9] ? decimal(m[9]) : 0,
       confidence: m[10] ? Number(m[10]) : 0,
+      cols,
     });
   }
   return [...out.values()];
@@ -583,9 +606,7 @@ export function createNerdyFeed({ env = process.env, fetchImpl = fetch, log = co
     for (const { row, event, score } of matched) {
       const market = nerdyMarket(row.tip);
       const tip = { ...row, market, nameScore: score, gate: null };
-      if (market === 'over25' && (Number(event.kickMs) || 0) > clock + NT_KICK_MARGIN_MS) {
-        try { tip.gate = await gateFor(event); } catch { tip.gate = { ok: false, reason: 'Sportradar history unavailable' }; }
-      }
+      // The Over 2.5 shots-on-target gate is no longer applied to the NerdyTips codes (5 Dec 2026), so no Sportradar calls are made here.
       tips.set(event.eventId, tip);
     }
     return { ready: true, tips, note: '', rows: rows.length, tipped: rows.filter((row) => row.tip).length };

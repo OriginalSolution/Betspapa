@@ -71,6 +71,7 @@ import {
 } from './extraStrategies.mjs';
 import { loadDaySnapshots } from './oddsSnapshots.mjs';
 import { createNerdyFeed, NT_STRATEGY, NT_MAX_LEGS } from './nerdyTips.mjs';
+import { NT_FAMILY, NT_CAPPED_STRATEGIES, NT_COMBOS, NT_COMBO_STRATEGY, nerdyComboPicks } from './extraStrategies.mjs';
 import { LADDER_STRATEGY, TREBLE_STRATEGY, TREBLE_SIZE, ladderGroups, ladderPickKey, rankLadder, trebleGroups } from './nerdyLadder.mjs';
 import { teamUid } from './occurrence.mjs';
 import { hasDuplicateEvents, packCleanParts, CODES_PART, MIN_SLIP_LEGS, planPackedRebook, slipHasStarted, shouldPublishEmpty } from './packSlips.mjs';
@@ -85,6 +86,8 @@ import { toSelection } from './selection.mjs';
 import { bookShare, readCode, readDesk, sameSelections, selectionKey } from './bankerRead.mjs';
 import { assemble, priceStillOk, productOdds, unstartedLegOutsideBand } from './bankerRules.mjs';
 import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
+
+const isNested = (id) => id === LADDER_STRATEGY || id === NT_COMBO_STRATEGY;
 
 function isPackedDaily(id) {
   return id === AGREE_STRATEGY || id === STATS_STRATEGY || isExtraStrategy(id) || isMasterStrategy(id);
@@ -526,6 +529,7 @@ export function createBanker(options = {}) {
       cap: row.cap,
       tier: row.tier || '',
       rung: Number(row.rung) > 0 ? Number(row.rung) : undefined,
+      label: row.label || undefined,
       legs: legs.map((leg) => publicLeg(leg, options.crestFor)),
       legCount: legs.length,
       totalOdds: row.totalOdds,
@@ -559,7 +563,7 @@ export function createBanker(options = {}) {
     if (state.empty[key]?.closest) return { parts: [], empty: `0 qualified. Closest miss: ${state.empty[key].closest.match}, ${state.empty[key].closest.reason}.` };
     if (slot === 'daily' && (isPackedDaily(strategy.id) || strategy.id === AGREE_STRATEGY || strategy.id === STATS_STRATEGY)) {
       const name = strategyById(strategy.id)?.name || strategy.id;
-      if (strategy.id === TREBLE_STRATEGY) return { parts: [], empty: `0 qualified. Closest miss: ${name}, fewer than ${TREBLE_SIZE} Bankers (9/10+) pass the rules.` };
+      if (strategy.id === TREBLE_STRATEGY) return { parts: [], empty: `0 qualified. Closest miss: ${name}, fewer than ${TREBLE_SIZE} tips qualify.` };
       return { parts: [], empty: `0 qualified. Closest miss: ${name}, not enough qualifying games (minimum ${MIN_SLIP_LEGS} picks).` };
     }
     if (slot === 'daily') return { parts: [], empty: dailyEmpty(id, clock) };
@@ -627,8 +631,8 @@ export function createBanker(options = {}) {
     const days = weekDays(monday);
     const weekLegs = [slotKey(strategy.id, 'week', monday), ...days.map((day) => slotKey(strategy.id, 'daily', day))]
       .flatMap((key) => shown(key)).flatMap((row) => row.legs || []);
-    const tally = (legs) => tallyLegs(strategy.id === LADDER_STRATEGY ? uniqueLadderLegs(legs) : legs);
-    const uniqueWeek = strategy.id === LADDER_STRATEGY ? uniqueLadderLegs(weekLegs) : weekLegs;
+    const tally = (legs) => tallyLegs(isNested(strategy.id) ? uniqueLadderLegs(legs) : legs);
+    const uniqueWeek = isNested(strategy.id) ? uniqueLadderLegs(weekLegs) : weekLegs;
     return {
       id: monday,
       label: weekLabel(monday),
@@ -662,7 +666,7 @@ export function createBanker(options = {}) {
       const weeks = pastWeeks.map((id) => weekTally(strategy, id));
       const current = weeks.find((row) => row.id === monday) || weekTally(strategy, monday);
       const todayAll = shown(slotKey(strategy.id, 'daily', today)).flatMap((row) => row.legs || []);
-      const todayLegs = strategy.id === LADDER_STRATEGY ? uniqueLadderLegs(todayAll) : todayAll;
+      const todayLegs = isNested(strategy.id) ? uniqueLadderLegs(todayAll) : todayAll;
       const { legs: weekLegs, days: weekDaysList, ...weekMeta } = current;
       record.strategies.push({
         id: strategy.id,
@@ -743,7 +747,7 @@ export function createBanker(options = {}) {
           firstKickoff: row.firstKick ? new Date(row.firstKick).toISOString() : '',
         },
         picks: row.legs.map((leg) => ({
-          key: row.strategy === LADDER_STRATEGY ? ladderPickKey(row, leg) : `banker:${row.code}:${leg.eventId}|${leg.grade || leg.marketId}`,
+          key: isNested(row.strategy) ? ladderPickKey(row, leg) : `banker:${row.code}:${leg.eventId}|${leg.grade || leg.marketId}`,
           eventId: leg.eventId,
           market: leg.grade || leg.marketId,
           strategy: row.strategy,
@@ -766,7 +770,7 @@ export function createBanker(options = {}) {
       if (!row.legs) continue;
       const before = codeStatus(row.legs);
       for (const leg of row.legs) {
-        const pick = record.picks[row.strategy === LADDER_STRATEGY ? ladderPickKey(row, leg) : `banker:${row.code}:${leg.eventId}|${leg.grade || leg.marketId}`];
+        const pick = record.picks[isNested(row.strategy) ? ladderPickKey(row, leg) : `banker:${row.code}:${leg.eventId}|${leg.grade || leg.marketId}`];
         if (!pick || pick.status === 'open') continue;
         leg.gradeStatus = pick.status;
         leg.ft = pick.ft || leg.score || '';
@@ -854,7 +858,7 @@ export function createBanker(options = {}) {
       const recheck = filterCodesLegs(source, { catalogue: tables, minFloor, maxCap, histories, now: clock });
       // A booked NerdyTips slip is not re-judged on table or form data that a thin or rate-limited board may lack;
       // its legs passed every rule when it was booked. Only a leg whose own price left the band is removed.
-      const legs = strategy === 'nerdytips'
+      const legs = NT_FAMILY.includes(strategy)
         ? source.filter((leg) => !(recheck.oddsDropped || []).includes(leg))
         : guardPublishedLegs(recheck.legs, { kind: 'pool', catalogue: tables, minFloor, maxCap, histories, now: clock });
       if (legs.length !== source.length) {
@@ -953,7 +957,7 @@ export function createBanker(options = {}) {
    * legs no longer match the current top N (a leg drifted out of its band or was withdrawn); a code
    * that cannot be rebooked keeps its last good booking. Nothing fills a short list.
    */
-  async function commitLadder({ strategy = LADDER_STRATEGY, groupsOf = ladderGroups, minLegs = MIN_SLIP_LEGS, exact = false, id, ranked, emptyClosest, force = false, confirmEmpty = false }) {
+  async function commitLadder({ strategy = LADDER_STRATEGY, groupsOf = ladderGroups, minLegs = MIN_SLIP_LEGS, exact = false, independent = false, id, ranked, emptyClosest, force = false, confirmEmpty = false }) {
     const slot = 'daily';
     const key = slotKey(strategy, slot, id);
     const clock = now();
@@ -1002,7 +1006,7 @@ export function createBanker(options = {}) {
       dropped.push(row);
     }
     // Once a code has started, the day's ranking has lost its early games, so no new code at or below its size is added.
-    const lockedMax = Math.max(0, ...lockedRows.map((row) => Number(row.rung) || (row.legs || []).length));
+    const lockedMax = independent ? 0 : Math.max(0, ...lockedRows.map((row) => Number(row.rung) || (row.legs || []).length));
     const bookedPool = Math.max(0, ...live.map((row) => Number(row.poolSize) || 0));
     const thin = poolSize < bookedPool;
     for (const group of groups) {
@@ -1037,7 +1041,8 @@ export function createBanker(options = {}) {
         day: id,
         cap: null,
         part: groups.findIndex((item) => item.rung === group.rung) + 1,
-        rung: strategy === LADDER_STRATEGY ? group.rung : undefined,
+        rung: strategy === LADDER_STRATEGY || independent ? group.rung : undefined,
+        label: group.label || undefined,
         minLegs: minLegs !== MIN_SLIP_LEGS ? minLegs : undefined,
         targetSig: sig(group.legs),
         poolSize,
@@ -1153,6 +1158,7 @@ export function createBanker(options = {}) {
         tournament: source.tournament || leg.tournament || '',
         reason: source.reason || leg.reason || '',
         confidence: source.confidence ?? leg.confidence,
+        ...(source.free === true ? { free: true, freeCap: source.freeCap, score: source.score } : {}),
       };
     });
   }
@@ -1196,7 +1202,7 @@ export function createBanker(options = {}) {
     const packedFirst = (row) => (isPackedDaily(row?.strategy) || row?.strategy === AGREE_STRATEGY || row?.strategy === STATS_STRATEGY ? 0 : 1);
     const rows = Object.values(state.codes || {}).slice().sort((a, b) => packedFirst(a) - packedFirst(b));
     for (const row of rows) {
-      if (!row?.readOk || row.superseded || row.seed || row.strategy === 'outsidebox' || row.strategy === LADDER_STRATEGY || row.strategy === TREBLE_STRATEGY) continue;
+      if (!row?.readOk || row.superseded || row.seed || row.strategy === 'outsidebox' || isNested(row.strategy) || row.strategy === TREBLE_STRATEGY) continue;
       const id = row.slot === 'week' ? row.week : row.day;
       if (!id) continue;
       const key = slotKey(row.strategy, row.slot, id);
@@ -1571,6 +1577,7 @@ export function createBanker(options = {}) {
       apos: leg.apos || null,
       tableN: leg.tableN || null,
       tableSource: leg.tableSource || '',
+      ...(leg.free === true ? { free: true, freeCap: leg.freeCap, score: leg.score } : {}),
     };
   }
 
@@ -1618,11 +1625,12 @@ export function createBanker(options = {}) {
       logOnce(`[codes] ${tag} share booking failed (${guarded.length} legs): ${why}`);
     }
     const footballByMatches = new Map(footballParts.map((part) => [(part.matches || []).slice().sort().join(','), part]));
-    const readBackWhy = (readLeg) => {
+    const readBackWhy = (readLeg, sent) => {
       if (!readLeg) return 'not on the SportyBet read-back (unavailable)';
       if (!readLeg.open) return `closed or suspended on the read-back (${readLeg.status || 'no status'}${readLeg.odds > 1 ? '' : ', no price'})`;
-      if (!priceStillOk(undefined, { ...readLeg, market: readLeg.market || readLeg.grade || '' })) {
-        return `read-back price ${readLeg.odds} left the band (${rangeReason(readLeg.grade || readLeg.market || '', readLeg.odds)})`;
+      const flags = sent?.free === true ? { free: true, freeCap: sent.freeCap } : {};
+      if (!priceStillOk(undefined, { ...readLeg, ...flags, market: readLeg.market || readLeg.grade || '' })) {
+        return `read-back price ${readLeg.odds} left the band (${rangeReason(readLeg.grade || readLeg.market || '', readLeg.odds, flags)})`;
       }
       return '';
     };
@@ -1659,7 +1667,7 @@ export function createBanker(options = {}) {
         const bad = [];
         const kept = [];
         for (const leg of used) {
-          const why = readBackWhy(byKey.get(selKeyOf(leg)));
+          const why = readBackWhy(byKey.get(selKeyOf(leg)), leg);
           if (why) bad.push({ leg, why });
           else kept.push(leg);
         }
@@ -1902,7 +1910,7 @@ export function createBanker(options = {}) {
     const priceOf = (event, market) => extraPriceOf(event, market);
     const combined = [];
     for (const row of SHIPPED_EXTRA) {
-      if (row.id === 'safety' || row.id === LADDER_STRATEGY || row.id === TREBLE_STRATEGY) continue;
+      if (row.id === 'safety' || row.id === LADDER_STRATEGY || row.id === TREBLE_STRATEGY || row.id === NT_COMBO_STRATEGY || NT_CAPPED_STRATEGIES.includes(row.id)) continue;
       let picked;
       let board = fixtures;
       if (row.id === NT_STRATEGY) {
@@ -1922,6 +1930,54 @@ export function createBanker(options = {}) {
         } catch (error) {
           log.error?.(`[codes] ${row.id}: ${error instanceof Error ? error.message : error}`);
           picked = { picks: [], skipped: [], notes: [] };
+        }
+        // Ascending / Descending / Confidence: 50 tips each, every leg 1.45 or under, one leg per match.
+        const cappedSigs = [];
+        for (const sid of NT_CAPPED_STRATEGIES) {
+          try {
+            const capped = pickStrategy(sid, board, indexes, { now: clock, requireOdds: true, priceOf, keepSkipped: true, nerdy: prepared });
+            capped.picks = (capped.picks || []).slice(0, NT_MAX_LEGS);
+            if (capped.picks.length >= MIN_SLIP_LEGS) cappedSigs.push(capped.picks.map((leg) => `${leg.eventId}|${leg.market}`).sort().join(','));
+            logOnce(`[codes] ${sid} ${id}: ${capped.picks.length} tips at 1.45 or less`);
+            await bookPackedDaily(sid, id, capped.picks, extraSkipWhy(capped, strategyById(sid)?.name || sid), { ...opts, confirmEmpty: prepared.tips.size > 0 });
+          } catch (error) {
+            log.error?.(`[codes] ${sid}: ${error instanceof Error ? error.message : error}`);
+          }
+        }
+        // Combos: the All Matches filters (market column x sort x order), 1.45 or less, one code per distinct combination.
+        try {
+          const comboPool = nerdyComboPicks(board, indexes, { now: clock, priceOf, nerdy: prepared }).picks;
+          const comboGroupsOf = (order) => {
+            const seen = new Set(cappedSigs);
+            const groups = [];
+            NT_COMBOS.forEach((combo, index) => {
+              const rank = {
+                trust: (a, b) => b.confidence - a.confidence || a.odds - b.odds,
+                asc: (a, b) => a.odds - b.odds || b.confidence - a.confidence,
+                desc: (a, b) => b.odds - a.odds || b.confidence - a.confidence,
+              }[combo.sort];
+              const legs = order.filter((leg) => leg.combo === combo.key).sort((a, b) => rank(a, b) || a.kickMs - b.kickMs || String(a.eventId).localeCompare(String(b.eventId))).slice(0, NT_MAX_LEGS);
+              if (legs.length < MIN_SLIP_LEGS) return;
+              const signature = legs.map((leg) => `${leg.eventId}|${leg.market}`).sort().join(',');
+              if (seen.has(signature)) return;
+              seen.add(signature);
+              groups.push({ rung: index + 1, label: combo.label, legs });
+            });
+            return groups;
+          };
+          logOnce(`[codes] ${NT_COMBO_STRATEGY} ${id}: ${comboPool.length} combination legs at 1.45 or less`);
+          await commitLadder({
+            strategy: NT_COMBO_STRATEGY,
+            groupsOf: comboGroupsOf,
+            independent: true,
+            id,
+            ranked: comboPool,
+            emptyClosest: { match: strategyById(NT_COMBO_STRATEGY)?.name || NT_COMBO_STRATEGY, reason: 'no combination has 5 or more tips at 1.45 or less' },
+            force: Boolean(opts.force),
+            confirmEmpty: prepared.tips.size > 0,
+          });
+        } catch (error) {
+          log.error?.(`[codes] ${NT_COMBO_STRATEGY}: ${error instanceof Error ? error.message : error}`);
         }
         // The ladder ranks the same qualifying NerdyTips legs (NerdyTips 50 caps at 50 just below).
         const ladderPool = rankLadder(picked.picks || []);
@@ -1946,7 +2002,7 @@ export function createBanker(options = {}) {
             exact: true,
             id,
             ranked: ladderPool,
-            emptyClosest: { match: strategyById(TREBLE_STRATEGY)?.name || TREBLE_STRATEGY, reason: `fewer than ${TREBLE_SIZE} Bankers (9/10+) pass the rules today` },
+            emptyClosest: { match: strategyById(TREBLE_STRATEGY)?.name || TREBLE_STRATEGY, reason: `fewer than ${TREBLE_SIZE} tips qualify today` },
             force: Boolean(opts.force),
             confirmEmpty: prepared.tips.size > 0,
           });

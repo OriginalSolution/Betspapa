@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createBanker } from './banker.mjs';
 import { resetBookerCache } from './bookers.mjs';
+import { setScoreModel } from './ntScore.mjs';
+
+setScoreModel({ pm: { home: 0.8, over15: 0.8, 'dc-1x': 0.8, btts: 0.8, over25: 0.8 }, band: {}, bro: {}, league: {}, leagueOnly: {} });
 
 const now = Date.parse('2026-11-29T06:00:00.000Z');
 const KICK = Date.parse('2026-11-29T16:00:00.000Z');
@@ -63,7 +66,7 @@ function desk({ drift = new Set() } = {}) {
           markets: [{
             id: sel.marketId,
             specifier: sel.specifier || '',
-            outcomes: [{ id: sel.outcomeId, odds: drift.has(sel.eventId) ? '1.62' : '1.40', isActive: 1, desc: 'Home' }],
+            outcomes: [{ id: sel.outcomeId, odds: '1.40', isActive: drift.has(sel.eventId) ? 0 : 1, desc: 'Home' }],
           }],
         })),
       },
@@ -110,24 +113,24 @@ test('extra-strategy picks (market name only, no marketId) are booked and read b
   assert.ok(reads.length >= 2, 'read back on SportyBet and Football.com');
 });
 
-test('a leg whose read-back price leaves its band is dropped and logged, the rest still book', async () => {
+test('a leg that is suspended on the read-back is dropped and logged, the rest still book', async () => {
   const events = [0, 1, 2, 3, 4, 5].map(fixture);
   const { parts, lines } = await runNerdyTips(events, { drift: new Set([events[5].eventId]) });
   assert.equal(parts.length, 1);
   assert.equal(parts[0].legs.length, 5);
   assert.equal(parts[0].legs.some((leg) => leg.eventId === events[5].eventId), false);
-  assert.ok(lines.some((line) => /read-back drop .*Home Braga vs Away Braga.*read-back price 1\.62/.test(line)), lines.join('\n'));
+  assert.ok(lines.some((line) => /read-back drop .*Home Braga vs Away Braga.*closed or suspended/.test(line)), lines.join('\n'));
   assert.match(parts[0].code, /^T\d+CODE$/);
   assert.equal(parts[0].footballCode, parts[0].code);
 });
 
 test('per-leg drop reasons are logged when the rules remove legs', async () => {
   const events = [0, 1, 2, 3, 4, 5].map(fixture);
-  events[0].odds = { home: 1.6 };
+  events[0].odds = {};
   const { parts, lines } = await runNerdyTips(events);
   assert.equal(parts.length, 1);
   assert.equal(parts[0].legs.length, 5);
-  assert.ok(lines.some((line) => /nerdytips skip Home Alpha vs Away Alpha: price outside the odds band/.test(line)), lines.join('\n'));
+  assert.ok(lines.some((line) => /nerdytips skip Home Alpha vs Away Alpha: no SportyBet Ghana price/.test(line)), lines.join('\n'));
   assert.ok(lines.some((line) => /nerdytips 2026-11-29: 6 rows, 6 with a tip, 6 matched to a fixture, 5 pass the rules/.test(line)), lines.join('\n'));
 });
 

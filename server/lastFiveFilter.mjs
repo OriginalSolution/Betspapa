@@ -183,6 +183,10 @@ export function applyLastFiveRule(legs, { catalogue = [], histories, now } = {})
         backedSide: raw.backedSide || event.backedSide,
       }
       : { ...raw, market: raw?.market || raw?.grade || '' };
+    if (raw?.free === true) {
+      kept.push(raw);
+      continue;
+    }
     const verdict = lastFiveVerdict(leg, histories, now);
     if (verdict.drop) {
       dropped.push({ event: leg, reason: verdict.reason, sample: verdict.sample, losses: verdict.losses });

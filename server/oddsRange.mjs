@@ -137,7 +137,24 @@ export function strictInRange(market, price) {
   return priceInRange(market, price, null);
 }
 
+/**
+ * Legs of the NerdyTips codes (S28, S29, S30) are picked by the league index (server/ntScore.mjs), not by the Betspapa odds
+ * bands. They carry `free: true`; only the bookmaker price must exist (above 1.01). Every other leg is unaffected.
+ */
+export function isFreeLeg(leg) {
+  return Boolean(leg) && leg.free === true;
+}
+
+/** A free leg needs a real price; the Ascending / Descending / Confidence codes also carry their own `freeCap` (1.45). */
+export function freePriceOk(leg, price) {
+  const value = Number(price);
+  if (!Number.isFinite(value) || value <= 1.01) return false;
+  const cap = Number(leg?.freeCap);
+  return !(Number.isFinite(cap) && cap > 1 && value > cap + 1e-9);
+}
+
 export function priceInRange(market, price, leg) {
+  if (isFreeLeg(leg)) return freePriceOk(leg, price);
   const range = rangeFor(market);
   if (!range) return false;
   const value = Number(price);
@@ -162,7 +179,8 @@ export function priceNearRange(market, price, leg) {
   return value + 1e-9 >= range.min - NEAR_SLACK && value <= max + 1e-9;
 }
 
-export function rangeReason(market, price) {
+export function rangeReason(market, price, leg) {
+  if (isFreeLeg(leg)) return Number(leg?.freeCap) > 1 ? `${Number(price).toFixed(2)} is outside 1.01–${Number(leg.freeCap).toFixed(2)}.` : `${Number(price).toFixed(2)} is not a bookable price.`;
   const range = rangeFor(market);
   const value = Number(price);
   const shown = Number.isFinite(value) ? value.toFixed(2) : 'missing';
@@ -333,6 +351,7 @@ export function boardDirty(state, now = Date.now()) {
 export function priceAllowed(market, price, { minFloor, maxCap, leg } = {}) {
   const value = Number(price);
   if (!Number.isFinite(value) || value <= 1) return false;
+  if (isFreeLeg(leg)) return freePriceOk(leg, value);
   if (value > HARD_CAP + 1e-9) return false;
   const range = rangeFor(market);
   let min = range ? range.min : MIN_ODDS;
