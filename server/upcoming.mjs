@@ -25,7 +25,14 @@ const KICKED_OFF_KEEP_MS = 3 * 60 * 60_000;
 /** Smaller market groups for when the full request times out upstream. The first group carries 1X2. */
 export const MARKET_GROUPS = ['1,10,11,18', '19,20,29,31', '32,60,68,90', '857,60100'];
 
-const cache = { loadedAt: 0, events: [], pending: null, catalogue: null };
+const cache = { loadedAt: 0, events: [], pending: null, catalogue: null, coolUntil: 0 };
+export const RATE_LIMIT_WAITS = [1500, 4000];
+const RATE_LIMIT_COOL_MS = 90_000;
+
+/** SportyBet answers 200 with bizCode 19411 / innerMsg "Rate Limit Exceeded" when the box IP is throttled. */
+export function isRateLimited(payload) {
+  return Number(payload?.bizCode) === 19411 || /rate limit/i.test(String(payload?.innerMsg || payload?.message || ''));
+}
 
 function cataloguePath(env = process.env) {
   return env.ENGINE_DATA_DIR ? join(env.ENGINE_DATA_DIR, 'fixtures-catalogue.json') : '';
@@ -237,6 +244,11 @@ async function fetchPage(pageNum, fetchImpl, markets = CATALOGUE_MARKETS, delays
       const response = await fetchImpl(url, { headers: FEED_HEADERS, signal: AbortSignal.timeout(20_000) });
       if (!response.ok) throw new Error(`Fixture page ${pageNum} returned ${response.status}`);
       const payload = await response.json();
+      if (isRateLimited(payload)) {
+        const limited = new Error(`Fixture page ${pageNum} was rate limited`);
+        limited.rateLimited = true;
+        throw limited;
+      }
       if (!catalogueShape(payload)) {
         console.error(`[fixtures] Catalogue schema changed: ${shapeSample(payload)}`);
         throw new Error('Fixture catalogue schema changed');
@@ -245,7 +257,7 @@ async function fetchPage(pageNum, fetchImpl, markets = CATALOGUE_MARKETS, delays
       return { events: flattenPage(payload), total: Number(payload?.data?.totalNum) || 0 };
     } catch (error) {
       last = error instanceof Error ? error : new Error(String(error));
-      if (attempt < delays.length) await pause(delays[attempt]);
+      if (attempt < delays.length) await pause(last.rateLimited ? RATE_LIMIT_WAITS[Math.min(attempt, RATE_LIMIT_WAITS.length - 1)] : delays[attempt]);
     }
   }
   throw last;
@@ -290,15 +302,34 @@ async function fetchPrematch(fetchImpl) {
 }
 
 async function loadAll(fetchImpl, markets = CATALOGUE_MARKETS) {
-  const first = await fetchPage(1, fetchImpl, markets);
+  let first;
+  try {
+    first = await fetchPage(1, fetchImpl, markets);
+  } catch (error) {
+    if (error?.rateLimited) cache.coolUntil = Date.now() + RATE_LIMIT_COOL_MS;
+    throw error;
+  }
   const pages = Math.min(MAX_PAGES, Math.max(1, Math.ceil(first.total / PAGE_SIZE)));
-  const events = [...first.events];
-  for (let start = 2; start <= pages; start += 4) {
+  let events = [...first.events];
+  let failed = 0;
+  for (let start = 2; start <= pages; start += 2) {
     const batch = [];
-    for (let page = start; page < start + 4 && page <= pages; page += 1) batch.push(fetchPage(page, fetchImpl, markets));
+    for (let page = start; page < start + 2 && page <= pages; page += 1) batch.push(fetchPage(page, fetchImpl, markets));
     for (const result of await Promise.allSettled(batch)) {
       if (result.status === 'fulfilled') events.push(...result.value.events);
-      else console.error(`[fixtures] ${result.reason?.message || result.reason}`);
+      else {
+        failed += 1;
+        if (result.reason?.rateLimited) cache.coolUntil = Date.now() + RATE_LIMIT_COOL_MS;
+        console.error(`[fixtures] ${result.reason?.message || result.reason}`);
+      }
+    }
+  }
+  // A partial load must not shrink the board: keep the earlier catalogue's not-yet-started fixtures for the missing pages.
+  if (failed && markets === CATALOGUE_MARKETS) {
+    const earlier = cache.events.length ? cache.events : (keptCatalogue()?.events || []);
+    if (earlier.length) {
+      events = overlayLive(earlier, events);
+      console.error(`[fixtures] ${failed} catalogue page(s) failed; kept earlier fixtures for them (${events.length} in all).`);
     }
   }
   const seen = new Set();
@@ -311,6 +342,7 @@ function refresh(fetchImpl) {
   if (cache.pending) return cache.pending;
   cache.pending = loadAll(fetchImpl)
     .catch(async (error) => {
+      if (error?.rateLimited) throw error;
       console.error(`[fixtures] Catalogue failed (${error instanceof Error ? error.message : error}). Trying smaller market groups.`);
       return loadSplit(fetchImpl);
     })
@@ -404,6 +436,7 @@ export function mergePrices(events, extra) {
 export async function loadUpcomingEvents({ force = false, fetchImpl = fetch } = {}) {
   const age = Date.now() - cache.loadedAt;
   if (!force && cache.events.length && age < CACHE_TTL_MS) return cache.events;
+  if (!force && cache.events.length && age < STALE_MS && Date.now() < cache.coolUntil) return cache.events;
   if (!force && cache.events.length && age < STALE_MS) {
     refresh(fetchImpl).catch((error) => console.error(`[fixtures] Background refresh failed: ${error.message}`));
     return cache.events;
