@@ -39,6 +39,7 @@ export function inspectSlip(legs, {
   now,
   minFloor,
   maxCap,
+  minLegs = MIN_SLIP_LEGS,
 } = {}) {
   const source = Array.isArray(legs) ? legs : [];
   const violations = [];
@@ -83,17 +84,17 @@ export function inspectSlip(legs, {
   }
   let emptyReason = '';
   if (kind === 'codes') {
-    if (kept.length && kept.length < MIN_SLIP_LEGS) {
-      emptyReason = `not enough qualifying games (minimum ${MIN_SLIP_LEGS} picks)`;
+    if (kept.length && kept.length < minLegs) {
+      emptyReason = `not enough qualifying games (minimum ${minLegs} picks)`;
       violations.push({ rule: 'size', reason: emptyReason, leg: null });
     } else if (kept.length > CODES_PART) {
       emptyReason = `more than ${CODES_PART} picks on one slip`;
       violations.push({ rule: 'size', reason: emptyReason, leg: null });
     } else if (!kept.length && source.length) {
-      emptyReason = `not enough qualifying games (minimum ${MIN_SLIP_LEGS} picks)`;
+      emptyReason = `not enough qualifying games (minimum ${minLegs} picks)`;
     }
   }
-  const sizeOk = kind !== 'codes' || !source.length || (kept.length >= MIN_SLIP_LEGS && kept.length <= CODES_PART);
+  const sizeOk = kind !== 'codes' || !source.length || (kept.length >= minLegs && kept.length <= CODES_PART);
   return {
     ok: violations.length === 0 && sizeOk,
     legs: kept,
@@ -115,7 +116,7 @@ export function inspectSlip(legs, {
 export function guardPublishedLegs(legs, opts = {}) {
   calls += 1;
   const result = inspectSlip(legs, opts);
-  if (opts.kind === 'codes' && result.legs.length && result.legs.length < MIN_SLIP_LEGS) return [];
+  if (opts.kind === 'codes' && result.legs.length && result.legs.length < (opts.minLegs ?? MIN_SLIP_LEGS)) return [];
   if (opts.kind === 'codes' && result.legs.length > CODES_PART) return [];
   return result.legs;
 }

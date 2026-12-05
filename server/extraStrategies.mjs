@@ -40,6 +40,7 @@ export const EXTRA_STRATEGIES = [
   { id: 'handicap', code: 'S27', name: 'Handicap balance', week: false },
   { id: 'nerdytips', code: 'S28', name: 'NerdyTips 50', week: false },
   { id: 'nerdyladder', code: 'S29', name: 'NerdyTips Ladder', week: false },
+  { id: 'nerdytreble', code: 'S30', name: 'NerdyTips Bankers Treble', week: false },
 ];
 
 export const EXTRA_BY_ID = new Map(EXTRA_STRATEGIES.map((row) => [row.id, row]));
@@ -65,6 +66,7 @@ export const SHIPPED_EXTRA = [
   { id: 'handicap', code: 'S27', name: 'Handicap balance', week: false },
   { id: 'nerdytips', code: 'S28', name: 'NerdyTips 50', week: false },
   { id: 'nerdyladder', code: 'S29', name: 'NerdyTips Ladder', week: false },
+  { id: 'nerdytreble', code: 'S30', name: 'NerdyTips Bankers Treble', week: false },
 ];
 export const SHIPPED_EXTRA_IDS = SHIPPED_EXTRA.map((row) => row.id);
 export const SAFETY_PARENTS = ['fortress', 'lategoals', 'youth'];
@@ -2157,6 +2159,17 @@ export function rulesForExtra(id) {
       `Under 2.5 tips are never booked. Over 2.5 is booked only at 1.20–1.50 when, from current-season league games on Sportradar (at least ${NT_MIN_VENUE_GAMES} home games for the home side and ${NT_MIN_VENUE_GAMES} away games for the away side), expected match shots on target is ${NT_O25_MIN_SOT} or more, the two sides’ both-teams-scored rate averages ${Math.round(NT_O25_MIN_BTTS * 100)}% or more, and their last 6 games averaged at least 2 in 3 over 2.5. With no shots-on-target data the Over leg is skipped.`,
       `Up to ${NT_MAX_LEGS} legs a day. The next day’s list is read from 21:00 GMT and the code is refreshed through the day: a leg that drifts out of its band or is withdrawn is rebooked before the first kick-off.`,
       pack,
+    ];
+  }
+  if (id === 'nerdytreble') {
+    return [
+      standing,
+      form,
+      'Bankers Treble is the one Codes slip with fewer than 5 picks: it is exactly 3 legs, by design (a 3-leg accumulator), and is never padded.',
+      'It takes NerdyTips’ Bankers (9/10 confidence and above) that pass every NerdyTips 50 rule: odds band per market under the 1.50 cap (win 1.45), never DC12, stronger team for team to score / DNB / 1X / X2, no top-5 v top-5 or bottom-3 v bottom-3, no youth, reserve or women’s sides, nothing within 15 minutes of kick-off, Over 2.5 only through the shots-on-target gate, Unders and handicaps skipped.',
+      'The 3 with the highest confidence are booked, the lower price first when confidence ties, then the earlier kick-off. On a day with fewer than 3 qualifying Bankers nothing is published.',
+      'On 2026 NerdyTips history this kind of slip paid about 2.1x and won 49.4% of 174 days (ROI +4.4%); in 2024–25 it won 44.9% of 325 days. It is one code a day that loses about half the time.',
+      'The code is read back, refreshed through the day until the first game kicks off (a leg that drifts out of its band or is withdrawn means the code is rebooked, and it is dropped if it cannot stay at 3), and graded every day.',
     ];
   }
   if (id === 'nerdyladder') {

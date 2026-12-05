@@ -118,6 +118,7 @@ function screenTitle(pathname: string, search: string): string {
       handicap: 'Handicap balance',
       nerdytips: isPlayStoreBuild() ? 'Expert 50' : 'NerdyTips 50',
       nerdyladder: isPlayStoreBuild() ? 'Expert Ladder' : 'NerdyTips Ladder',
+      nerdytreble: isPlayStoreBuild() ? 'Bankers Treble' : 'NerdyTips Bankers Treble',
     };
     return names[pathname.split('/')[2] || ''] || 'Codes';
   }

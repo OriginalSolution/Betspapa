@@ -149,6 +149,7 @@ export const STRATEGIES = [
   { id: 'handicap', code: 'S27', name: 'Handicap balance', week: false },
   { id: 'nerdytips', code: 'S28', name: 'NerdyTips 50', week: false },
   { id: 'nerdyladder', code: 'S29', name: 'NerdyTips Ladder', week: false },
+  { id: 'nerdytreble', code: 'S30', name: 'NerdyTips Bankers Treble', week: false },
   ...allMasterBoards(),
 ];
 

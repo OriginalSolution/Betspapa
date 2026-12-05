@@ -71,7 +71,7 @@ import {
 } from './extraStrategies.mjs';
 import { loadDaySnapshots } from './oddsSnapshots.mjs';
 import { createNerdyFeed, NT_STRATEGY, NT_MAX_LEGS } from './nerdyTips.mjs';
-import { LADDER_STRATEGY, ladderGroups, ladderPickKey, rankLadder } from './nerdyLadder.mjs';
+import { LADDER_STRATEGY, TREBLE_STRATEGY, TREBLE_SIZE, ladderGroups, ladderPickKey, rankLadder, trebleGroups } from './nerdyLadder.mjs';
 import { teamUid } from './occurrence.mjs';
 import { hasDuplicateEvents, packCleanParts, CODES_PART, MIN_SLIP_LEGS, planPackedRebook, slipHasStarted, shouldPublishEmpty } from './packSlips.mjs';
 import { isMasterStrategy, collectSourceLegs, buildMasterGroups } from './masterSlips.mjs';
@@ -550,7 +550,7 @@ export function createBanker(options = {}) {
   function slotView(strategy, slot, id, clock) {
     const key = slotKey(strategy.id, slot, id);
     // A code under the 5-pick minimum is old or broken. Keep it out of the app (the record still counts it).
-    const parts = shown(key).filter((row) => row.seed || (row.legs || []).length >= MIN_SLIP_LEGS).map(partOf);
+    const parts = shown(key).filter((row) => row.seed || (row.legs || []).length >= (Number(row.minLegs) || MIN_SLIP_LEGS)).map(partOf);
     if (parts.length) return { parts, empty: '' };
     if ((strategy.id === 'ladder' || isPackedDaily(strategy.id)) && slot === 'week') {
       const name = strategyById(strategy.id)?.name || strategy.id;
@@ -559,6 +559,7 @@ export function createBanker(options = {}) {
     if (state.empty[key]?.closest) return { parts: [], empty: `0 qualified. Closest miss: ${state.empty[key].closest.match}, ${state.empty[key].closest.reason}.` };
     if (slot === 'daily' && (isPackedDaily(strategy.id) || strategy.id === AGREE_STRATEGY || strategy.id === STATS_STRATEGY)) {
       const name = strategyById(strategy.id)?.name || strategy.id;
+      if (strategy.id === TREBLE_STRATEGY) return { parts: [], empty: `0 qualified. Closest miss: ${name}, fewer than ${TREBLE_SIZE} Bankers (9/10+) pass the rules.` };
       return { parts: [], empty: `0 qualified. Closest miss: ${name}, not enough qualifying games (minimum ${MIN_SLIP_LEGS} picks).` };
     }
     if (slot === 'daily') return { parts: [], empty: dailyEmpty(id, clock) };
@@ -935,8 +936,7 @@ export function createBanker(options = {}) {
    * legs no longer match the current top N (a leg drifted out of its band or was withdrawn); a code
    * that cannot be rebooked keeps its last good booking. Nothing fills a short list.
    */
-  async function commitLadder({ id, ranked, emptyClosest, force = false, confirmEmpty = false }) {
-    const strategy = LADDER_STRATEGY;
+  async function commitLadder({ strategy = LADDER_STRATEGY, groupsOf = ladderGroups, minLegs = MIN_SLIP_LEGS, exact = false, id, ranked, emptyClosest, force = false, confirmEmpty = false }) {
     const slot = 'daily';
     const key = slotKey(strategy, slot, id);
     const clock = now();
@@ -949,7 +949,7 @@ export function createBanker(options = {}) {
     const rankOf = new Map((ranked || []).map((leg, index) => [`${leg.eventId}|${leg.market || leg.grade || ''}`, index]));
     const passed = guardPublishedLegs(filterCodesLegs(ranked || [], { catalogue: tables, histories, now: clock }).legs, { kind: 'pool', catalogue: tables, histories, now: clock });
     const order = [...passed].sort((a, b) => (rankOf.get(`${a.eventId}|${a.market || a.grade || ''}`) ?? 1e9) - (rankOf.get(`${b.eventId}|${b.market || b.grade || ''}`) ?? 1e9));
-    const groups = ladderGroups(order);
+    const groups = groupsOf(order);
     if (!groups.length && !confirmEmpty) return [];
     const wanted = new Map(groups.map((group) => [group.rung, group.legs]));
     const lockedRows = live.filter((row) => row.seed || slipHasStarted(row, clock));
@@ -992,13 +992,13 @@ export function createBanker(options = {}) {
       }
       let placed = [];
       try {
-        const out = await placeAgree(group.legs);
+        const out = await placeAgree(group.legs, { minLegs });
         placed = Array.isArray(out) ? out : out ? [out] : [];
       } catch (error) {
         log.error?.(`[codes] ${strategy} rung ${group.rung}: ${error instanceof Error ? error.message : error}`);
       }
       const first = placed[0];
-      if (!first?.code || !(first.legs || []).length) {
+      if (!first?.code || !(first.legs || []).length || (exact && first.legs.length !== group.legs.length)) {
         log.error?.(`[codes] ${strategy} rung ${group.rung}: the share booking did not return a code`);
         const previous = openRows.find((row) => (Number(row.rung) || (row.legs || []).length) === group.rung);
         if (previous) { keep.set(group.rung, previous); const at = dropped.indexOf(previous); if (at >= 0) dropped.splice(at, 1); }
@@ -1013,7 +1013,8 @@ export function createBanker(options = {}) {
         day: id,
         cap: null,
         part: groups.findIndex((item) => item.rung === group.rung) + 1,
-        rung: group.rung,
+        rung: strategy === LADDER_STRATEGY ? group.rung : undefined,
+        minLegs: minLegs !== MIN_SLIP_LEGS ? minLegs : undefined,
         targetSig: sig(group.legs),
         frozen: false,
         seed: false,
@@ -1172,7 +1173,7 @@ export function createBanker(options = {}) {
     const packedFirst = (row) => (isPackedDaily(row?.strategy) || row?.strategy === AGREE_STRATEGY || row?.strategy === STATS_STRATEGY ? 0 : 1);
     const rows = Object.values(state.codes || {}).slice().sort((a, b) => packedFirst(a) - packedFirst(b));
     for (const row of rows) {
-      if (!row?.readOk || row.superseded || row.seed || row.strategy === 'outsidebox' || row.strategy === LADDER_STRATEGY) continue;
+      if (!row?.readOk || row.superseded || row.seed || row.strategy === 'outsidebox' || row.strategy === LADDER_STRATEGY || row.strategy === TREBLE_STRATEGY) continue;
       const id = row.slot === 'week' ? row.week : row.day;
       if (!id) continue;
       const key = slotKey(row.strategy, row.slot, id);
@@ -1557,7 +1558,7 @@ export function createBanker(options = {}) {
     return (group) => place(strategy, group, strategy === 'capped' ? (cap || CAPPED_CAP) : cap);
   }
 
-  async function placeAgree(group) {
+  async function placeAgree(group, { minLegs = MIN_SLIP_LEGS } = {}) {
     const bookable = (group || []).map((leg) => ({ ...leg, market: leg.market || leg.grade || '' }));
     if (typeof options.bookAgree === 'function') {
       const placed = await options.bookAgree(bookable);
@@ -1565,10 +1566,10 @@ export function createBanker(options = {}) {
     }
     const { bookAll } = await import('./bookers.mjs');
     const tag = bookable[0]?.strategy || 'codes';
-    const guarded = guardPublishedLegs(bookable, { kind: 'codes' });
+    const guarded = guardPublishedLegs(bookable, { kind: 'codes', minLegs });
     if (guarded.length < bookable.length) {
       const guardKeys = new Set(guarded.map((leg) => `${leg.eventId}|${leg.market || leg.grade || ''}`));
-      const check = inspectSlip(bookable, { kind: 'codes' });
+      const check = inspectSlip(bookable, { kind: 'codes', minLegs });
       const byLeg = new Map();
       for (const row of check.violations || []) {
         const leg = row.leg?.event && typeof row.leg.event === 'object' ? row.leg.event : row.leg;
@@ -1644,8 +1645,8 @@ export function createBanker(options = {}) {
           break;
         }
         for (const row of bad) logOnce(`[codes] ${tag} read-back drop ${legTag(row.leg)}: ${row.why}`);
-        if (kept.length < MIN_SLIP_LEGS) {
-          logOnce(`[codes] ${tag} read-back left ${kept.length} of ${used.length} legs (minimum ${MIN_SLIP_LEGS}); slip not published`);
+        if (kept.length < minLegs) {
+          logOnce(`[codes] ${tag} read-back left ${kept.length} of ${used.length} legs (minimum ${minLegs}); slip not published`);
           break;
         }
         const again = await bookAll(kept, request, undefined, ['sportybet', 'footballcom']);
@@ -1878,7 +1879,7 @@ export function createBanker(options = {}) {
     const priceOf = (event, market) => extraPriceOf(event, market);
     const combined = [];
     for (const row of SHIPPED_EXTRA) {
-      if (row.id === 'safety' || row.id === LADDER_STRATEGY) continue;
+      if (row.id === 'safety' || row.id === LADDER_STRATEGY || row.id === TREBLE_STRATEGY) continue;
       let picked;
       let board = fixtures;
       if (row.id === NT_STRATEGY) {
@@ -1912,6 +1913,22 @@ export function createBanker(options = {}) {
           });
         } catch (error) {
           log.error?.(`[codes] ${LADDER_STRATEGY}: ${error instanceof Error ? error.message : error}`);
+        }
+        // Bankers Treble: the top 3 Bankers that passed the same rules; a 3-leg code is the one exception to the 5-pick floor.
+        try {
+          await commitLadder({
+            strategy: TREBLE_STRATEGY,
+            groupsOf: trebleGroups,
+            minLegs: TREBLE_SIZE,
+            exact: true,
+            id,
+            ranked: ladderPool,
+            emptyClosest: { match: strategyById(TREBLE_STRATEGY)?.name || TREBLE_STRATEGY, reason: `fewer than ${TREBLE_SIZE} Bankers (9/10+) pass the rules today` },
+            force: Boolean(opts.force),
+            confirmEmpty: prepared.tips.size > 0,
+          });
+        } catch (error) {
+          log.error?.(`[codes] ${TREBLE_STRATEGY}: ${error instanceof Error ? error.message : error}`);
         }
         await bookPackedDaily(row.id, id, picked.picks || [], extraSkipWhy(picked, row.name), { ...opts, confirmEmpty: prepared.tips.size > 0 });
         continue;
