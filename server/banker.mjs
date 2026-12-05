@@ -836,7 +836,13 @@ export function createBanker(options = {}) {
     const cleanedLive = live.map((row) => {
       if (row.seed || slipHasStarted(row, clock)) return row;
       const source = strategy === 'under25' ? under25OpenLegs(row, clock) : (row.legs || []);
-      const legs = guardPublishedLegs(filterCodesLegs(source, { catalogue: tables, minFloor, maxCap, histories, now: clock }).legs, { kind: 'pool', catalogue: tables, minFloor, maxCap, histories, now: clock });
+      const recheck = filterCodesLegs(source, { catalogue: tables, minFloor, maxCap, histories, now: clock });
+      const legs = guardPublishedLegs(recheck.legs, { kind: 'pool', catalogue: tables, minFloor, maxCap, histories, now: clock });
+      if (legs.length !== source.length) {
+        logLegDrops(strategy, `live ${row.code} drop (standings)`, recheck.standingDropped, (item) => item?.reason || 'standing rule');
+        logLegDrops(strategy, `live ${row.code} drop (last-5 form)`, recheck.formDropped, (item) => item?.reason || 'lost 3 or more of the last 5');
+        logLegDrops(strategy, `live ${row.code} drop (odds band)`, recheck.oddsDropped, (item) => rangeReason(item?.market || item?.grade || '', item?.odds));
+      }
       return legs.length === (row.legs || []).length ? row : { ...row, legs };
     });
     const plan = planPackedRebook(cleanedLive, filtered, { now: clock, size: CODES_PART });
@@ -850,6 +856,9 @@ export function createBanker(options = {}) {
       });
       if (!publishEmpty) return [];
       if (plan.unlocked.length || !(state.order[key] || []).length) {
+        if (plan.unlocked.length) {
+          logOnce(`[codes] ${strategy} ${slot} ${id}: retiring ${plan.unlocked.map((row) => `${row.code} (${(row.legs || []).length} legs left of ${(live.find((item) => item.code === row.code)?.legs || []).length})`).join(', ')}: ${(desired || []).length} offered, ${(filtered || []).length} kept, minimum ${MIN_SLIP_LEGS}`);
+        }
         for (const old of plan.unlocked) {
           const row = state.codes[old.code] || old;
           row.superseded = true;

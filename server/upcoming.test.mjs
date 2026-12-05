@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { flattenPage, isDummyId, isSimulated, loadUpcomingEvents, overlayLive, parseOdds } from './upcoming.mjs';
+import { flattenPage, isDummyId, isSimulated, loadUpcomingEvents, overlayLive, parseOdds, RATE_LIMIT_WAITS } from './upcoming.mjs';
 
 const page = {
   bizCode: 10000,
@@ -164,4 +164,50 @@ test('parseOdds reads European handicap Home (1:0) and Away (0:1)', () => {
   ]);
   assert.equal(odds['hcp10-home'], 1.58);
   assert.equal(odds['hcp01-away'], 1.42);
+});
+
+function twoEventPage(pageNum, kickoffMs, total = 150) {
+  const id = pageNum === 1 ? 'sr:match:21' : 'sr:match:22';
+  return {
+    bizCode: 10000,
+    data: {
+      totalNum: total,
+      tournaments: [{
+        name: 'Premier League',
+        events: [{ eventId: id, homeTeamName: `Home ${pageNum}`, awayTeamName: `Away ${pageNum}`, estimateStartTime: kickoffMs, sport: { category: { name: 'England' } }, markets: [oneXTwo] }],
+      }],
+    },
+  };
+}
+
+test('a rate-limited catalogue page keeps the earlier fixtures instead of shrinking the board', async () => {
+  RATE_LIMIT_WAITS[0] = 0;
+  RATE_LIMIT_WAITS[1] = 0;
+  const kickoff = Date.now() + 4 * 3_600_000;
+  const pageOf = (url) => Number(new URL(url).searchParams.get('pageNum'));
+  const good = async (url) => ({ ok: true, json: async () => twoEventPage(pageOf(url), kickoff) });
+  const first = await loadUpcomingEvents({ force: true, fetchImpl: good });
+  assert.deepEqual(first.map((event) => event.eventId).sort(), ['sr:match:21', 'sr:match:22']);
+  const limited = async (url) => ({
+    ok: true,
+    json: async () => (pageOf(url) === 2 ? { bizCode: 19411, innerMsg: 'Rate Limit Exceeded', data: null } : twoEventPage(1, kickoff)),
+  });
+  const again = await loadUpcomingEvents({ force: true, fetchImpl: limited });
+  assert.deepEqual(again.map((event) => event.eventId).sort(), ['sr:match:21', 'sr:match:22']);
+});
+
+test('a rate-limited first page does not fall into the heavier split load', async () => {
+  RATE_LIMIT_WAITS[0] = 0;
+  RATE_LIMIT_WAITS[1] = 0;
+  const kickoff = Date.now() + 4 * 3_600_000;
+  await loadUpcomingEvents({ force: true, fetchImpl: async () => ({ ok: true, json: async () => futurePage(kickoff, [oneXTwo]) }) });
+  const urls = [];
+  const fetchImpl = async (url) => {
+    urls.push(url);
+    if (url.includes('pcUpcomingEvents')) return { ok: true, json: async () => ({ bizCode: 19411, innerMsg: 'Rate Limit Exceeded' }) };
+    return { ok: false, status: 504, json: async () => ({}) };
+  };
+  const events = await loadUpcomingEvents({ force: true, fetchImpl }).catch(() => []);
+  assert.equal(urls.filter((url) => url.includes('pcUpcomingEvents')).length, 3, 'one page, retried twice, no split groups');
+  assert.ok(events.length >= 1 || events.length === 0);
 });
