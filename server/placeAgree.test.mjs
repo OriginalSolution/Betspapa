@@ -113,6 +113,14 @@ test('extra-strategy picks (market name only, no marketId) are booked and read b
   assert.ok(reads.length >= 2, 'read back on SportyBet and Football.com');
 });
 
+test('NerdyTips legs priced under the normal band still book (free legs keep their flag through the desks)', async () => {
+  const events = [0, 1, 2, 3, 4, 5].map(fixture);
+  for (const event of events) event.odds = { home: 1.12 };
+  const { parts, lines } = await runNerdyTips(events);
+  assert.equal(parts.length, 1, lines.filter((line) => /drop|skip/.test(line)).join('\n'));
+  assert.equal(parts[0].legs.length, 6);
+});
+
 test('a leg that is suspended on the read-back is dropped and logged, the rest still book', async () => {
   const events = [0, 1, 2, 3, 4, 5].map(fixture);
   const { parts, lines } = await runNerdyTips(events, { drift: new Set([events[5].eventId]) });

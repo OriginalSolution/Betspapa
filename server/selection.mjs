@@ -75,6 +75,7 @@ export function toSelection(leg) {
     rate: leg.rate,
     occurrence: leg.occurrence,
     opponentHeld: leg.opponentHeld === true,
+    ...(leg.free === true ? { free: true, ...(Number(leg.freeCap) > 0 ? { freeCap: Number(leg.freeCap) } : {}) } : {}),
   };
 }
 
