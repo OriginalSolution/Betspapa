@@ -954,21 +954,20 @@ export function createBanker(options = {}) {
     const wanted = new Map(groups.map((group) => [group.rung, group.legs]));
     const lockedRows = live.filter((row) => row.seed || slipHasStarted(row, clock));
     const openRows = live.filter((row) => !(row.seed || slipHasStarted(row, clock)));
-    if (!groups.length && !lockedRows.length) {
-      if (!confirmEmpty && openRows.length) return [];
-      for (const old of openRows) {
-        const row = state.codes[old.code] || old;
-        row.superseded = true;
-        row.readOk = false;
-        forgetBankerCode(strategy, row.code);
-      }
-      if (openRows.length || !(state.order[key] || []).length) {
-        state.order[key] = [];
+    // A pass that finds nothing never removes a code that is already booked: an empty pass is usually a thin or stale
+    // fixture board, and the booked legs are still live until their first game. The empty state shows only with no code.
+    if (!groups.length) {
+      if (!live.length && !(state.order[key] || []).length) {
         state.empty[key] = { closest: emptyClosest || { match: strategy, reason: 'not enough qualifying games (minimum 5 picks)' }, at: new Date(clock).toISOString() };
         save();
       }
       return [];
     }
+    const poolSize = order.length;
+    const oddsByEvent = new Map((catalogue || []).map((event) => [event.eventId, event.odds || {}]));
+    const hasBadLeg = (row) => (row.legs || []).some((leg) => unstartedLegOutsideBand(leg, {
+      strategy, cap: row.cap, now: clock, eventOdds: oddsByEvent.get(leg.eventId) || oddsByEvent.get(leg.id) || null,
+    }));
     const sig = (legs) => (legs || []).map((leg) => `${leg.eventId}|${leg.market || leg.grade || ''}`).sort().join(',');
     const keep = new Map();
     for (const row of lockedRows) keep.set(Number(row.rung) || (row.legs || []).length, row);
@@ -977,14 +976,22 @@ export function createBanker(options = {}) {
     for (const row of openRows) {
       const rung = Number(row.rung) || (row.legs || []).length;
       const target = wanted.get(rung);
-      if (!target) { dropped.push(row); continue; }
+      // A pool that has shrunk since this code was booked (a thin board) must not replace live legs with fewer choices.
+      const shrunk = poolSize < (Number(row.poolSize) || 0);
+      const bad = hasBadLeg(row);
+      if (!target) { if (shrunk && !bad) keep.set(rung, row); else dropped.push(row); continue; }
       if (!force && (sig(target) === sig(row.legs) || sig(target) === row.targetSig)) { keep.set(rung, row); continue; }
+      if (!force && shrunk && !bad) { keep.set(rung, row); continue; }
       dropped.push(row);
     }
     // Once a code has started, the day's ranking has lost its early games, so no new code at or below its size is added.
     const lockedMax = Math.max(0, ...lockedRows.map((row) => Number(row.rung) || (row.legs || []).length));
+    const bookedPool = Math.max(0, ...live.map((row) => Number(row.poolSize) || 0));
+    const thin = poolSize < bookedPool;
     for (const group of groups) {
       if (keep.has(group.rung)) continue;
+      // On a thin pass no new smaller code is added beside the live ones; only a code that went bad is replaced.
+      if (thin && live.length && !dropped.some((row) => (Number(row.rung) || (row.legs || []).length) === group.rung)) continue;
       if (group.rung <= lockedMax) {
         const previous = openRows.find((row) => (Number(row.rung) || (row.legs || []).length) === group.rung);
         if (previous) { keep.set(group.rung, previous); const at = dropped.indexOf(previous); if (at >= 0) dropped.splice(at, 1); }
@@ -1016,6 +1023,7 @@ export function createBanker(options = {}) {
         rung: strategy === LADDER_STRATEGY ? group.rung : undefined,
         minLegs: minLegs !== MIN_SLIP_LEGS ? minLegs : undefined,
         targetSig: sig(group.legs),
+        poolSize,
         frozen: false,
         seed: false,
         readOk: true,
