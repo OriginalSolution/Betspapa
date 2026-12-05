@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   nerdyMarket, parseNerdyList, lazyGroupKeys, matchNerdyRows, overGate, nerdyCredentials, createNerdyFeed,
-  nerdyLogin, NT_O25_MIN_SOT, leagueSeason,
+  nerdyLogin, NerdyLoginError, isDeviceBlocked, NT_O25_MIN_SOT, leagueSeason, NT_SESSION_FILE,
 } from './nerdyTips.mjs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { nerdySkipReason, pickNerdyTips, rulesForExtra, pickStrategy, buildIndexes, extraPriceOf } from './extraStrategies.mjs';
 
 const DAY = '2026-12-04';
@@ -158,21 +161,140 @@ test('credentials come only from env; missing login does nothing but a public pr
   assert.equal(status.reachable, true);
 });
 
-test('login posts the form with the page token and never puts the password in errors or logs', async () => {
+function loginPage() {
+  return new Response('<input type="hidden" name="_csrf" data-csrf value=""><input type="hidden" name="_csrf" value="tok123">', {
+    status: 200,
+    headers: { 'set-cookie': 'sid=abc; Path=/' },
+  });
+}
+
+function listPage(unlocked = true) {
+  const tip = unlocked
+    ? 'Best tip: Home team wins, odds 1.30, confidence 8/10.'
+    : '';
+  const html = `<a href="/match-details/x-vs-y-prediction-1" data-match="1" data-kick="19:30"><span class="sr-only">Alpha vs Beta, League, kick-off 19:30. Odds: 1.30 home, 3.20 draw, 5.00 away. ${tip}</span></a>`;
+  return new Response(html, { status: 200 });
+}
+
+test('login posts as XHR, stores nt_sess, and never puts the password in errors or logs', async () => {
   const seen = [];
   const fetchImpl = async (url, init = {}) => {
     seen.push({ url, init });
-    if (String(url).endsWith('/login') && !init.method) {
-      return new Response('<input type="hidden" name="_csrf" data-csrf value=""><input type="hidden" name="_csrf" value="tok123">', { status: 200, headers: { 'set-cookie': 'sid=abc; Path=/' } });
-    }
-    return new Response('', { status: 302, headers: { 'set-cookie': 'auth=xyz; Path=/', location: '/all-matches' } });
+    if (String(url).endsWith('/login') && (init.method || 'GET') === 'GET') return loginPage();
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'set-cookie': 'nt_sess=sess-ok; Path=/; HttpOnly', 'content-type': 'application/json' },
+    });
   };
-  await nerdyLogin(fetchImpl, { username: 'owner', password: 's3cret!' });
+  const jar = await nerdyLogin(fetchImpl, { username: 'owner', password: 's3cret!' });
   const post = seen.find((row) => row.init.method === 'POST');
   const body = new URLSearchParams(post.init.body);
   assert.equal(body.get('_csrf'), 'tok123');
   assert.equal(body.get('username'), 'owner');
+  assert.equal(body.get('remember'), '1');
+  assert.equal(post.init.headers['X-Requested-With'], 'XMLHttpRequest');
+  assert.equal(post.init.headers.Accept, 'application/json');
   assert.match(post.init.headers.Cookie, /sid=abc/);
+  assert.equal(jar.cookies().nt_sess, 'sess-ok');
   const failing = async () => new Response('', { status: 500 });
-  await assert.rejects(() => nerdyLogin(failing, { username: 'owner', password: 's3cret!' }), (error) => !String(error.message).includes('s3cret!'));
+  await assert.rejects(() => nerdyLogin(failing, { username: 'owner', password: 's3cret!' }), (error) => {
+    assert.ok(!String(error.message).includes('s3cret!'));
+    return true;
+  });
+});
+
+test('device_blocked throws a clear error, is not retried, and never hits reset-devices', async () => {
+  let posts = 0;
+  const urls = [];
+  const fetchImpl = async (url, init = {}) => {
+    urls.push(url);
+    if (String(url).endsWith('/login') && (init.method || 'GET') === 'GET') return loginPage();
+    posts += 1;
+    return new Response(JSON.stringify({ ok: false, device_blocked: true }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  await assert.rejects(
+    () => nerdyLogin(fetchImpl, { username: 'owner', password: 's3cret!' }),
+    (error) => {
+      assert.equal(error instanceof NerdyLoginError, true);
+      assert.equal(isDeviceBlocked(error), true);
+      assert.match(error.message, /device limit reached/);
+      assert.ok(!String(error.message).includes('s3cret!'));
+      return true;
+    },
+  );
+  assert.equal(posts, 1);
+  assert.equal(urls.some((url) => /reset/i.test(url)), false);
+
+  const dir = mkdtempSync(join(tmpdir(), 'nt-sess-'));
+  const lines = [];
+  const feed = createNerdyFeed({
+    env: { NERDYTIPS_USERNAME: 'owner', NERDYTIPS_PASSWORD: 's3cret!', ENGINE_DATA_DIR: dir },
+    dataDir: dir,
+    fetchImpl,
+    now: () => KICK - 3 * 3600_000,
+    log: { info: (l) => lines.push(l), error: (l) => lines.push(l) },
+  });
+  const first = await feed.prepare(DAY, [event()]);
+  const second = await feed.prepare(DAY, [event()]);
+  assert.equal(first.ready, false);
+  assert.equal(feed.status().note, 'nerdytips device limit reached');
+  assert.equal(second.ready, false);
+  assert.equal(posts, 2); // one from nerdyLogin above, one from the first prepare; second prepare must not log in again
+  assert.equal(urls.some((url) => /reset/i.test(url)), false);
+  assert.equal(lines.filter((l) => /device limit reached/.test(l)).length, 1);
+  const saved = JSON.parse(readFileSync(join(dir, NT_SESSION_FILE), 'utf8'));
+  assert.ok(saved.blockedAt);
+  assert.ok(!JSON.stringify(saved).includes('s3cret!'));
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('a saved nt_sess is reused on a new feed so a restart does not log in again', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nt-sess-'));
+  const methods = [];
+  const loginThenList = async (url, init = {}) => {
+    methods.push({ url, method: init.method || 'GET' });
+    if (String(url).endsWith('/login') && (init.method || 'GET') === 'GET') return loginPage();
+    if (String(url).endsWith('/login') && init.method === 'POST') {
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'set-cookie': 'nt_sess=sess-live; Path=/; HttpOnly', 'content-type': 'application/json' },
+      });
+    }
+    return listPage(true);
+  };
+  const first = createNerdyFeed({
+    env: { NERDYTIPS_USERNAME: 'owner', NERDYTIPS_PASSWORD: 's3cret!', ENGINE_DATA_DIR: dir },
+    dataDir: dir,
+    fetchImpl: loginThenList,
+    now: () => KICK - 3 * 3600_000,
+    log: { info() {}, error() {} },
+  });
+  await first.prepare(DAY, [event()]);
+  assert.equal(methods.some((row) => row.method === 'POST'), true);
+  const saved = JSON.parse(readFileSync(join(dir, NT_SESSION_FILE), 'utf8'));
+  assert.equal(saved.cookies.nt_sess, 'sess-live');
+  assert.ok(!JSON.stringify(saved).includes('s3cret!'));
+
+  const methods2 = [];
+  const reuse = async (url, init = {}) => {
+    methods2.push({ url, method: init.method || 'GET', cookie: init.headers?.Cookie || '' });
+    if (String(url).includes('/login')) throw new Error('must not log in when a session is saved');
+    return listPage(true);
+  };
+  const second = createNerdyFeed({
+    env: { NERDYTIPS_USERNAME: 'owner', NERDYTIPS_PASSWORD: 's3cret!', ENGINE_DATA_DIR: dir },
+    dataDir: dir,
+    fetchImpl: reuse,
+    now: () => KICK - 3 * 3600_000 + 31 * 60_000,
+    log: { info() {}, error() {} },
+  });
+  const out = await second.prepare(DAY, [event()]);
+  assert.equal(out.ready, true);
+  assert.equal(second.status().unlocked, 1);
+  assert.equal(methods2.some((row) => row.method === 'POST'), false);
+  assert.ok(methods2.some((row) => /nt_sess=sess-live/.test(row.cookie)));
+  rmSync(dir, { recursive: true, force: true });
 });

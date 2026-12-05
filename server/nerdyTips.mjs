@@ -6,10 +6,18 @@
  * either missing nothing is fetched or booked; a "nerdytips login missing"
  * note is logged at most once an hour. Credentials are never logged.
  *
+ * The login POST is an XHR and returns JSON ({ok}, {error}, {device_blocked}).
+ * A device-limit response is logged and latched (no retry loop, and the
+ * reset-devices endpoint is never called). The session cookie nt_sess is
+ * saved under ENGINE_DATA_DIR so a restart reuses it instead of taking a
+ * new device slot.
+ *
  * Over 2.5 is booked only after a shots-on-target gate built from Sportradar
  * current-season league games (stat 125 on match_detailsextended). Under 2.5
  * tips are never booked.
  */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { rowsFromLastX } from './history.mjs';
 import { isCupLeague } from './bankerFilters.mjs';
 
@@ -33,6 +41,63 @@ export const NT_MIN_VENUE_GAMES = 6;
 /** Team-name match needed to tie a NerdyTips row to a fixture at the same kick-off. */
 export const NT_NAME_MATCH = 0.6;
 export const NT_KICK_SLACK_MS = 65 * 60_000;
+/** Persist the subscriber session under ENGINE_DATA_DIR so restarts do not consume a new device slot. */
+export const NT_SESSION_FILE = 'nerdytips-session.json';
+/** After a device-limit response, do not try to log in again for this long. */
+export const NT_DEVICE_BLOCK_MS = 6 * 3600_000;
+export const NT_SESS_COOKIE = 'nt_sess';
+
+export class NerdyLoginError extends Error {
+  constructor(message, code = 'failed') {
+    super(message);
+    this.name = 'NerdyLoginError';
+    this.code = code;
+  }
+}
+
+export function isDeviceBlocked(error) {
+  return Boolean(error && error.name === 'NerdyLoginError' && error.code === 'device_blocked');
+}
+
+export function sessionFile(dir) {
+  const root = String(dir || '').trim();
+  return root ? join(root, NT_SESSION_FILE) : '';
+}
+
+/** Load cookies only (never credentials). Missing or unreadable files return an empty record. */
+export function loadNerdySession(dir) {
+  const file = sessionFile(dir);
+  if (!file) return { cookies: null, savedAt: '', blockedAt: '' };
+  try {
+    const raw = JSON.parse(readFileSync(file, 'utf8'));
+    const cookies = raw?.cookies && typeof raw.cookies === 'object' && raw.cookies[NT_SESS_COOKIE]
+      ? { ...raw.cookies }
+      : null;
+    return { cookies, savedAt: String(raw?.savedAt || ''), blockedAt: String(raw?.blockedAt || '') };
+  } catch {
+    return { cookies: null, savedAt: '', blockedAt: '' };
+  }
+}
+
+/** Write cookies and an optional device-block timestamp. Never writes a username or password. */
+export function saveNerdySession(dir, { jar = null, blockedAt = '' } = {}) {
+  const file = sessionFile(dir);
+  if (!file) return;
+  mkdirSync(dirname(file), { recursive: true });
+  const prev = loadNerdySession(dir);
+  const cookies = jar && typeof jar.cookies === 'function' ? jar.cookies() : prev.cookies;
+  const body = {
+    savedAt: new Date().toISOString(),
+    cookies: cookies && typeof cookies === 'object' ? cookies : {},
+    blockedAt: blockedAt || '',
+  };
+  writeFileSync(file, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
+}
+
+function blockedRecently(blockedAt, clock) {
+  const at = Date.parse(blockedAt || '');
+  return Number.isFinite(at) && clock - at < NT_DEVICE_BLOCK_MS;
+}
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
 const SR_LAST = (uid) => `https://stats.fn.sportradar.com/common/en/Europe:Berlin/gismo/stats_team_lastx/${uid}/30`;
@@ -130,7 +195,15 @@ export function lazyGroupKeys(html) {
 }
 
 class Jar {
-  constructor() { this.map = new Map(); this.map.set('tz_offset_v2', '0'); }
+  constructor(cookies) {
+    this.map = new Map();
+    this.map.set('tz_offset_v2', '0');
+    if (cookies && typeof cookies === 'object') {
+      for (const [key, value] of Object.entries(cookies)) {
+        if (key && value != null) this.map.set(String(key), String(value));
+      }
+    }
+  }
   take(response) {
     const list = typeof response?.headers?.getSetCookie === 'function' ? response.headers.getSetCookie() : [];
     for (const line of list) {
@@ -139,6 +212,7 @@ class Jar {
       if (at > 0) this.map.set(pair.slice(0, at).trim(), pair.slice(at + 1).trim());
     }
   }
+  cookies() { return Object.fromEntries(this.map); }
   header() { return [...this.map.entries()].map(([k, v]) => `${k}=${v}`).join('; '); }
 }
 
@@ -159,14 +233,32 @@ export async function nerdyLogin(fetchImpl, creds) {
   const page = await ntFetch(fetchImpl, jar, '/login');
   const html = await page.text();
   const csrf = [...html.matchAll(/name="_csrf"[^>]*value="([^"]+)"/g)].map((row) => row[1]).find(Boolean) || '';
-  if (!csrf) throw new Error('NerdyTips login page had no form token');
+  if (!csrf) throw new NerdyLoginError('NerdyTips login page had no form token', 'no_csrf');
   const body = new URLSearchParams({ username: creds.username, password: creds.password, _csrf: csrf, remember: '1' });
   const res = await ntFetch(fetchImpl, jar, '/login', {
     method: 'POST',
     body: body.toString(),
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Referer: `${NT_BASE}/login`, Origin: NT_BASE },
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'X-Requested-With': 'XMLHttpRequest',
+      Accept: 'application/json',
+      Referer: `${NT_BASE}/login`,
+      Origin: NT_BASE,
+    },
   });
-  if (res.status >= 400) throw new Error(`NerdyTips login returned ${res.status}`);
+  const text = await res.text();
+  let payload = null;
+  try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
+  if (payload && payload.device_blocked) {
+    throw new NerdyLoginError('NerdyTips device limit reached', 'device_blocked');
+  }
+  if (res.status >= 400) throw new NerdyLoginError(`NerdyTips login returned ${res.status}`, 'http');
+  if (payload && payload.ok === false) {
+    throw new NerdyLoginError('NerdyTips login was rejected', 'rejected');
+  }
+  if (!(payload && payload.ok === true) && !jar.map.has(NT_SESS_COOKIE)) {
+    throw new NerdyLoginError('NerdyTips login did not start a session', 'failed');
+  }
   return jar;
 }
 
@@ -357,13 +449,16 @@ export async function loadOverGate(event, { fetchImpl = fetch, cache, now = Date
   return overGate({ homeRows, awayRows, sot, cutMs });
 }
 
-export function createNerdyFeed({ env = process.env, fetchImpl = fetch, log = console, now = () => Date.now() } = {}) {
+export function createNerdyFeed({ env = process.env, fetchImpl = fetch, log = console, now = () => Date.now(), dataDir = '' } = {}) {
+  const dir = String(dataDir || env?.ENGINE_DATA_DIR || '').trim();
   const cache = { teams: new Map(), sot: new Map() };
   const lists = new Map();
   const gates = new Map();
   let jar = null;
   let jarAt = 0;
   let missingLoggedAt = 0;
+  let blockedAt = loadNerdySession(dir).blockedAt || '';
+  let blockedLoggedAt = 0;
   const status = { configured: false, reachable: null, probeStatus: null, probedAt: '', lastPull: '', tips: 0, unlocked: 0, note: '' };
 
   async function probe() {
@@ -392,28 +487,66 @@ export function createNerdyFeed({ env = process.env, fetchImpl = fetch, log = co
     const clock = now();
     const hit = lists.get(offset);
     if (hit && clock - hit.at < NT_LIST_TTL_MS) return hit.rows;
-    try {
-      if (!jar || clock - jarAt > 6 * 3600_000) {
-        jar = await nerdyLogin(fetchImpl, creds);
-        jarAt = clock;
-      }
-      let rows = await nerdyDayList(fetchImpl, jar, offset);
-      let unlocked = rows.filter((row) => row.tip).length;
-      if (rows.length && unlocked < rows.length / 3) {
-        // Session may have expired: log in once more.
-        jar = await nerdyLogin(fetchImpl, creds);
-        jarAt = clock;
-        rows = await nerdyDayList(fetchImpl, jar, offset);
-        unlocked = rows.filter((row) => row.tip).length;
-      }
+    const remember = (rows, note = '') => {
+      const unlocked = rows.filter((row) => row.tip).length;
       status.lastPull = new Date(clock).toISOString();
       status.tips = rows.length;
       status.unlocked = unlocked;
-      status.note = rows.length && unlocked < rows.length / 3 ? 'nerdytips login did not unlock the tips' : '';
-      if (status.note) log.error?.(`[codes] ${status.note} (${unlocked} of ${rows.length})`);
+      status.note = note || (rows.length && unlocked < rows.length / 3 ? 'nerdytips login did not unlock the tips' : '');
+      if (status.note) log.error?.(`[codes] ${status.note}${rows.length ? ` (${unlocked} of ${rows.length})` : ''}`);
+      else log.info?.(`[codes] nerdytips pulled ${unlocked} unlocked tips of ${rows.length}`);
       lists.set(offset, { at: clock, rows });
       return rows;
+    };
+    const noteDevice = () => {
+      status.note = 'nerdytips device limit reached';
+      if (clock - blockedLoggedAt > NT_DEVICE_BLOCK_MS) {
+        blockedLoggedAt = clock;
+        log.error?.('[codes] nerdytips device limit reached; not retrying and not resetting devices');
+      }
+    };
+    try {
+      const stored = loadNerdySession(dir);
+      if (!blockedAt) blockedAt = stored.blockedAt || '';
+      if (!jar && stored.cookies?.[NT_SESS_COOKIE]) {
+        jar = new Jar(stored.cookies);
+        jarAt = Date.parse(stored.savedAt) || clock;
+      }
+      let rows = [];
+      let listed = false;
+      if (jar) {
+        try {
+          rows = await nerdyDayList(fetchImpl, jar, offset);
+          listed = true;
+          const unlocked = rows.filter((row) => row.tip).length;
+          if (!rows.length || unlocked >= rows.length / 3) {
+            saveNerdySession(dir, { jar, blockedAt: '' });
+            blockedAt = '';
+            return remember(rows);
+          }
+        } catch {
+          listed = false;
+        }
+      }
+      if (blockedRecently(blockedAt, clock)) {
+        noteDevice();
+        if (listed) return remember(rows, 'nerdytips login did not unlock the tips');
+        return hit ? hit.rows : [];
+      }
+      // At most one fresh login per pull. Never call a reset-devices URL.
+      jar = await nerdyLogin(fetchImpl, creds);
+      jarAt = clock;
+      blockedAt = '';
+      saveNerdySession(dir, { jar, blockedAt: '' });
+      rows = await nerdyDayList(fetchImpl, jar, offset);
+      return remember(rows);
     } catch (error) {
+      if (isDeviceBlocked(error)) {
+        blockedAt = new Date(clock).toISOString();
+        saveNerdySession(dir, { blockedAt });
+        noteDevice();
+        return hit ? hit.rows : [];
+      }
       jar = null;
       status.note = `nerdytips pull failed: ${error instanceof Error ? error.message : error}`;
       log.error?.(`[codes] ${status.note}`);
@@ -442,6 +575,9 @@ export function createNerdyFeed({ env = process.env, fetchImpl = fetch, log = co
     if (offset < 0 || offset > 1) return { ready: false, tips: new Map(), note: 'day out of range' };
     const rows = await dayRows(offset);
     if (rows == null) return { ready: false, tips: new Map(), note: 'nerdytips login missing' };
+    if (status.note === 'nerdytips device limit reached') {
+      return { ready: false, tips: new Map(), note: status.note };
+    }
     const matched = matchNerdyRows(rows.filter((row) => row.tip), fixtures, dayIso);
     const tips = new Map();
     for (const { row, event, score } of matched) {

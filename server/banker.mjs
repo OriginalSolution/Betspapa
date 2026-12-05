@@ -277,7 +277,7 @@ export function createBanker(options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
   const log = options.log || console;
   // Tests pass options.nerdyFeed; the live server builds one from env. null switches S28 off.
-  const nerdyFeed = options.nerdyFeed !== undefined ? options.nerdyFeed : (process.env.NODE_TEST_CONTEXT ? null : createNerdyFeed({ fetchImpl, log }));
+  const nerdyFeed = options.nerdyFeed !== undefined ? options.nerdyFeed : (process.env.NODE_TEST_CONTEXT ? null : createNerdyFeed({ fetchImpl, log, dataDir: options.dir || process.env.ENGINE_DATA_DIR || '' }));
   const file = join(options.dir || join(process.cwd(), 'data', 'engine'), 'banker', 'state.json');
   const bookEnabled = options.book !== false && process.env.BANKER_BOOK !== '0';
   let state = readState(file, now());
@@ -827,6 +827,7 @@ export function createBanker(options = {}) {
       }
     }
     if (plan.groups.length && placedAll.length < plan.groups.length) {
+      log.error?.(`[codes] ${strategy} book: the share booking did not return a code`);
       if (!live.length) {
         state.order[key] = [];
         state.empty[key] = { closest: { match: strategy, reason: 'the share booking did not return a code' }, at: new Date(clock).toISOString() };
@@ -1399,6 +1400,10 @@ export function createBanker(options = {}) {
     if (!guarded.length) return [];
     const books = await bookAll(guarded, request, undefined, ['sportybet', 'footballcom']);
     const sportyParts = (books?.sportybet?.parts || []).filter((part) => part?.code);
+    if (!sportyParts.length) {
+      const why = books?.sportybet?.error || 'no SportyBet share code';
+      log.error?.(`[codes] share booking failed (${guarded.length} legs): ${why}`);
+    }
     const footballParts = (books?.footballcom?.parts || []).filter((part) => part?.code);
     const footballByMatches = new Map(footballParts.map((part) => [(part.matches || []).slice().sort().join(','), part]));
     const placed = [];
