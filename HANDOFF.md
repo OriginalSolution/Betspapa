@@ -19,6 +19,19 @@ Last updated **5 Dec 2026, about 18:30 GMT (Africa/Accra)**. Read this file firs
 
 What landed on 5 Dec (PRs #272–#282): the NerdyTips family (S28–S34) is live, the subscriber login is on the server, booking bugs from the first morning are fixed, and selection for those codes now follows the league-index research, with only the top-5 / bottom-3 matchup rule kept. Details in §5.1–§5.4 and §8.
 
+**Results settling (6 Dec 2026, forensic fix PR).** Sportradar `match_info` has answered **403 to Render since 29 Nov 2026 18:28 GMT** (it works from other IPs), so the record settled nothing from 29 Nov to 5 Dec, and the Codes tab fell back to SportyBet's share `isWinning` flag. That flag marked DNB draws, postponed, not-played and abandoned matches as lost. What changed:
+- `server/scoreSources.mjs` reads results from four sources: the Sportradar day feed (`event_fullfeed`), Sportradar `match_info`, the Livescore day list (`Tr1OR/Tr2OR`, the regular-time score) and the ESPN scoreboard (`STATUS_FULL_TIME` only). Livescore and ESPN are matched by team names within 3 h of kick-off.
+- **Only the 90-minute score is graded**; extra time and penalties are never added. Sources that disagree leave the pick **open** with `conflict: true` and a note.
+- Voids: Postponed, Cancelled, Abandoned, Walkover, and "not started" 6 h after kick-off. DNB draws are void. A void leg counts at odds 1 (`settledOdds`); a slip with only won and void legs is won.
+- Each source has a circuit breaker with backoff (3 failures, then 1 min doubling to 30 min). The settle queue runs least-recently-checked first (400 matches per 3-minute pass), so an unresolvable match cannot starve the rest.
+- **The Codes tab never grades from `isWinning`.** It shows the record's grade (`gradeStatus`); `bookResult` only raises a mismatch note. `onGraded` pushes record grades to the Codes tab right after each settle.
+- Late games: codes with open legs are read again from kick-off + 2.5 h, every 20 min, for up to 36 h (`lateReads`).
+- Booked odds: a share readback after kick-off returns the live in-play price (Villa DNB 15 at 3-3). Kicked-off legs keep their last pre-kick-off price (`frozenPrice`); a pre-kick-off read more than 2.5× from the booked price is ignored (`oddsSuspect`). Polluted old legs are repaired from the record's first-seen pre-kick-off price.
+- A started code keeps its last good read when a readback fails, and is locked: never retired or rebuilt (this was the "0 qualified" after kick-off, and S30 DK9Y6A being replaced by B68Q8Z at 14:26 on 5 Dec).
+- The record stores each code's own leg keys, plus `rung`, `part` and `slot`; `/api/results` codes carry `legStates`, `won`, `voidLegs` and `settledOdds`.
+- `/api/health` has a `settle` block: `lastSettledAt`, `settled24h`, `openOverdue` (open 6 h past kick-off), `conflicts` and per-source `errorRate`, `open` (resting) and `lastError`. Guardian turns **attention** when nothing has settled for 3 h while matches are due; that also logs `[results] ALERT settle stalled`, writes a `settle-stalled` incident and fires the guardian dispatch.
+- Still open: 2UP/1UP legs that did not win at full time need the Sportradar goal timeline, which may also be blocked from Render. Those stay open, not lost.
+
 Copies of this file and the research notes also live on the shared box at `/home/box/shared/betspapa-handoff/` (readable by every bot) and in this bot's store at `/cursor/stores/store-8d08c40b-b3ae-45ae-a1d9-95f9c45ea233/betspapa-handoff/`. See **Where things live**.
 
 ## 1. Product and repo layout

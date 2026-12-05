@@ -120,9 +120,9 @@ test('a body that is only Trend hit is replaced with the score, pick, tier, odds
 
 test('code alerts name the real fixtures', () => {
   const legs = [
-    { home: 'Arsenal', away: 'Chelsea', score: '2:1', bookResult: 'won', label: 'Over 1.5 goals' },
-    { home: 'Real Madrid', away: 'Getafe', score: '3-0', bookResult: 'won', label: 'Home win' },
-    { home: 'Hearts of Oak', away: 'Asante Kotoko', score: '0-0', bookResult: 'won', label: 'Under 3.5 goals' },
+    { home: 'Arsenal', away: 'Chelsea', score: '2:1', gradeStatus: 'won', label: 'Over 1.5 goals' },
+    { home: 'Real Madrid', away: 'Getafe', score: '3-0', gradeStatus: 'won', label: 'Home win' },
+    { home: 'Hearts of Oak', away: 'Asante Kotoko', score: '0-0', gradeStatus: 'won', label: 'Under 3.5 goals' },
   ];
   const booked = codeNoticeCopy({ code: 'ABC123', legs }, 'booked', 'Daily');
   assert.equal(booked.title, 'Daily ABC123 booked');
@@ -130,7 +130,7 @@ test('code alerts name the real fixtures', () => {
   const won = codeNoticeCopy({ code: 'ABC123', legs }, 'settled', 'Daily');
   assert.equal(won.title, 'Daily ABC123 won');
   assert.equal(won.body, '3 legs landed: Arsenal 2-1 Chelsea, Real Madrid 3-0 Getafe and 1 more.');
-  const lostLegs = legs.map((leg, index) => (index === 1 ? { ...leg, bookResult: 'lost', score: '0-1' } : leg));
+  const lostLegs = legs.map((leg, index) => (index === 1 ? { ...leg, gradeStatus: 'lost', score: '0-1' } : leg));
   const lost = codeNoticeCopy({ code: 'ABC123', legs: lostLegs }, 'settled', 'Daily');
   assert.equal(lost.title, 'Daily ABC123 lost');
   assert.equal(lost.body, 'Real Madrid 0-1 Getafe missed Home win.');
