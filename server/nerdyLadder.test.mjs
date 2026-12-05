@@ -216,3 +216,38 @@ test('the Bankers Treble books exactly 3 Bankers as one code and stays empty wit
   assert.equal(slot.parts.length, 0);
   assert.match(slot.empty, /fewer than 3 Bankers/);
 });
+
+test('a thin or empty later pass never removes codes that are already booked', async () => {
+  const full = Array.from({ length: 12 }, (_, i) => fixture(i));
+  const board = [...full];
+  const booked = [];
+  const engine = createBanker({
+    dir: mkdtempSync(join(tmpdir(), 'ladder-keep-')),
+    now: () => NOW,
+    book: true,
+    request: async () => ({}),
+    extraBoard: async () => board,
+    statsHistory: async () => history(full.length),
+    nerdyFeed: { prepare: async (_day, fixtures) => ({ ready: true, tips: new Map(fixtures.map((event) => [event.eventId, { market: 'home', tip: 'home team wins', confidence: 9 }])) }), status: () => ({}) },
+    bookAgree: async (group) => {
+      booked.push(group);
+      return [{ code: `K${String(booked.length).padStart(3, '0')}`, football: true, footballCode: `G${booked.length}`, legs: group }];
+    },
+  });
+  await engine.ensureExtraStrategies('2026-12-05');
+  const read = (id) => engine.view().dailies['2026-12-05'][id].parts.map((part) => part.code);
+  const ladder = read(LADDER_STRATEGY);
+  const treble = read(TREBLE_STRATEGY);
+  assert.equal(ladder.length, 2);
+  assert.equal(treble.length, 1);
+  const bookings = booked.length;
+  board.splice(6); // the board thins to 6 fixtures: fewer than the codes were built from
+  await engine.ensureExtraStrategies('2026-12-05');
+  assert.deepEqual(read(LADDER_STRATEGY), ladder);
+  assert.deepEqual(read(TREBLE_STRATEGY), treble);
+  board.splice(0); // and then to nothing
+  await engine.ensureExtraStrategies('2026-12-05');
+  assert.deepEqual(read(LADDER_STRATEGY), ladder);
+  assert.deepEqual(read(TREBLE_STRATEGY), treble);
+  assert.equal(booked.length - bookings <= 1, true, 'a shrunk pool books at most the new smaller code, never replaces the live ones');
+});
