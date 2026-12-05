@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { createBanker } from './banker.mjs';
+import { collectMatches } from './leagueStats.mjs';
+import { rulesFor, strategyById } from './bankerConfig.mjs';
+import {
+  ladderGroups, ladderPickKey, ladderRungs, ladderTier, rankLadder, LADDER_STRATEGY,
+} from './nerdyLadder.mjs';
+
+const DAY = 86_400_000;
+const START = Date.parse('2026-09-01T15:00:00.000Z');
+const NOW = Date.parse('2026-12-05T06:00:00.000Z');
+const KICK = '2026-12-05T16:00:00.000Z';
+const NAMES = ['Alpha', 'Bravo', 'Cedar', 'Delta', 'Ember', 'Falcon', 'Garnet', 'Harbor', 'Indigo', 'Juniper', 'Kestrel', 'Lagoon', 'Meadow'];
+
+test('rungs: 10, 15, ... up to the largest step that fits, plus the full count when it is not a multiple of 5', () => {
+  assert.deepEqual(ladderRungs(0), []);
+  assert.deepEqual(ladderRungs(4), []);
+  assert.deepEqual(ladderRungs(5), [5]);
+  assert.deepEqual(ladderRungs(9), [9]);
+  assert.deepEqual(ladderRungs(10), [10]);
+  assert.deepEqual(ladderRungs(13), [10, 13]);
+  assert.deepEqual(ladderRungs(35), [10, 15, 20, 25, 30, 35]);
+  assert.deepEqual(ladderRungs(47), [10, 15, 20, 25, 30, 35, 40, 45, 47]);
+  assert.deepEqual(ladderRungs(50), [10, 15, 20, 25, 30, 35, 40, 45, 50]);
+  assert.deepEqual(ladderRungs(120), [10, 15, 20, 25, 30, 35, 40, 45, 50]);
+});
+
+test('ranking: 10/10 at 1.20-1.30, then Bankers, then confidence and lower price, ties by kick-off', () => {
+  const leg = (eventId, confidence, odds, kickMs = 1) => ({ eventId, confidence: confidence / 10, odds, kickMs });
+  const ranked = rankLadder([
+    leg('c', 8, 1.2),
+    leg('b9', 9, 1.25),
+    leg('b10wide', 10, 1.4),
+    leg('t1', 10, 1.28, 5),
+    leg('t0', 10, 1.2, 9),
+    leg('b9low', 9, 1.2),
+    leg('d', 8, 1.2, 0),
+    leg('tie2', 10, 1.28, 3),
+  ]);
+  assert.deepEqual(ranked.map((row) => row.eventId), ['t0', 'tie2', 't1', 'b10wide', 'b9low', 'b9', 'd', 'c']);
+  assert.equal(ladderTier(leg('x', 10, 1.31)), 1);
+  assert.equal(ladderTier(leg('x', 7.5, 1.2)), 2);
+  const groups = ladderGroups(ranked);
+  assert.deepEqual(groups.map((g) => g.rung), [8]);
+  assert.equal(groups[0].legs.length, 8);
+});
+
+test('ladder pick keys are shared across rungs so the record counts a tip once', () => {
+  const a = { strategy: LADDER_STRATEGY, day: '2026-12-05', code: 'AAA' };
+  const b = { strategy: LADDER_STRATEGY, day: '2026-12-05', code: 'BBB' };
+  const leg = { eventId: 'sr:match:1', grade: 'home' };
+  assert.equal(ladderPickKey(a, leg), ladderPickKey(b, leg));
+});
+
+test('S29 is registered after S28 with rules, and rulesFor names the ranking and the no-padding rule', () => {
+  const row = strategyById(LADDER_STRATEGY);
+  assert.equal(row.code, 'S29');
+  assert.equal(row.name, 'NerdyTips Ladder');
+  const text = rulesFor(LADDER_STRATEGY).join(' ');
+  assert.match(text, /top 10/);
+  assert.match(text, /10\/10 confidence priced 1\.20–1\.30/);
+  assert.match(text, /Nothing else fills a gap/);
+  assert.match(text, /bottom-3 v bottom-3|bottom-3 versus bottom-3/);
+});
+
+function history(count) {
+  const events = [];
+  for (let i = 0; i < count; i += 1) {
+    for (let g = 0; g < 8; g += 1) {
+      events.push({
+        eventId: `sr:match:${5000 + i * 20 + g}`, kickoff: new Date(START + (20 + g) * DAY).toISOString(), status: 'finished',
+        home: `Club ${NAMES[i]}`, away: `Opp ${NAMES[i]} ${NAMES[g]}`, homeId: `sr:competitor:${100 + i}`, awayId: `sr:competitor:${700 + i * 10 + g}`,
+        homeScore: 2, awayScore: 0, htHome: 1, htAway: 0, tournament: 'Primeira Liga', country: 'Portugal',
+      });
+    }
+  }
+  return collectMatches({ events, now: NOW });
+}
+
+function fixture(i, kickoff = KICK, odds = 1.4) {
+  return {
+    eventId: `sr:match:${9000 + i}`, home: `Club ${NAMES[i]}`, away: `Visitors ${NAMES[i]}`, homeId: `sr:competitor:${100 + i}`, awayId: `sr:competitor:${300 + i}`,
+    tournament: 'Primeira Liga', country: 'Portugal', kickoff, hpos: 6, apos: 14, tableN: 18, odds: { home: odds },
+  };
+}
+
+function feedFor(boardRows, conf) {
+  return {
+    prepare: async () => ({
+      ready: true,
+      tips: new Map(boardRows.map((event, i) => [event.eventId, { market: 'home', tip: 'home team wins', confidence: conf(i), row: i }])),
+    }),
+    status: () => ({}),
+  };
+}
+
+function engineFor(boardRows, conf, { booked, clock = () => NOW, failFor = () => false } = {}) {
+  return createBanker({
+    dir: mkdtempSync(join(tmpdir(), 'ladder-')),
+    now: clock,
+    book: true,
+    request: async () => ({}),
+    extraBoard: async () => boardRows,
+    statsHistory: async () => history(boardRows.length),
+    nerdyFeed: feedFor(boardRows, conf),
+    bookAgree: async (group) => {
+      if (failFor(group)) return [];
+      booked.push(group);
+      const n = booked.length;
+      return [{ code: `L${String(n).padStart(3, '0')}`, football: true, footballCode: `F${String(n).padStart(3, '0')}`, legs: group }];
+    },
+  });
+}
+
+test('the ladder books nested top-N codes from the same qualifying NerdyTips legs and does not rebook when nothing changed', async () => {
+  const boardRows = Array.from({ length: 13 }, (_, i) => fixture(i, KICK, i < 3 ? 1.25 : 1.4));
+  const booked = [];
+  // Rows 0-2 are 10/10 at 1.25; rows 3-5 are 9/10; the rest are 7/10.
+  const engine = engineFor(boardRows, (i) => (i < 3 ? 10 : i < 6 ? 9 : 7), { booked });
+  await engine.ensureExtraStrategies('2026-12-05');
+  const view = engine.view();
+  const ladder = view.strategies.find((row) => row.id === LADDER_STRATEGY);
+  const parts = view.dailies['2026-12-05'][LADDER_STRATEGY].parts;
+  assert.equal(ladder.code, 'S29');
+  assert.deepEqual(parts.map((part) => part.rung), [10, 13]);
+  assert.deepEqual(parts.map((part) => part.legCount), [10, 13]);
+  const small = new Set(parts[0].legs.map((leg) => leg.eventId));
+  const big = new Set(parts[1].legs.map((leg) => leg.eventId));
+  for (const id of small) assert.ok(big.has(id), 'smaller code is inside the bigger one');
+  assert.deepEqual(parts[0].legs.slice(0, 3).map((leg) => leg.eventId).sort(), ['sr:match:9000', 'sr:match:9001', 'sr:match:9002']);
+  assert.ok(parts.every((part) => part.code && part.football && part.footballCode && part.totalOdds > 1));
+  const before = booked.length;
+  await engine.ensureExtraStrategies('2026-12-05');
+  const again = engine.view().dailies['2026-12-05'][LADDER_STRATEGY].parts;
+  assert.deepEqual(again.map((part) => part.code), parts.map((part) => part.code));
+  const ladderRebooks = booked.slice(before).filter((group) => group.length === 10 || group.length === 13);
+  assert.equal(ladderRebooks.length, 0, 'no rebook when the top N is unchanged');
+  // S28 stays separate: one code of all 13.
+  const s28 = view.dailies['2026-12-05'].nerdytips.parts;
+  assert.equal(s28.length, 1);
+  assert.equal(s28[0].legCount, 13);
+});
+
+test('fewer than 5 qualifying tips book no ladder and no padding', async () => {
+  const boardRows = Array.from({ length: 4 }, (_, i) => fixture(i));
+  const booked = [];
+  const engine = engineFor(boardRows, () => 9, { booked });
+  await engine.ensureExtraStrategies('2026-12-05');
+  const slot = engine.view().dailies['2026-12-05'][LADDER_STRATEGY];
+  assert.equal(slot.parts.length, 0);
+  assert.match(slot.empty, /0 qualified/);
+});
+
+test('a rung that cannot be booked is left out, and the record counts a nested tip once', async () => {
+  const boardRows = Array.from({ length: 12 }, (_, i) => fixture(i));
+  const booked = [];
+  const engine = engineFor(boardRows, () => 9, { booked, failFor: (group) => group.length === 12 });
+  await engine.ensureExtraStrategies('2026-12-05');
+  const slot = engine.view().dailies['2026-12-05'][LADDER_STRATEGY];
+  assert.deepEqual(slot.parts.map((part) => part.rung), [10]);
+  const record = engine.view().record.strategies.find((row) => row.id === LADDER_STRATEGY);
+  assert.equal(record.today.open, 10);
+});
+
+test('a rung whose first game has kicked off stays as booked while unstarted rungs are not touched', async () => {
+  const early = '2026-12-05T08:00:00.000Z';
+  const boardRows = Array.from({ length: 12 }, (_, i) => fixture(i, i === 0 ? early : KICK));
+  const booked = [];
+  let clock = NOW;
+  const engine = engineFor(boardRows, (i) => (i === 0 ? 10 : 8), { booked, clock: () => clock });
+  await engine.ensureExtraStrategies('2026-12-05');
+  const first = engine.view().dailies['2026-12-05'][LADDER_STRATEGY].parts.map((part) => part.code);
+  assert.equal(first.length, 2);
+  clock = Date.parse('2026-12-05T09:00:00.000Z');
+  await engine.ensureExtraStrategies('2026-12-05');
+  const second = engine.view().dailies['2026-12-05'][LADDER_STRATEGY].parts.map((part) => part.code);
+  assert.deepEqual(second, first, 'both rungs hold the early game, so both stay as booked');
+});
