@@ -75,12 +75,13 @@ import { teamUid } from './occurrence.mjs';
 import { hasDuplicateEvents, packCleanParts, CODES_PART, MIN_SLIP_LEGS, planPackedRebook, slipHasStarted, shouldPublishEmpty } from './packSlips.mjs';
 import { isMasterStrategy, collectSourceLegs, buildMasterGroups } from './masterSlips.mjs';
 import { filterCodesLegs } from './codesFilters.mjs';
-import { guardPublishedLegs } from './slipValidator.mjs';
+import { guardPublishedLegs, inspectSlip } from './slipValidator.mjs';
+import { rangeReason } from './oddsRange.mjs';
 import { attachTableSides } from './tableSides.mjs';
 import { hasLeagueTable } from './standingsFilter.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
-import { bookShare, readCode, readDesk, sameSelections } from './bankerRead.mjs';
+import { bookShare, readCode, readDesk, sameSelections, selectionKey } from './bankerRead.mjs';
 import { assemble, priceStillOk, productOdds, unstartedLegOutsideBand } from './bankerRules.mjs';
 import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
 
@@ -366,6 +367,28 @@ export function createBanker(options = {}) {
     }
     formHistoriesAt = clock;
     return formHistories;
+  }
+
+  // Each distinct drop line is written once per process, so a one-minute tick does not repeat itself.
+  const loggedOnce = new Set();
+  function logOnce(line) {
+    if (loggedOnce.has(line)) return;
+    if (loggedOnce.size > 5000) loggedOnce.clear();
+    loggedOnce.add(line);
+    log.error?.(line);
+  }
+  function legTag(leg) {
+    const row = leg?.event && typeof leg.event === 'object' ? leg.event : leg || {};
+    const name = row.match || `${row.home || '?'} vs ${row.away || '?'}`;
+    const odds = Number(row.odds) > 1 ? ` @${row.odds}` : '';
+    const market = row.market || row.grade || row.marketId;
+    return market || odds ? `${name} [${market || ''}${odds}]` : name;
+  }
+  function logLegDrops(tag, kind, rows, why) {
+    for (const row of (rows || []).slice(0, 80)) {
+      const reason = typeof why === 'function' ? why(row) : why;
+      logOnce(`[codes] ${tag} ${kind} ${legTag(row)}: ${reason}`);
+    }
   }
 
   function save() {
@@ -781,7 +804,16 @@ export function createBanker(options = {}) {
     const liveLegs = live.flatMap((row) => (strategy === 'under25' && !row.seed && !slipHasStarted(row, clock) ? under25OpenLegs(row, clock) : (row.legs || [])));
     const tableRows = await attachMissingTables([...(catalogue || []), ...(desired || []), ...liveLegs]);
     const tables = [...(catalogue || []), ...(desired || []), ...tableRows];
-    const filtered = guardPublishedLegs(filterCodesLegs(desired || [], { catalogue: tables, minFloor, maxCap, histories, now: clock }).legs, { kind: 'pool', catalogue: tables, minFloor, maxCap, histories, now: clock });
+    const firstPass = filterCodesLegs(desired || [], { catalogue: tables, minFloor, maxCap, histories, now: clock });
+    const filtered = guardPublishedLegs(firstPass.legs, { kind: 'pool', catalogue: tables, minFloor, maxCap, histories, now: clock });
+    if ((desired || []).length) {
+      logOnce(`[codes] ${strategy} ${slot} ${id}: ${(desired || []).length} legs offered, ${(filtered || []).length} kept by the standing rules`);
+      logLegDrops(strategy, 'rule drop (standings)', firstPass.standingDropped, (row) => row?.reason || 'standing rule');
+      logLegDrops(strategy, 'rule drop (last-5 form)', firstPass.formDropped, (row) => row?.reason || 'lost 3 or more of the last 5');
+      logLegDrops(strategy, 'rule drop (odds band)', firstPass.oddsDropped, (row) => rangeReason(row?.market || row?.grade || '', row?.odds));
+      const keptKeys = new Set((filtered || []).map((leg) => `${leg.eventId}|${leg.market || leg.grade || ''}`));
+      logLegDrops(strategy, 'rule drop (guard)', (firstPass.legs || []).filter((leg) => !keptKeys.has(`${leg.eventId}|${leg.market || leg.grade || ''}`)), 'duplicate match or outside the guard');
+    }
     const cleanedLive = live.map((row) => {
       if (row.seed || slipHasStarted(row, clock)) return row;
       const source = strategy === 'under25' ? under25OpenLegs(row, clock) : (row.legs || []);
@@ -1396,44 +1428,105 @@ export function createBanker(options = {}) {
       return Array.isArray(placed) ? placed : placed ? [placed] : [];
     }
     const { bookAll } = await import('./bookers.mjs');
+    const tag = bookable[0]?.strategy || 'codes';
     const guarded = guardPublishedLegs(bookable, { kind: 'codes' });
+    if (guarded.length < bookable.length) {
+      const guardKeys = new Set(guarded.map((leg) => `${leg.eventId}|${leg.market || leg.grade || ''}`));
+      const check = inspectSlip(bookable, { kind: 'codes' });
+      const byLeg = new Map();
+      for (const row of check.violations || []) {
+        const leg = row.leg?.event && typeof row.leg.event === 'object' ? row.leg.event : row.leg;
+        if (leg) byLeg.set(`${leg.eventId}|${leg.market || leg.grade || ''}`, `${row.rule}: ${row.reason}`);
+      }
+      const gone = bookable.filter((leg) => !guardKeys.has(`${leg.eventId}|${leg.market || leg.grade || ''}`));
+      logOnce(`[codes] ${tag} share: guard kept ${guarded.length} of ${bookable.length} legs${guarded.length ? '' : ' (nothing to book)'}${!gone.length && (check.violations || []).length ? `: ${(check.violations || []).slice(0, 3).map((row) => `${row.rule} ${row.reason}`).join('; ')}` : ''}`);
+      logLegDrops(tag, 'share drop', gone, (leg) => byLeg.get(`${leg.eventId}|${leg.market || leg.grade || ''}`) || 'size or duplicate rule');
+    }
     if (!guarded.length) return [];
     const books = await bookAll(guarded, request, undefined, ['sportybet', 'footballcom']);
     const sportyParts = (books?.sportybet?.parts || []).filter((part) => part?.code);
+    const footballParts = (books?.footballcom?.parts || []).filter((part) => part?.code);
+    for (const desk of ['sportybet', 'footballcom']) {
+      const dropped = books?.[desk]?.dropped || [];
+      if (dropped.length) {
+        logOnce(`[codes] ${tag} ${desk}: ${dropped.length} of ${guarded.length} legs not booked`);
+        logLegDrops(tag, `${desk} drop`, dropped, (row) => row.reason || 'dropped');
+      }
+    }
     if (!sportyParts.length) {
       const why = books?.sportybet?.error || 'no SportyBet share code';
-      log.error?.(`[codes] share booking failed (${guarded.length} legs): ${why}`);
+      logOnce(`[codes] ${tag} share booking failed (${guarded.length} legs): ${why}`);
     }
-    const footballParts = (books?.footballcom?.parts || []).filter((part) => part?.code);
     const footballByMatches = new Map(footballParts.map((part) => [(part.matches || []).slice().sort().join(','), part]));
+    const readBackWhy = (readLeg) => {
+      if (!readLeg) return 'not on the SportyBet read-back (unavailable)';
+      if (!readLeg.open) return `closed or suspended on the read-back (${readLeg.status || 'no status'}${readLeg.odds > 1 ? '' : ', no price'})`;
+      if (!priceStillOk(undefined, { ...readLeg, market: readLeg.market || readLeg.grade || '' })) {
+        return `read-back price ${readLeg.odds} left the band (${rangeReason(readLeg.grade || readLeg.market || '', readLeg.odds)})`;
+      }
+      return '';
+    };
+    // Pick legs from the extra strategies carry a market name only. The desk ids come from toSelection,
+    // so the read-back is matched on the real selection (this was the cause of the silent "no code").
+    const selKeyOf = (leg) => {
+      const sel = toSelection(leg);
+      return selectionKey({
+        eventId: leg.eventId,
+        marketId: sel?.marketId || leg.marketId || '',
+        specifier: sel?.specifier ?? leg.specifier ?? '',
+        outcomeId: sel?.outcomeId || leg.outcomeId || '',
+      });
+    };
     const placed = [];
     for (const part of sportyParts) {
       const ids = new Set(part.matches || []);
       let used = ids.size ? guarded.filter((leg) => ids.has(leg.eventId)) : guarded;
-      const read = await readCode(request, part.code);
-      if (read.sporty?.ok && read.sporty.legs?.length) {
-        const okKeys = new Set(
-          read.sporty.legs
-            .filter((leg) => leg.open && priceStillOk(undefined, { ...leg, market: leg.market || leg.grade || '' }))
-            .map((leg) => `${leg.eventId}|${leg.marketId}`),
-        );
-        const kept = used.filter((leg) => okKeys.has(`${leg.eventId}|${leg.marketId}`));
-        if (kept.length && kept.length !== used.length) {
-          if (kept.length < MIN_SLIP_LEGS) continue;
-          const again = await bookAll(kept, request, undefined, ['sportybet', 'footballcom']);
-          const retry = (again?.sportybet?.parts || []).find((row) => row?.code);
-          if (!retry?.code) continue;
-          const retryRead = await readCode(request, retry.code);
-          if (!retryRead.sporty?.ok || !(retryRead.sporty.legs || []).every((leg) => leg.open && priceStillOk(undefined, { ...leg, market: leg.market || leg.grade || '' }))) continue;
-          used = kept;
-          part.code = retry.code;
-        } else if (!kept.length) {
-          continue;
+      let code = part.code;
+      let football = footballByMatches.get([...(ids)].sort().join(','));
+      let finalRead = null;
+      let rebooked = false;
+      let good = false;
+      // Re-read after every rebook: a price that drifts out of its band between two reads removes only that leg.
+      for (let round = 0; round < 5; round += 1) {
+        const read = await readCode(request, code);
+        finalRead = read;
+        if (!(read.sporty?.ok && read.sporty.legs?.length)) {
+          logOnce(`[codes] ${tag} read-back unavailable for ${code} (${read.sporty?.reason || 'no reason'}); keeping the code unverified`);
+          good = true;
+          break;
         }
+        const byKey = new Map(read.sporty.legs.map((leg) => [selectionKey(leg), leg]));
+        const bad = [];
+        const kept = [];
+        for (const leg of used) {
+          const why = readBackWhy(byKey.get(selKeyOf(leg)));
+          if (why) bad.push({ leg, why });
+          else kept.push(leg);
+        }
+        if (!bad.length) {
+          good = true;
+          break;
+        }
+        for (const row of bad) logOnce(`[codes] ${tag} read-back drop ${legTag(row.leg)}: ${row.why}`);
+        if (kept.length < MIN_SLIP_LEGS) {
+          logOnce(`[codes] ${tag} read-back left ${kept.length} of ${used.length} legs (minimum ${MIN_SLIP_LEGS}); slip not published`);
+          break;
+        }
+        const again = await bookAll(kept, request, undefined, ['sportybet', 'footballcom']);
+        const retry = (again?.sportybet?.parts || []).find((row) => row?.code);
+        if (!retry?.code) {
+          logOnce(`[codes] ${tag} rebook of ${kept.length} legs returned no SportyBet code: ${again?.sportybet?.error || 'refused'}`);
+          break;
+        }
+        const retryIds = new Set(retry.matches || []);
+        used = retryIds.size ? kept.filter((leg) => retryIds.has(leg.eventId)) : kept;
+        code = retry.code;
+        rebooked = true;
       }
-      const football = footballByMatches.get([...(ids)].sort().join(','));
+      if (!good) continue;
+      if (rebooked) football = finalRead?.football?.ok ? { code: finalRead.football.code } : null;
       placed.push({
-        code: part.code,
+        code,
         football: Boolean(football?.code),
         footballCode: football?.code || '',
         legs: used.map(toAgreeStoredLeg),
@@ -1665,6 +1758,8 @@ export function createBanker(options = {}) {
         try {
           picked = pickStrategy(row.id, board, indexes, { now: clock, requireOdds: true, priceOf, keepSkipped: true, nerdy: prepared });
           picked.picks = (picked.picks || []).slice(0, NT_MAX_LEGS);
+          logOnce(`[codes] nerdytips ${id}: ${prepared.rows ?? '?'} rows, ${prepared.tipped ?? '?'} with a tip, ${prepared.tips.size} matched to a fixture, ${picked.picks.length} pass the rules`);
+          logLegDrops('nerdytips', 'skip', (picked.skipped || []).map((row) => row.event), (event) => (picked.skipped.find((row) => row.event === event)?.reason || 'did not fit'));
         } catch (error) {
           log.error?.(`[codes] ${row.id}: ${error instanceof Error ? error.message : error}`);
           picked = { picks: [], skipped: [], notes: [] };

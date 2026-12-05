@@ -588,7 +588,7 @@ export function createNerdyFeed({ env = process.env, fetchImpl = fetch, log = co
       }
       tips.set(event.eventId, tip);
     }
-    return { ready: true, tips, note: '' };
+    return { ready: true, tips, note: '', rows: rows.length, tipped: rows.filter((row) => row.tip).length };
   }
 
   return { prepare, status: () => ({ ...status }) };
