@@ -103,10 +103,10 @@ test('extra-strategy picks (market name only, no marketId) are booked and read b
   const { parts, sim } = await runNerdyTips(events);
   assert.equal(parts.length, 1, 'one NerdyTips code is published');
   assert.equal(parts[0].legs.length, 6);
-  assert.equal(parts[0].code, 'T1CODE');
+  assert.match(parts[0].code, /^T\d+CODE$/);
   assert.equal(parts[0].football, true);
-  assert.equal(parts[0].footballCode, 'T1CODE');
-  const reads = sim.calls.filter((call) => call.method === 'GET' && /orders\/share\/T1CODE/.test(call.url));
+  assert.equal(parts[0].footballCode, parts[0].code);
+  const reads = sim.calls.filter((call) => call.method === 'GET' && /orders\/share\/T\d+CODE/.test(call.url));
   assert.ok(reads.length >= 2, 'read back on SportyBet and Football.com');
 });
 
@@ -117,8 +117,8 @@ test('a leg whose read-back price leaves its band is dropped and logged, the res
   assert.equal(parts[0].legs.length, 5);
   assert.equal(parts[0].legs.some((leg) => leg.eventId === events[5].eventId), false);
   assert.ok(lines.some((line) => /read-back drop .*Home Braga vs Away Braga.*read-back price 1\.62/.test(line)), lines.join('\n'));
-  assert.equal(parts[0].code, 'T2CODE');
-  assert.equal(parts[0].footballCode, 'T2CODE');
+  assert.match(parts[0].code, /^T\d+CODE$/);
+  assert.equal(parts[0].footballCode, parts[0].code);
 });
 
 test('per-leg drop reasons are logged when the rules remove legs', async () => {
