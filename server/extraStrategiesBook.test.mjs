@@ -12,12 +12,12 @@ const START = Date.parse('2026-09-01T15:00:00.000Z');
 const DAY = 86_400_000;
 const now = Date.parse('2026-11-29T06:00:00.000Z');
 
-test('S11–S28 are registered daily Codes strategies with rules', () => {
+test('S11–S29 are registered daily Codes strategies with rules', () => {
   const extras = [
-    'fortress', 'lategoals', 'youth', 'safety', 'bounce', 'congestion', 'sleepers', 'dnb', 'h2h', 'movers', 'nowin', 'totalgoals', 'under25', 'perfect', 'home2plus', 'similar', 'handicap', 'nerdytips',
+    'fortress', 'lategoals', 'youth', 'safety', 'bounce', 'congestion', 'sleepers', 'dnb', 'h2h', 'movers', 'nowin', 'totalgoals', 'under25', 'perfect', 'home2plus', 'similar', 'handicap', 'nerdytips', 'nerdyladder',
   ];
   const ids = STRATEGIES.filter((row) => !String(row.id).startsWith('master-')).map((row) => row.id);
-  assert.deepEqual(ids.slice(-18), extras);
+  assert.deepEqual(ids.slice(-19), extras);
   assert.equal(STRATEGIES.find((row) => row.id === 'nerdytips').code, 'S28');
   assert.equal(STRATEGIES.find((row) => row.id === 'nerdytips').name, 'NerdyTips 50');
   assert.equal(STRATEGIES.find((row) => row.id === 'fortress').code, 'S11');
