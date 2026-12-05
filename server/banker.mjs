@@ -71,6 +71,7 @@ import {
 } from './extraStrategies.mjs';
 import { loadDaySnapshots } from './oddsSnapshots.mjs';
 import { createNerdyFeed, NT_STRATEGY, NT_MAX_LEGS } from './nerdyTips.mjs';
+import { LADDER_STRATEGY, ladderGroups, ladderPickKey, rankLadder } from './nerdyLadder.mjs';
 import { teamUid } from './occurrence.mjs';
 import { hasDuplicateEvents, packCleanParts, CODES_PART, MIN_SLIP_LEGS, planPackedRebook, slipHasStarted, shouldPublishEmpty } from './packSlips.mjs';
 import { isMasterStrategy, collectSourceLegs, buildMasterGroups } from './masterSlips.mjs';
@@ -524,6 +525,7 @@ export function createBanker(options = {}) {
       code: row.code,
       cap: row.cap,
       tier: row.tier || '',
+      rung: Number(row.rung) > 0 ? Number(row.rung) : undefined,
       legs: legs.map((leg) => publicLeg(leg, options.crestFor)),
       legCount: legs.length,
       totalOdds: row.totalOdds,
@@ -607,16 +609,31 @@ export function createBanker(options = {}) {
     return [...found].filter((id) => /^\d{4}-\d{2}-\d{2}$/.test(id) && id <= current).sort().reverse();
   }
 
+  /** Nested ladder codes hold the same tip many times; the record counts each tip once, a settled copy first. */
+  function uniqueLadderLegs(legs) {
+    const byKey = new Map();
+    for (const leg of legs || []) {
+      const key = `${leg.eventId}|${leg.grade || leg.marketId}`;
+      const prior = byKey.get(key);
+      const settled = (leg.gradeStatus || leg.bookResult || 'open') !== 'open';
+      const priorSettled = prior && (prior.gradeStatus || prior.bookResult || 'open') !== 'open';
+      if (!prior || (settled && !priorSettled)) byKey.set(key, leg);
+    }
+    return [...byKey.values()];
+  }
+
   function weekTally(strategy, monday) {
     const days = weekDays(monday);
     const weekLegs = [slotKey(strategy.id, 'week', monday), ...days.map((day) => slotKey(strategy.id, 'daily', day))]
       .flatMap((key) => shown(key)).flatMap((row) => row.legs || []);
+    const tally = (legs) => tallyLegs(strategy.id === LADDER_STRATEGY ? uniqueLadderLegs(legs) : legs);
+    const uniqueWeek = strategy.id === LADDER_STRATEGY ? uniqueLadderLegs(weekLegs) : weekLegs;
     return {
       id: monday,
       label: weekLabel(monday),
-      ...tallyLegs(weekLegs),
-      days: days.map((day) => ({ id: day, ...tallyLegs(shown(slotKey(strategy.id, 'daily', day)).flatMap((row) => row.legs || [])) })),
-      legs: weekLegs,
+      ...tally(weekLegs),
+      days: days.map((day) => ({ id: day, ...tally(shown(slotKey(strategy.id, 'daily', day)).flatMap((row) => row.legs || [])) })),
+      legs: uniqueWeek,
     };
   }
 
@@ -643,7 +660,8 @@ export function createBanker(options = {}) {
     for (const strategy of STRATEGIES) {
       const weeks = pastWeeks.map((id) => weekTally(strategy, id));
       const current = weeks.find((row) => row.id === monday) || weekTally(strategy, monday);
-      const todayLegs = shown(slotKey(strategy.id, 'daily', today)).flatMap((row) => row.legs || []);
+      const todayAll = shown(slotKey(strategy.id, 'daily', today)).flatMap((row) => row.legs || []);
+      const todayLegs = strategy.id === LADDER_STRATEGY ? uniqueLadderLegs(todayAll) : todayAll;
       const { legs: weekLegs, days: weekDaysList, ...weekMeta } = current;
       record.strategies.push({
         id: strategy.id,
@@ -724,7 +742,7 @@ export function createBanker(options = {}) {
           firstKickoff: row.firstKick ? new Date(row.firstKick).toISOString() : '',
         },
         picks: row.legs.map((leg) => ({
-          key: `banker:${row.code}:${leg.eventId}|${leg.grade || leg.marketId}`,
+          key: row.strategy === LADDER_STRATEGY ? ladderPickKey(row, leg) : `banker:${row.code}:${leg.eventId}|${leg.grade || leg.marketId}`,
           eventId: leg.eventId,
           market: leg.grade || leg.marketId,
           strategy: row.strategy,
@@ -747,7 +765,7 @@ export function createBanker(options = {}) {
       if (!row.legs) continue;
       const before = codeStatus(row.legs);
       for (const leg of row.legs) {
-        const pick = record.picks[`banker:${row.code}:${leg.eventId}|${leg.grade || leg.marketId}`];
+        const pick = record.picks[row.strategy === LADDER_STRATEGY ? ladderPickKey(row, leg) : `banker:${row.code}:${leg.eventId}|${leg.grade || leg.marketId}`];
         if (!pick || pick.status === 'open') continue;
         leg.gradeStatus = pick.status;
         leg.ft = pick.ft || leg.score || '';
@@ -911,6 +929,124 @@ export function createBanker(options = {}) {
     return placedAll;
   }
 
+  /**
+   * NerdyTips Ladder (S29): nested codes, each the top N of the day's ranked NerdyTips legs.
+   * A code whose first game has kicked off is kept as booked. An unstarted code is rebooked when its
+   * legs no longer match the current top N (a leg drifted out of its band or was withdrawn); a code
+   * that cannot be rebooked keeps its last good booking. Nothing fills a short list.
+   */
+  async function commitLadder({ id, ranked, emptyClosest, force = false, confirmEmpty = false }) {
+    const strategy = LADDER_STRATEGY;
+    const slot = 'daily';
+    const key = slotKey(strategy, slot, id);
+    const clock = now();
+    const weekId = weekMonday(parseDay(id));
+    const live = liveRowsForKey(key);
+    const catalogue = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
+    const histories = await ensureFormHistories(clock);
+    const tableRows = await attachMissingTables([...(catalogue || []), ...(ranked || []), ...live.flatMap((row) => row.legs || [])]);
+    const tables = [...(catalogue || []), ...(ranked || []), ...tableRows];
+    const rankOf = new Map((ranked || []).map((leg, index) => [`${leg.eventId}|${leg.market || leg.grade || ''}`, index]));
+    const passed = guardPublishedLegs(filterCodesLegs(ranked || [], { catalogue: tables, histories, now: clock }).legs, { kind: 'pool', catalogue: tables, histories, now: clock });
+    const order = [...passed].sort((a, b) => (rankOf.get(`${a.eventId}|${a.market || a.grade || ''}`) ?? 1e9) - (rankOf.get(`${b.eventId}|${b.market || b.grade || ''}`) ?? 1e9));
+    const groups = ladderGroups(order);
+    if (!groups.length && !confirmEmpty) return [];
+    const wanted = new Map(groups.map((group) => [group.rung, group.legs]));
+    const lockedRows = live.filter((row) => row.seed || slipHasStarted(row, clock));
+    const openRows = live.filter((row) => !(row.seed || slipHasStarted(row, clock)));
+    if (!groups.length && !lockedRows.length) {
+      if (!confirmEmpty && openRows.length) return [];
+      for (const old of openRows) {
+        const row = state.codes[old.code] || old;
+        row.superseded = true;
+        row.readOk = false;
+        forgetBankerCode(strategy, row.code);
+      }
+      if (openRows.length || !(state.order[key] || []).length) {
+        state.order[key] = [];
+        state.empty[key] = { closest: emptyClosest || { match: strategy, reason: 'not enough qualifying games (minimum 5 picks)' }, at: new Date(clock).toISOString() };
+        save();
+      }
+      return [];
+    }
+    const sig = (legs) => (legs || []).map((leg) => `${leg.eventId}|${leg.market || leg.grade || ''}`).sort().join(',');
+    const keep = new Map();
+    for (const row of lockedRows) keep.set(Number(row.rung) || (row.legs || []).length, row);
+    const placedRows = [];
+    const dropped = [];
+    for (const row of openRows) {
+      const rung = Number(row.rung) || (row.legs || []).length;
+      const target = wanted.get(rung);
+      if (!target) { dropped.push(row); continue; }
+      if (!force && (sig(target) === sig(row.legs) || sig(target) === row.targetSig)) { keep.set(rung, row); continue; }
+      dropped.push(row);
+    }
+    // Once a code has started, the day's ranking has lost its early games, so no new code at or below its size is added.
+    const lockedMax = Math.max(0, ...lockedRows.map((row) => Number(row.rung) || (row.legs || []).length));
+    for (const group of groups) {
+      if (keep.has(group.rung)) continue;
+      if (group.rung <= lockedMax) {
+        const previous = openRows.find((row) => (Number(row.rung) || (row.legs || []).length) === group.rung);
+        if (previous) { keep.set(group.rung, previous); const at = dropped.indexOf(previous); if (at >= 0) dropped.splice(at, 1); }
+        continue;
+      }
+      let placed = [];
+      try {
+        const out = await placeAgree(group.legs);
+        placed = Array.isArray(out) ? out : out ? [out] : [];
+      } catch (error) {
+        log.error?.(`[codes] ${strategy} rung ${group.rung}: ${error instanceof Error ? error.message : error}`);
+      }
+      const first = placed[0];
+      if (!first?.code || !(first.legs || []).length) {
+        log.error?.(`[codes] ${strategy} rung ${group.rung}: the share booking did not return a code`);
+        const previous = openRows.find((row) => (Number(row.rung) || (row.legs || []).length) === group.rung);
+        if (previous) { keep.set(group.rung, previous); const at = dropped.indexOf(previous); if (at >= 0) dropped.splice(at, 1); }
+        continue;
+      }
+      const legs = first.legs;
+      state.codes[first.code] = {
+        code: first.code,
+        strategy,
+        slot,
+        week: weekId,
+        day: id,
+        cap: null,
+        part: groups.findIndex((item) => item.rung === group.rung) + 1,
+        rung: group.rung,
+        targetSig: sig(group.legs),
+        frozen: false,
+        seed: false,
+        readOk: true,
+        superseded: false,
+        football: first.football,
+        footballCode: first.footballCode,
+        legs,
+        totalOdds: productOdds(legs),
+        readAt: new Date(clock).toISOString(),
+        firstKick: Math.min(...legs.map((leg) => Number(leg.kickMs) || 0).filter(Boolean)),
+        lastKick: Math.max(...legs.map((leg) => Number(leg.kickMs) || 0).filter(Boolean)),
+      };
+      const previous = openRows.find((row) => (Number(row.rung) || (row.legs || []).length) === group.rung);
+      rememberNotice(state.codes[first.code], previous ? 'rebooked' : 'booked');
+      if (previous) state.codes[previous.code] = { ...(state.codes[previous.code] || previous), replaced: first.code };
+      keep.set(group.rung, state.codes[first.code]);
+      placedRows.push(state.codes[first.code]);
+    }
+    for (const old of dropped) {
+      const row = state.codes[old.code] || old;
+      if (keep.get(Number(row.rung) || (row.legs || []).length)?.code === row.code) continue;
+      row.superseded = true;
+      row.readOk = false;
+      forgetBankerCode(strategy, row.code);
+    }
+    const final = [...keep.entries()].sort((a, b) => a[0] - b[0]).map(([, row]) => row.code);
+    state.order[key] = final;
+    if (final.length) delete state.empty[key];
+    save();
+    return placedRows;
+  }
+
   async function bookSlot(strategy, slot, id, fromMs, toMs, opts = {}) {
     if (!bookEnabled || !request) return;
     if (strategy === 'outsidebox') return bookOutsideBox(slot, id, fromMs, toMs);
@@ -1036,7 +1172,7 @@ export function createBanker(options = {}) {
     const packedFirst = (row) => (isPackedDaily(row?.strategy) || row?.strategy === AGREE_STRATEGY || row?.strategy === STATS_STRATEGY ? 0 : 1);
     const rows = Object.values(state.codes || {}).slice().sort((a, b) => packedFirst(a) - packedFirst(b));
     for (const row of rows) {
-      if (!row?.readOk || row.superseded || row.seed || row.strategy === 'outsidebox') continue;
+      if (!row?.readOk || row.superseded || row.seed || row.strategy === 'outsidebox' || row.strategy === LADDER_STRATEGY) continue;
       const id = row.slot === 'week' ? row.week : row.day;
       if (!id) continue;
       const key = slotKey(row.strategy, row.slot, id);
@@ -1742,7 +1878,7 @@ export function createBanker(options = {}) {
     const priceOf = (event, market) => extraPriceOf(event, market);
     const combined = [];
     for (const row of SHIPPED_EXTRA) {
-      if (row.id === 'safety') continue;
+      if (row.id === 'safety' || row.id === LADDER_STRATEGY) continue;
       let picked;
       let board = fixtures;
       if (row.id === NT_STRATEGY) {
@@ -1757,12 +1893,25 @@ export function createBanker(options = {}) {
         board = fixtures.filter((event) => prepared.tips.has(event.eventId));
         try {
           picked = pickStrategy(row.id, board, indexes, { now: clock, requireOdds: true, priceOf, keepSkipped: true, nerdy: prepared });
-          picked.picks = (picked.picks || []).slice(0, NT_MAX_LEGS);
           logOnce(`[codes] nerdytips ${id}: ${prepared.rows ?? '?'} rows, ${prepared.tipped ?? '?'} with a tip, ${prepared.tips.size} matched to a fixture, ${picked.picks.length} pass the rules`);
           logLegDrops('nerdytips', 'skip', (picked.skipped || []).map((row) => row.event), (event) => (picked.skipped.find((row) => row.event === event)?.reason || 'did not fit'));
         } catch (error) {
           log.error?.(`[codes] ${row.id}: ${error instanceof Error ? error.message : error}`);
           picked = { picks: [], skipped: [], notes: [] };
+        }
+        // The ladder ranks the same qualifying NerdyTips legs (NerdyTips 50 caps at 50 just below).
+        const ladderPool = rankLadder(picked.picks || []);
+        picked.picks = (picked.picks || []).slice(0, NT_MAX_LEGS);
+        try {
+          await commitLadder({
+            id,
+            ranked: ladderPool,
+            emptyClosest: { match: strategyById(LADDER_STRATEGY)?.name || LADDER_STRATEGY, reason: extraSkipWhy(picked, 'NerdyTips Ladder') },
+            force: Boolean(opts.force),
+            confirmEmpty: prepared.tips.size > 0,
+          });
+        } catch (error) {
+          log.error?.(`[codes] ${LADDER_STRATEGY}: ${error instanceof Error ? error.message : error}`);
         }
         await bookPackedDaily(row.id, id, picked.picks || [], extraSkipWhy(picked, row.name), { ...opts, confirmEmpty: prepared.tips.size > 0 });
         continue;

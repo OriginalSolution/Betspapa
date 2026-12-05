@@ -12,6 +12,7 @@ import { labelFor } from './occurrence.mjs';
 import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
 import { STANDING_RULE, dcBacksLeader } from './standingsFilter.mjs';
 import { sideAllowed } from './strongerSide.mjs';
+import { LADDER_FIRST, LADDER_MAX, LADDER_STEP } from './nerdyLadder.mjs';
 import { NT_KICK_MARGIN_MS, NT_O25_MIN_ODDS, NT_O25_MAX_ODDS, NT_O25_MIN_SOT, NT_O25_MIN_BTTS, NT_MIN_VENUE_GAMES, NT_MAX_LEGS } from './nerdyTips.mjs';
 
 export const EXTRA_PART = 50;
@@ -38,6 +39,7 @@ export const EXTRA_STRATEGIES = [
   { id: 'similar', code: 'S26', name: 'Similar opponents', week: false },
   { id: 'handicap', code: 'S27', name: 'Handicap balance', week: false },
   { id: 'nerdytips', code: 'S28', name: 'NerdyTips 50', week: false },
+  { id: 'nerdyladder', code: 'S29', name: 'NerdyTips Ladder', week: false },
 ];
 
 export const EXTRA_BY_ID = new Map(EXTRA_STRATEGIES.map((row) => [row.id, row]));
@@ -62,6 +64,7 @@ export const SHIPPED_EXTRA = [
   { id: 'similar', code: 'S26', name: 'Similar opponents', week: false },
   { id: 'handicap', code: 'S27', name: 'Handicap balance', week: false },
   { id: 'nerdytips', code: 'S28', name: 'NerdyTips 50', week: false },
+  { id: 'nerdyladder', code: 'S29', name: 'NerdyTips Ladder', week: false },
 ];
 export const SHIPPED_EXTRA_IDS = SHIPPED_EXTRA.map((row) => row.id);
 export const SAFETY_PARENTS = ['fortress', 'lategoals', 'youth'];
@@ -2154,6 +2157,19 @@ export function rulesForExtra(id) {
       `Under 2.5 tips are never booked. Over 2.5 is booked only at 1.20–1.50 when, from current-season league games on Sportradar (at least ${NT_MIN_VENUE_GAMES} home games for the home side and ${NT_MIN_VENUE_GAMES} away games for the away side), expected match shots on target is ${NT_O25_MIN_SOT} or more, the two sides’ both-teams-scored rate averages ${Math.round(NT_O25_MIN_BTTS * 100)}% or more, and their last 6 games averaged at least 2 in 3 over 2.5. With no shots-on-target data the Over leg is skipped.`,
       `Up to ${NT_MAX_LEGS} legs a day. The next day’s list is read from 21:00 GMT and the code is refreshed through the day: a leg that drifts out of its band or is withdrawn is rebooked before the first kick-off.`,
       pack,
+    ];
+  }
+  if (id === 'nerdyladder') {
+    return [
+      standing,
+      form,
+      minSlip,
+      `NerdyTips Ladder books the same NerdyTips tips as NerdyTips 50, through the same rules, ranked best first and booked as nested codes: the top ${LADDER_FIRST}, top ${LADDER_FIRST + LADDER_STEP}, and so on in steps of ${LADDER_STEP} up to the top ${LADDER_MAX}. Each code has its own copy button, and every smaller code is inside the bigger ones.`,
+      'Ranking: first the tips with 10/10 confidence priced 1.20–1.30, then the Bankers (9/10 and above), then the rest by confidence and then the lower price. Ties go to the earlier kick-off.',
+      `If only a few tips pass the rules, only the codes that fit are booked: the largest step that fits, plus one code of every qualifying tip when the count is not a multiple of ${LADDER_STEP}. Nothing else fills a gap, and with fewer than 5 qualifying tips there is no code that day.`,
+      'Every leg sits in its market’s published odds band under the 1.50 cap, DC12 is never booked, and Under 2.5 and handicap tips are skipped. Over 2.5 needs the shots-on-target gate (1.20–1.50, expected shots on target 8.9 or more, both-teams-scored 56% or more, last 6 games over 2.5 at least 2 in 3). Youth, reserve and women’s sides, and games kicking off within 15 minutes, are skipped.',
+      'The next day’s codes are read from 21:00 GMT and refreshed through the day: a code whose leg drifts out of its band or is withdrawn is rebooked before the first kick-off. Once a code’s first game kicks off it stays as booked.',
+      'On 2026 NerdyTips history the 10/10 tips at 1.20–1.30 hit 80.7% (586 picks) and the Bankers 75.5% (1,334 picks) through these rules. No rule reached 90%, so the bigger codes carry more risk with every extra tip. Results are graded every day.',
     ];
   }
   if (id === 'handicap') {

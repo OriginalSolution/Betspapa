@@ -29,6 +29,8 @@ export type CodePart = {
   code: string;
   cap: number | null;
   tier?: string;
+  /** NerdyTips Ladder: this code holds the top N tips. */
+  rung?: number;
   legs: CodeLeg[];
   legCount: number;
   totalOdds: number;

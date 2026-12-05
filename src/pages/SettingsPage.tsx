@@ -607,6 +607,7 @@ const BANKER = [
   { id: 'similar', label: 'Similar opponents' },
   { id: 'handicap', label: 'Handicap balance' },
   { id: 'nerdytips', label: isPlayStoreBuild() ? 'Expert 50' : 'NerdyTips 50' },
+  { id: 'nerdyladder', label: isPlayStoreBuild() ? 'Expert Ladder' : 'NerdyTips Ladder' },
 ];
 
 const MASTER_ALERTS = [

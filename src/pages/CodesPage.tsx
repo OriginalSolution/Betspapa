@@ -128,7 +128,7 @@ function PartBlock({ part, warning, index, total }: { part: CodePart; warning: s
     <article className="code-part">
       <header>
         <div>
-          <p>Part {index + 1} of {total}{part.tier ? ` · ${playShotTier(part.tier)}` : ''}{part.cap ? ` · cap ${part.cap.toFixed(2)}` : ''}</p>
+          <p>{part.rung ? `Top ${part.rung} tips` : `Part ${index + 1} of ${total}`}{part.tier ? ` · ${playShotTier(part.tier)}` : ''}{part.cap ? ` · cap ${part.cap.toFixed(2)}` : ''}</p>
         </div>
         {open ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />}
       </header>
@@ -140,6 +140,30 @@ function PartBlock({ part, warning, index, total }: { part: CodePart; warning: s
       <Risk part={part} warning={warning} />
       <p className="code-read">{readbackLine(part)}{part.readAt ? ` · price at ${gmtClock(part.readAt)} GMT` : ''}</p>
       {mixText(part.mix) && <p className="code-mix">{mixText(part.mix)}</p>}
+    </article>
+  );
+}
+
+/** NerdyTips Ladder: one card, one line per nested code (top 10, top 15, ...), each with its own copy button. */
+function LadderCard({ item, slot, warning }: { item: CodeStrategy; slot: CodeSlot; warning: string }) {
+  const parts = [...slot.parts].sort((a, b) => (a.rung || a.legCount) - (b.rung || b.legCount));
+  const biggest = parts[parts.length - 1];
+  return (
+    <article className="code-card">
+      <Link to={`/codes/${item.id}`} className="code-card-main">
+        <i>{item.code}</i>
+        <div>
+          <strong>{playCodeLabel(item.name)}</strong>
+          {biggest && <span>{parts.length} {parts.length === 1 ? 'code' : 'codes'} · top {parts[0].legCount} to top {biggest.legCount} tips</span>}
+        </div>
+      </Link>
+      {parts.map((part) => (
+        <div className="code-today" key={part.code}>
+          <span title={oddsTitle(part.totalOdds)}>Top {part.rung || part.legCount} · {part.legCount} legs · {oddsText(part.totalOdds)}{part.status === 'lost' ? ` · lost (${part.settled} of ${part.legCount} settled)` : part.status === 'won' ? ' · won' : ''}</span>
+          {canSeeCode(part.code, part.firstKick) ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />}
+        </div>
+      ))}
+      {parts.some((part) => part.highRisk) && <p className="code-risk code-risk-tight"><span>{parts[0].highRiskWhy}. {warning}</span></p>}
     </article>
   );
 }
@@ -286,7 +310,14 @@ export function CodesPage() {
   }
 
   if (strategy && data) {
-    const week = detailSlot(data, strategy);
+    const detail = detailSlot(data, strategy);
+    // Ladder codes are nested, so the page shows the latest day's codes and the legs once (the biggest code holds them all).
+    const ladderDay = strategy.id === 'nerdyladder'
+      ? [...data.days].reverse().find((iso) => (data.dailies[iso]?.[strategy.id]?.parts || []).length > 0)
+      : '';
+    const ladderParts = ladderDay ? [...(data.dailies[ladderDay]?.[strategy.id]?.parts || [])].sort((a, b) => (a.rung || a.legCount) - (b.rung || b.legCount)) : [];
+    const week: CodeSlot = ladderDay ? { parts: ladderParts, empty: '' } : detail;
+    const legParts = ladderDay ? ladderParts.slice(-1) : week.parts;
     return (
       <div className="codes">
         <p className="code-family">{strategy.code} · {data.week.label}</p>
@@ -303,8 +334,8 @@ export function CodesPage() {
         ))}
         {week.parts[0] && (
           <section className="code-legs">
-            <h2>Legs {week.parts.reduce((sum, part) => sum + part.legCount, 0)}</h2>
-            {week.parts.flatMap((part) => part.legs).filter((leg) => !codeLegHidden(lists, leg)).map((leg) => (
+            <h2>Legs {legParts.reduce((sum, part) => sum + part.legCount, 0)}</h2>
+            {legParts.flatMap((part) => part.legs).filter((leg) => !codeLegHidden(lists, leg)).map((leg) => (
               <div className="code-leg" key={`${leg.eventId}-${leg.label}`}>
                 <time>{gmtClock(leg.kickoff)}</time>
                 <div>
@@ -501,6 +532,7 @@ export function CodesPage() {
           })}
           {dailyRegular.length > 0 && dailyMaster.length > 0 && <h2 className="code-section-title">Strategies</h2>}
           {dailyRegular.map(({ strategy: item, slot }) => {
+            if (item.id === 'nerdyladder') return <LadderCard key={item.id} item={item} slot={slot} warning={data.warning} />;
             const part = slot.parts[0];
             return (
               <article className="code-card" key={item.id}>

@@ -16,6 +16,7 @@ const BOOKMAKER_NAME = /\b(?:sportybet|football\.com|msport|betika|betpawa|betwa
 export function withoutSourceBrand(text: string): string {
   return text
     .replace(/\bNerdyTips\s+50\b/g, 'Expert 50')
+    .replace(/\bNerdyTips\s+Ladder\b/g, 'Expert Ladder')
     .replace(/\bNerdyTips[’']\s*/g, 'the experts’ ')
     .replace(/\bNerdyTips\b/gi, 'expert');
 }
