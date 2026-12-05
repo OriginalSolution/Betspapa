@@ -1,22 +1,25 @@
 # Betspapa hand-off
 
-Last updated **5 Dec 2026, about 07:10 GMT (NerdyTips S28–S34, see §5.4)** (Africa/Accra). Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
+Last updated **5 Dec 2026, about 18:30 GMT (Africa/Accra)**. Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
 
 **Owner:** Riddim Boss. Repo: [OriginalSolution/Betspapa](https://github.com/OriginalSolution/Betspapa), branch `main`. Ready pull requests are merged with a **merge commit**, without asking, once CI is green. Never squash. Keep this file updated in every change that alters behaviour, versions, workflows, or rules.
 
-## 0. Current state (3 Dec 2026)
+## 0. Current state (5 Dec 2026, evening)
 
 | Thing | State |
 | --- | --- |
-| `main` | Source version **0.4.60**, versionCode **83** (Play build without ads or billing). See `android/app/build.gradle` and `src/lib/appVersion.ts`. |
-| Live web | [betspapa.com](https://betspapa.com) on GitHub Pages, built from `main` by `pages.yml`. Includes #245–#248 and #244. |
-| Live API | [api.betspapa.com](https://api.betspapa.com) (Render `srv-dbr5crdckfvc73d8i51g`), auto-deploys `main`. `/api/health` returns `ok`, `mode: live`. After a deploy the first `/api/codes` can take close to a minute (about 1.1 MB). |
+| `main` | Source version **0.4.60**, versionCode **83** (Play build without ads or billing). See `android/app/build.gradle` and `src/lib/appVersion.ts`. Tip of `main` at the start of this update: `57a261929b681b5ffa333fd69b312e29a5910f3b` (merge of #282, 5 Dec 2026, 07:23 GMT). |
+| Live web | [betspapa.com](https://betspapa.com) on GitHub Pages, built from `main` by `pages.yml`. |
+| Live API | [api.betspapa.com](https://api.betspapa.com) (Render service `srv-dbr5crdckfvc73d8i51g`, auto-deploys `main`). Live deploy at the start of this update: `dep-dc9ro20ae00c73dav43g` on `57a2619`, status **live** (finished 07:24 GMT). Paid Starter, Virginia, does not sleep. After a deploy the fixture catalogue is empty for about 5–10 minutes (SportyBet rate-limits the fresh cache); the first `/api/codes` can also be slow (payload is several MB). |
+| Health (checked 5 Dec 2026, 18:22 GMT) | `GET /api/health` → `ok`, `mode: live`, `push: true`, 109 devices. `nerdytips`: `configured: true`, `reachable: true`, probe 200, **644 of 644 tips unlocked**, `lastPull` 17:48:17 GMT. Guardian is `attention` because some non-NerdyTips slips still list kicked-off legs. Disk 77% used (228 MB free of 973 MB). Next Codes read was 19:00 GMT; the next day's NerdyTips list is pulled at **21:00 GMT**. |
 | Latest GitHub release | **v0.4.58** (2 Dec 2026, 19:57 GMT), asset `betspapa-0.4.58.apk` (about 30 MB). 0.4.59 and 0.4.60 have no GitHub tag or sideload release. |
-| Play | **0.4.60** (versionCode 83) submitted for production review on 3 Dec 2026 at about 12:18 GMT. Internal testing is also on 0.4.60. See §11. |
-| Open PRs | None. #137 and #160 were closed on 3 Dec 2026 as superseded (their useful parts are in #258). |
-| Monitor | Scheduled workflow green on 3 Dec. Red runs on 28 Nov–1 Dec were guardian "attention" (MSport/Betika codes missing), not code faults. |
+| Play | **0.4.60** (versionCode 83) submitted for production review on 3 Dec 2026 at about 12:18 GMT, Console account **MEDIT USA LTD**. Internal testing is also on 0.4.60. A daily check of the Medit inbox and Play Console around 08:00 GMT was agreed on 3–4 Dec; message the owner only if Google approves, rejects or flags the app; stop once it is live, or on **17 Dec 2026** if there is still no decision. The 5 Dec morning check (about 08:09 GMT, recorded in the handover brief; this update did not re-open the Console) still had the production release in review with no decision. See §11. |
+| Open PRs | None at the start of this update (#272–#282 all merged on 5 Dec). |
+| Tonight | Do not push to `main` after **20:45 GMT** on a day that needs the 21:00 GMT NerdyTips pull: a redeploy wipes the fixture cache and SportyBet then rate-limits the server. |
 
-What changed on 3 Dec (PRs #245–#248, #244): the Download page resolves the latest APK from GitHub; deep links such as `/picks` return 200 on Pages; the Codes tab shows a loading skeleton and cards for strategies that have no code yet; crests are painted on tier slips by the API and leg crests are preferred on first paint; and S27 Handicap balance (0.4.59) is on `main`.
+What landed on 5 Dec (PRs #272–#282): the NerdyTips family (S28–S34) is live, the subscriber login is on the server, booking bugs from the first morning are fixed, and selection for those codes now follows the league-index research, with only the top-5 / bottom-3 matchup rule kept. Details in §5.1–§5.4 and §8.
+
+Copies of this file and the research notes also live on the shared box at `/home/box/shared/betspapa-handoff/` (readable by every bot) and in this bot's store at `/cursor/stores/store-8d08c40b-b3ae-45ae-a1d9-95f9c45ea233/betspapa-handoff/`. See **Where things live**.
 
 ## 1. Product and repo layout
 
@@ -182,7 +185,7 @@ Validation on 28 Nov 2026: Brentford 4–0 Everton (23 Nov) came out 4 and 2, ma
 
 On the morning of 28 Nov 2026 the Under 4.5 week codes were `BT5S0T` (50) and `F5D5JW` (38), and the 1.29+ codes were `F8CVPR` (50) and `DA0SHC` (29). Shots Outside Box had 104 priced fixtures and no line both teams reached at 8/10, so no share code was posted. Those codes change at the next booking. Read `GET /api/codes` rather than this paragraph.
 
-### All Codes strategies (generated from the live `/api/codes` on 3 Dec 2026)
+### All Codes strategies (S1–S27 from the 3 Dec 2026 `/api/codes` snapshot; S28–S34 updated 5 Dec 2026)
 
 The strategy-specific rules are in the table. Common to all: standing table rule (no top-5 v top-5, no bottom-3 v bottom-3; DC only for the side higher on an official table), form rule (the backed team has not lost 3 or more of its last 5), slips of 5 to 50 picks (fewer than 5 qualifying games means no slip is published), a match never twice on one slip, 1.50 hard cap. Codes are published in parts of at most 50 picks, each with its own Copy button. Desks are SportyBet and Football.com only. The live source of truth is the `rules` array of each strategy in `GET /api/codes`; the Codes tab also shows it.
 
@@ -215,9 +218,13 @@ The strategy-specific rules are in the table. Common to all: standing table rule
 | `home2plus` | S25 | Home win or 2+ | Home win or 2+ looks at the home side’s team total Under 2.5 (SportyBet market 19, specifier total=2.5). That price must be 1.32 or more, so the home side is not strongly expected to score 3 or more. If the away side’s price to score (team-to-score Over 0.5) is over 1.70, the Home 2UP win is booked (market 60100). If 2UP is not offered or is priced under 1.18, the Home win is booked instead. If the away side’s price to score is under 1.30, match Over 2.5 is booked. Any other priced case books Home 2+ — the home … |
 | `similar` | S26 | Similar opponents | Similar opponents rates each side on its results against teams of similar strength to today’s opponent: official or reconstructed league table position within 3 places, and/or last-5 form points within 2 points. Only the same competition is used, in the current season. If that sample is under 4 games, last season against similarly placed or similarly in-form sides is added. Each similar-opponent record has win/draw/loss rate, points per game, goals for and against per game, both-teams-to-score rate, and Over 2.5 … |
 | `handicap` | S27 | Handicap balance | Handicap balance reads SportyBet’s European handicap (market 14): Home (1:0), specifier hcp=1:0, and Away (0:1), specifier hcp=0:1. Each side is given a one-goal start in turn. When both prices sit within 1.40–1.60, neither side is trusted to win on its own, and the game is read as open for goals. If market 14 is not offered, the same bets are read from double chance 1X and X2 plus 0.02, because SportyBet prices the handicap about 0.02 above them. GG or Over 1.5 is then chosen from each side’s last 10 finished … |
-| `nerdytips` | S28 | NerdyTips 50 (Play: Expert 50) | NerdyTips’ own best tip per match, from the owner’s subscriber login, ranked by NerdyTips confidence, top 50 that pass every rule; no padding from any other source. Odds band per market under the 1.50 cap; never DC12; stronger team (higher on the table) for team to score / 2+ / DNB / 1X / X2, skipped with no table; no youth, reserve, II/B or women; nothing within 15 minutes of kick-off. Under 2.5 never booked. Over 2.5 only at 1.20–1.50 with the Sportradar shots-on-target gate (see §5.1). Login is set on Render (5 Dec 2026); the session cookie is persisted under `ENGINE_DATA_DIR`. |
-| `nerdyladder` | S29 | NerdyTips Ladder (Play: Expert Ladder) | The same NerdyTips tips and the same rules as S28, ranked best first (1: 10/10 confidence priced 1.20–1.30; 2: Bankers, 9/10+; 3: the rest by confidence, then the lower price; ties by kick-off) and booked as **nested** codes: the top 10, 15, 20, … 50. With K qualifying tips: every step up to the largest step ≤ K, plus one code of K when K is not a multiple of 5 (5–9 tips: one code of K; under 5: none). No padding. One card in the Codes tab, one line and one copy button per code. See §5.2. |
-| `nerdytreble` | S30 | NerdyTips Treble (Play: Bankers Treble) | Daily 3-leg accumulator (owner-approved 5 Dec 2026, the one Codes slip allowed under the 5-pick floor): the top 3 NerdyTips Bankers (9/10+) that pass every S28 rule, ranked by confidence, then the lower price, then kick-off. Fewer than 3 qualifying Bankers: nothing is published, nothing pads. See §5.3. |
+| `nerdytips` | S28 | NerdyTips 50 (Play: Expert 50) | Daily best 50 from the owner’s NerdyTips subscriber feed, ranked by the league-index score (§5.4). The **only** standing Betspapa rule on this family is no top-5 v top-5 and no bottom-3 v bottom-3 when the table is known. No padding. Login is set on Render (5 Dec 2026); the session cookie is persisted under `ENGINE_DATA_DIR`. See §5.1 and §5.4. |
+| `nerdyladder` | S29 | NerdyTips Ladder (Play: Expert Ladder) | The same scored pool as S28, booked as **nested** codes: top 10, 15, 20, … 50. With K qualifying tips: every step up to the largest step ≤ K, plus one code of K when K is not a multiple of 5 (5–9 tips: one code of K; under 5: none). No padding. One card, one copy button per code. See §5.2 and §5.4. |
+| `nerdytreble` | S30 | NerdyTips Treble (Play: Bankers Treble) | Daily 3-leg accumulator from the same scored pool: the top 3 by league-index score (the earlier Bankers-only 9/10+ rule was superseded by the 5 Dec family policy). Fewer than 3 qualifying tips: nothing is published, nothing pads. The one Codes slip allowed under the 5-pick floor. See §5.3 and §5.4. |
+| `nerdyasc` | S31 | NerdyTips Ascending (Play: Expert Ascending) | Today’s NerdyTips tips at **1.45 or lower**, one tip per match, lowest odds first, up to 50 legs. Same matchup exclusion as the rest of the family. See §5.4. |
+| `nerdydesc` | S32 | NerdyTips Descending (Play: Expert Descending) | Same pool and 1.45 cap as S31, highest odds first, up to 50 legs. See §5.4. |
+| `nerdyconf` | S33 | NerdyTips Confidence (Play: Expert Confidence) | Same pool and 1.45 cap as S31, highest NerdyTips confidence first (tie: lower odds), up to 50 legs. See §5.4. |
+| `nerdycombo` | S34 | NerdyTips Combos (Play: Expert Combos) | Independent codes, each a NerdyTips All Matches filter (market × sort × order), every leg at 1.45 or lower, one tip per match, up to 50. Combinations with under 5 legs or the same legs as another code are skipped. Current set: Total Goals by trust (highest first), Total Goals lowest odds first, Total Goals highest odds first, BTTS by trust, 1X2 by trust, 1X2 lowest odds first, Double chance by trust. See §5.4. |
 
 **S26 Similar opponents** (`similar`, PR #243): books from how each side fared against opponents like today's opponent. See its `rules` in `/api/codes`.
 
@@ -229,13 +236,19 @@ The strategy-specific rules are in the table. Common to all: standing table rule
 
 **Source and access.** `server/nerdyTips.mjs` logs in to https://nerdytips.com/login. The form is posted as XHR (`X-Requested-With`, `Accept: application/json`) with fields `username`, `password`, `_csrf`, and `remember=1`. The response is JSON: `{ok:true}` starts the session cookie `nt_sess`; `{ok:false,error}` is a rejected login; `{ok:false,device_blocked:true}` means the account is at its device limit. Cookie `tz_offset_v2=0` keeps kick-offs in UTC/GMT. The day’s list is `/all-matches?d=0` (today) or `?d=1` (tomorrow, used from 21:00 GMT) plus the lazy groups at `/all-matches/rows?d=N&g=…`. Each match’s screen-reader line is `… Best tip: X, odds Y, confidence Z/10.` Without a subscriber session only a handful of tips are unlocked (14 of 213 on 4 Dec 2026). No API exists; there is no captcha on the form.
 
-**Secrets (names only).** Render env on `srv-dbr5crdckfvc73d8i51g`: `NERDYTIPS_USERNAME`, `NERDYTIPS_PASSWORD`. Set on Render as of 5 Dec 2026. Never in the repo, chat, logs or GitHub. The code never logs them; errors never include them. Do not log in to NerdyTips from the build box: that would use a device slot the server needs.
+**Secrets (names only).** Render env on `srv-dbr5crdckfvc73d8i51g`: `NERDYTIPS_USERNAME`, `NERDYTIPS_PASSWORD`. Set on Render as of 5 Dec 2026. The live username is `bossit167` (Premium until 13 May 2027). The password lives only in the Render env (length 11); never write it down, never print it, never put it in this file, the repo, chat, logs or GitHub. The code never logs it; errors never include it.
+
+**Do not log in to NerdyTips from the build box** once the server holds the device slot. **Never call a reset-devices endpoint.**
+
+**Public history (no login).** Daily CSVs and a per-match file are at [https://nerdytips.com/public/downloads/](https://nerdytips.com/public/downloads/). Daily files go back to May 2021. The per-match file used for the league index covers January 2024–3 Dec 2026 (198,134 settled matches). The All Matches page on the site itself only goes three days back.
 
 **Session and device limit.** After a successful login the cookie jar (including `nt_sess`) is written to `$ENGINE_DATA_DIR/nerdytips-session.json` (cookies and timestamps only, never the password). A restart or redeploy loads that file and reuses the session; a fresh login is attempted only if the saved session is missing or no longer unlocks at least a third of the tips, and then only once per pull. If the login JSON says `device_blocked`, the server logs `[codes] nerdytips device limit reached; not retrying and not resetting devices`, sets `nerdytips.note` to that effect, and does not log in again for 6 hours. It never calls a reset-devices endpoint.
 
 **Switch-on.** The env vars were added on Render on 5 Dec 2026 and the API redeployed (`dep-dc9pedflk1mc7382hjt0`). The first pull at 04:49 GMT unlocked 622 of 622 tips (`configured: true`, public probe 200). A later Codes tick matches each tip to a SportyBet Ghana fixture (kick-off within 65 minutes and team names alike), applies the rules, and books up to 50 legs through the shared Codes path (`ensureExtraStrategies` → `bookPackedDaily` → `commitPacked`): SportyBet and Football.com no-login share endpoints only, read back, 50-pick parts with copy buttons, drift rebooks, codes persisted in `banker/state.json`, graded by the Results tracker like the other dailies. If fewer than 5 legs qualify, no slip is published (shared Codes minimum). If the env vars are removed, S28 does nothing again: no NerdyTips request apart from a public reachability GET of `/login` every 6 hours, no booking, and a `[codes] nerdytips login missing` log line at most once an hour.
 
-**Over 2.5 gate (constants in `server/nerdyTips.mjs`).** `NT_O25_MIN_ODDS` 1.20, `NT_O25_MAX_ODDS` 1.50 (the published over25 band 1.20–1.49 still applies), `NT_O25_MIN_SOT` 8.9, `NT_O25_MIN_BTTS` 0.56, `NT_O25_MIN_LAST6` 2/3, `NT_MIN_VENUE_GAMES` 6. Data: Sportradar `stats_team_lastx/{uid}/30` for both teams, current league season = the most frequent non-cup season in each side’s last 30 (both must match), then `match_detailsextended/{matchId}` stat 125 (shots on target) for the home side’s home games and the away side’s away games. Expected SOT = (home SOT for at home + away SOT against away)/2 + (away SOT for away + home SOT against at home)/2. BTTS = mean of both sides’ season BTTS share; last 6 = mean of both sides’ Over 2.5 share in their last 6 season games. Missing data skips the Over leg. Under 2.5 is never booked: no Under rule beat break-even in the 4 Dec 2026 backtest (14,814 matches, 22 European leagues; Over rule 73.7% on 152 validation picks).
+**Selection policy.** Since the owner’s 5 Dec instruction, S28 (and S29–S34) no longer use the old Codes standing rules. The only standing rule inside this family is the top-5 / bottom-3 exclusion. Scoring, qualification and ranking are in §5.4. Practical limits stay: a market SportyBet Ghana prices, a match that has not started and is not within 15 minutes of kick-off, booked only through the no-login Ghana share endpoints, and read back. Under 5 qualifying tips: no slip.
+
+**Over 2.5 gate (constants still in `server/nerdyTips.mjs`; applies to the *other* Codes strategies, not to S28–S34).** The Over 2.5 Sportradar gate call was removed from the NerdyTips `prepare()` path in #281. For every non-NerdyTips strategy the Over 2.5 rule is unchanged: `NT_O25_MIN_ODDS` 1.20, `NT_O25_MAX_ODDS` 1.50 (the published over25 band 1.20–1.49 still applies), `NT_O25_MIN_SOT` 8.9, `NT_O25_MIN_BTTS` 0.56, `NT_O25_MIN_LAST6` 2/3, `NT_MIN_VENUE_GAMES` 6. Data: Sportradar `stats_team_lastx/{uid}/30` for both teams, current league season = the most frequent non-cup season in each side’s last 30 (both must match), then `match_detailsextended/{matchId}` stat 125 (shots on target) for the home side’s home games and the away side’s away games. Expected SOT = (home SOT for at home + away SOT against away)/2 + (away SOT for away + home SOT against at home)/2. BTTS = mean of both sides’ season BTTS share; last 6 = mean of both sides’ Over 2.5 share in their last 6 season games. Missing data skips the Over leg. Under 2.5 is never booked: no Under rule beat break-even in the 4 Dec 2026 backtest (14,814 matches, 22 European leagues; Over rule 73.7% on 152 validation picks).
 
 **Debug.** `GET https://api.betspapa.com/api/health` → `nerdytips`: `configured` (login present, never the values), `reachable` / `probeStatus` (public GET of nerdytips.com/login from Render), `lastPull`, `tips`, `unlocked` (should be most of `tips` once logged in), `note` (`nerdytips login missing`, `nerdytips device limit reached`, `nerdytips login did not unlock the tips`, or a pull error). `GET /api/codes` → strategy `nerdytips` legs, codes and `rules`. Render logs: search `[codes] nerdytips` (a successful pull logs `nerdytips pulled N unlocked tips of M`; a failed share book logs `nerdytips book: the share booking did not return a code` and `share booking failed (N legs): …`). **Share booking cause and drop logging (5 Dec 2026).** Every extra strategy S11–S28 returned “share booking did not return a code” because `placeAgree` (server/banker.mjs) matched the read-back to the booked legs on `eventId|marketId`, but pick legs from `pickShape` carry only a market name (`home`, `over15`…); the desk ids come from `toSelection`. Every leg looked “missing”, the kept list was empty, and the slip was dropped without a log line. Fixed: the match uses the real selection (`selectionKey` of `toSelection(leg)`). The read-back is also iterative now (up to 5 rounds per part): legs that are closed, suspended or whose read-back price leaves the band are removed one by one and the rest are rebooked until the slip is clean or falls under 5 legs; the football code is taken from the final read-back. New per-leg Render log lines, all prefixed `[codes]`: `nerdytips <day>: N rows, N with a tip, N matched to a fixture, N pass the rules`; `nerdytips skip <match>: <reason>`; `<strategy> <slot> <id>: N legs offered, M kept by the standing rules` followed by `rule drop (standings | last-5 form | odds band | guard) <match [market @odds]>: <reason>`; `share drop <match>: <reason>` (desk refusals); `read-back drop <match>: closed or suspended… | read-back price X left the band`; `share booking failed (N legs): <why>`. Regression tests: `server/placeAgree.test.mjs` (fails on the old code). Tests: `node --test server/nerdyTips.test.mjs server/placeAgree.test.mjs`. Blacklist: filtered per phone, as with the other codes (the server has no blacklist).
 
@@ -243,7 +256,7 @@ The strategy-specific rules are in the table. Common to all: standing table rule
 
 **What it is.** Daily only, no week code. Built 5 Dec 2026 at the owner's request ("book me my 10, 15, 20 … 50 tips … everyday") from the NerdyTips history study (`/workspace/nt1204/nerdytips_data_map.md` on the build box: 10/10 tips priced 1.20–1.30 hit 80.7% on 586 picks in 2026, Bankers 75.5% on 1,334; no rule reached 90%). Nothing is claimed beyond those rates; the rules text in the app says so.
 
-**Source and rules.** It reuses S28's feed and picker unchanged (`createNerdyFeed(...).prepare` → `pickStrategy('nerdytips', …)` in `ensureExtraStrategies`), so every leg passes the S28 rules: odds band per market under the 1.50 cap, never DC12, stronger team for team to score / DNB / 1X / X2, no top-5 v top-5 or bottom-3 v bottom-3, no youth / reserve / women, 15-minute kick-off margin, last-5 form rule, Over 2.5 gate (1.20–1.50, SOT ≥ 8.9, BTTS ≥ 56%, last-6 Over ≥ 2/3, 6+ venue games), Unders dropped, no handicaps. The ladder passes the same Codes filters as S28 (`filterCodesLegs` + `guardPublishedLegs`) **before** it ranks and cuts, so the top N is N tips that all passed. The server's NerdyTips session is used; never log in to NerdyTips from the build box and never call reset-devices (see §5.1).
+**Source and rules.** It reuses S28's feed (`createNerdyFeed(...).prepare` in `ensureExtraStrategies`) and the **family policy in §5.4**: league-index score, qualify at ≥ 0.68 and price > 1.05, only the top-5 / bottom-3 exclusion as a standing rule, `free` / `freeCap` so desk booking does not re-apply the normal odds bands. The ladder then ranks and cuts that pool into nested rungs. The server's NerdyTips session is used; never log in to NerdyTips from the build box and never call reset-devices (see §5.1).
 
 **Code layout.** `server/nerdyLadder.mjs` (pure: `rankLadder`, `ladderTier`, `ladderRungs`, `ladderGroups`, `ladderPickKey`) and `commitLadder` in `server/banker.mjs`. Not a packed 50-part strategy: `repackOpenSlots` skips it (it would merge the nested codes), and `ensureExtraStrategies` skips it in the generic loop and books it right after S28's picks are computed. Each booked code is stored as an ordinary `state.codes` row with `strategy: 'nerdyladder'`, `slot: 'daily'`, `day`, `rung: N`, `targetSig` (the signature of the legs it was booked for) and the usual `legs`, `totalOdds`, `football`, `footballCode`. `/api/codes` parts carry `rung`.
 
@@ -261,7 +274,7 @@ The strategy-specific rules are in the table. Common to all: standing table rule
 
 **What it is.** Daily only. Approved by the owner on 5 Dec 2026 ("Yes, add the 3-leg Bankers accumulator"). History (NerdyTips public file, through our rules): about 2.1x total odds, won 49.4% of 174 days in 2026 (ROI +4.4%) and 44.9% of 325 days in 2024–25. It loses about half the time; the rules text in the app says so.
 
-**Rules.** Same feed, picker and Codes filters as S28/S29 (the legs come from the same `pickStrategy('nerdytips')` pass, then `filterCodesLegs` + `guardPublishedLegs` in `commitLadder`). Bankers = confidence ≥ 9/10. `trebleGroups` in `server/nerdyLadder.mjs` takes the top 3 by confidence, then the lower price, then the earlier kick-off; with fewer than 3 it returns nothing (no code, card shows "0 qualified … fewer than 3 Bankers (9/10+) pass the rules").
+**Rules.** Same feed and family policy as S28/S29 (§5.4). `trebleGroups` in `server/nerdyLadder.mjs` takes the top 3 of that scored pool (score, then history ROI, then NerdyTips confidence, then kick-off). The original "Bankers only, 9/10+" rule was superseded on 5 Dec when the owner said the only standing rule is the matchup exclusion and selection must come from the research. With fewer than 3 qualifying tips it returns nothing (no code, no padding). The Play name is still "Bankers Treble".
 
 **The 5-pick exception.** Every other Codes slip has 5–50 picks (`MIN_SLIP_LEGS`). The treble needs 3, so `guardPublishedLegs` / `inspectSlip` take a `minLegs` option (default 5), `placeAgree(group, { minLegs })` passes it to the guard and the read-back loop, and the stored row carries `minLegs: 3` so `slotView` shows it. The treble must stay at 3 legs: if the read-back drops a leg the code is not published (`exact`), and an already-booked unstarted code is kept as it is until a full 3 can be rebooked.
 
@@ -270,7 +283,7 @@ The strategy-specific rules are in the table. Common to all: standing table rule
 **Tests.** `server/nerdyLadder.test.mjs` (trebleGroups, `minLegs` guard, booking and empty states).
 
 
-### 5.4 NerdyTips family policy (6 Dec update: S28–S34, one standing rule)
+### 5.4 NerdyTips family policy (S28–S34, one standing rule)
 
 **Policy (owner, 5 Dec 2026 06:48+).** NerdyTips codes (S28 `nerdytips`, S29 `nerdyladder`, S30 `nerdytreble`, S31 `nerdyasc`, S32 `nerdydesc`, S33 `nerdyconf`, S34 `nerdycombo`) carry **one** standing Betspapa rule: no top-5 v top-5 and no bottom-3 v bottom-3 when the table is known (no table: allowed). All other Betspapa filters (odds band, HARD_CAP, stronger team, form, SOT, Under drop, DC rules) are bypassed through a leg-level `free` flag (`freeCap` 1.45 for S31–S34). Practical limits stay: not kicked off, not within 15 minutes, bookable on SportyBet/Football.com no-login share endpoints, read back.
 
@@ -280,11 +293,63 @@ The strategy-specific rules are in the table. Common to all: standing table rule
 
 **S34 combos.** Replicates the NerdyTips All Matches filters from the public page: `parseNerdyColumns` (server/nerdyTips.mjs) reads each row's `tbm-pickscore | goals | btts | besttip` cells (`data-tt` = pick, trust, odd). `NT_COMBOS` in `server/extraStrategies.mjs` lists the combos; each books as an independent code (`commitLadder({ independent: true })`, `rung` = index, `label` stored). Duplicate leg sets and codes under 5 legs are skipped. The Over 2.5 Sportradar gate call was removed from `prepare()`.
 
-**Honest notes.** Leg hit rates are ~72–77%; a 50-leg code essentially never wins (0 wins 2024–26 in the tested variants). Every market has negative ROI at listed prices. The 1.50/1.70/2.00 cap backtest (`/workspace/nt-ladder/backtest/results.json`) is superseded. No APK built.
+**Honest notes and research findings.** The index was trained on 2024–25 and checked on 2026 (`/workspace/nt1204/league_index/validation.json`, `top_bottom.txt`, `rules.md`). Market base hit rates across all years (NerdyTips listed prices): Over 1.5 about 73%, Under 3.5 72%, home to score 71%, DC 1X 70%, DC X2 67%, home win 65%, Under 2.5 63%, BTTS 63%, Over 2.5 62%, away win 63%, BTTS No 59%, Under 1.5 47%. Every market loses money at those listed prices (ROI about −1% to −7%): there is no free edge, only better and worse hit rates.
+
+League spread inside a market is large (train hit rate, n≥60, confirmed in 2026). Strongest in `top_bottom.txt`: France Ligue 1 Over 1.5 (train 82%, 2026 85%), Ireland Premier Division Under 3.5 (84% / 78%), Germany Bundesliga DC 1X (82% / 73%), Poland I Liga DC 1X (82% / 71%), Romania Liga I Under 3.5 (82% / 71%), Colombia Primera A Under 3.5 (81% / 77%). Weakest: Greece Super League 1 Under 2.5 (47% / 50%), England League Two home win (50% / 62%), Serbia Prva Liga Under 2.5 (51% / 57%), Brazil Paulista A2 Under 2.5 (51% / 49%).
+
+On the 2026 validation set, a ranked top-N by league score hit about 77.5% of legs at 3, 76.6% at 10, 76.0% at 20, 75.3% at 30 and 74.5% at 50, a little better than ranking by NerdyTips confidence alone (about 78.1% / 74.2% / 72.6% / 71.9% / 70.9%). A **50-leg slip won 0 times** in 2024–26 (0 of 304 validation days by league score, 0 by NerdyTips confidence). A 30-leg slip also won 0 times. The 10-leg rung and the 3-leg treble are the ones with a real chance (23 and 156 slip wins respectively out of 337 days by league score in 2026). Treat the big codes as long shots. The 1.50/1.70/2.00 cap backtest (`/workspace/nt-ladder/backtest/results.json`) is superseded. No APK was built for these Codes changes.
+
+**Booking addendum (merged in #282, previously pending because every push to `main` redeploys and wipes the fixture cache).** `toSelection` in `server/selection.mjs` now carries `free` / `freeCap` through to the desk legs. Without that, `splitByRange` dropped NerdyTips legs that sat outside the normal per-market bands at booking time (Render logs looked like `sportybet drop … outside 1.20–1.30`). After a deploy the fixture board is empty for about 5–10 minutes (SportyBet `Rate Limit` / bizCode `19411` on catalogue pages); booked codes are kept, and rebooks happen when the board refills. Football.com often returns no code on large slips; the SportyBet code is the one to use in those cases.
+
+**Today's codes, 5 Dec 2026 — two snapshots.** Codes are rebooked through the day as matches kick off, so the board at lunch is not the board in the evening. Never invent a code; always re-read `GET https://api.betspapa.com/api/codes`.
+
+Morning booking, about 07:34 GMT, from the verified snapshot `/workspace/nt1204/league_index/final_codes_snapshot.json` (SportyBet codes; Football.com was blank on the Expert 50, the ladder, the treble, the descending code, Total Goals by trust, Total Goals highest-first, and BTTS):
+
+| Slip | Code | Legs | Total odds |
+| --- | --- | --- | --- |
+| Expert 50 / S28 (best by league research) | `DNJWMM` (also a second part `B7LVR0`, 19 legs, 247.85) | 50 | 354,397 |
+| Ladder top 10 | `96TVUD` | 10 | 8.50 |
+| Ladder top 15 | `ACHLGA` | 15 | 27.41 |
+| Ladder top 20 | `ADVU4X` | 20 | 120 |
+| Ladder top 25 | `AZQRG5` | 25 | 543 |
+| Ladder top 30 | `E6SDJY` | 30 | 1,862 |
+| Ladder top 35 | `B25YNV` | 35 | 6,822 |
+| Ladder top 40 | `AZQRG6` | 40 | 29,577 |
+| Ladder top 45 | `B4BXH2` | 45 | 124,213 |
+| Ladder top 50 | `C9SKLY` | 50 | 496,302 |
+| Bankers Treble / S30 | `DK9Y6A` | 3 | 1.77 |
+| Ascending, max 1.45 / S31 | `DP3DCN` (plus a 5-leg part `DFGH33` at 3.30) | 45 | 12,910 |
+| Descending, max 1.45 / S32 | `BYC8A5` (plus an 8-leg part `9DBR6G` at 12.59) | 40 | 982,298 |
+| Confidence, max 1.45 / S33 | `F6BH7N` | 50 | 535,350 |
+| Total Goals, by trust | `CZQ7T9` | 50 | 1,576,144 |
+| Total Goals, lowest odds first | `DK0PTU` | 50 | 87,996 |
+| Total Goals, highest odds first | `900S5D` | 49 | 9,009,346 |
+| BTTS, by trust | `AR0W8F` | 29 | 13,412 |
+| 1X2, by trust | `9TRPPF` | 50 | 200,584 |
+| 1X2, lowest odds first | `DTFBAS` | 50 | 71,489 |
+| Double chance, by trust | `C12PY3` | 50 | 758,174 |
+
+Live board, `GET /api/codes` at 18:22 GMT (Africa/Accra), `readAt` 17:57–18:15 GMT, `today=2026-12-05`. Several morning codes had already been replaced or dropped as games kicked off. Football.com was still blank on some slips (S28, the shared S31–S33 code, and Total Goals highest-first).
+
+| Slip | Code | Legs | Total odds | Status | Football.com |
+| --- | --- | --- | --- | --- | --- |
+| S28 NerdyTips 50 | `AUK6Z8` | 21 | 606.98 | open | no |
+| S29 Ladder (only the top-10 rung still on the board) | `9214ZZ` | 10 | 29,882,507 | lost | yes, same code |
+| S30 Treble | `B68Q8Z` | 3 | 124.63 | lost | yes, same code |
+| S31 Ascending, S32 Descending, S33 Confidence (same remaining slip) | `ER3U2P` | 23 | 944.63 | open | no |
+| S34 Total Goals · trust, highest first | `9V3XFL` | 50 | very large | lost | yes, same code |
+| S34 Total Goals · odds, lowest first | `CM6X6U` | 50 | very large | lost | yes, same code |
+| S34 Total Goals · odds, highest first | `ABEMAQ` | 50 | very large | lost | no |
+| S34 1X2 · trust, highest first | `DW0C2X` | 50 | very large | lost | yes, same code |
+
+The BTTS, 1X2 lowest-odds and Double-chance combo codes from the morning were no longer listed at 18:22 GMT. An earlier 8-leg Expert 50 code `EF70XX` (booked mid-morning under the old strict rules, total odds 9.45) was superseded once the league-index rules went live.
+
 
 ## 6. Owner standing rules
 
-- **Odds.** Use the odds table in §4. Codes use each strategy's own rules. 1.50 hard cap everywhere.
+These rules apply to **picks, trends, slips, and every Codes strategy except the NerdyTips family (S28–S34)**. For S28–S34 the owner’s only standing rule is the top-5 v top-5 / bottom-3 v bottom-3 exclusion; everything else in that family comes from the league-index research in §5.4. He will say when to add other standing rules to those codes.
+
+- **Odds.** Use the odds table in §4. Codes use each strategy's own rules. 1.50 hard cap on the non-NerdyTips strategies.
 - **Stronger team.** Team to score, DNB, and DC back the side higher on the current league table. No table, no leg.
 - **Never DC12.** Never pick or recommend double chance 12.
 - **U4.5 table rule.** Both Under 4.5 strategies skip top-5 v top-5 and bottom-3 v bottom-3, and skip a match with no live table. The same top-5/bottom-3 exclusion applies to every Codes strategy.
@@ -296,6 +361,8 @@ The strategy-specific rules are in the table. Common to all: standing table rule
 - **APK only after QC.** QC with live data at 360, 412, and 768px (and, for native, Z Fold, tablet, landscape, large font). Do not ship an APK or AAB with a known gap. Releases need the owner's yes.
 - **Play build is copy-only.** No bookmaker names, logos, or Load buttons in the Play flavour.
 - **Never print or commit secrets.**
+- **Blacklist is per phone** (the server has no global blacklist).
+- **Shared computer:** take `/workspace/.heavy-job.lock` before a heavy job, and do not delete other agents' files.
 - **Charges need the owner's yes** in the same chat. **Production submission, store listing changes, and any release need the owner's yes.**
 - **Keep this file updated** with every change.
 - Real crests only; initials are only a brief stand-in.
@@ -319,7 +386,25 @@ A 13 Nov 2026 env backup also listed names that current code does not read: `ADM
 
 The monitor workflow also looks for `GMAIL_APP_PASSWORD`. It is not required for the product.
 
-## 8. Recent history (27 Nov – 3 Dec 2026)
+## 8. Recent history (27 Nov – 5 Dec 2026)
+
+**5 Dec 2026, PRs #272–#282** (all merged to `main`, each one line):
+
+| PR | Merge SHA | Purpose |
+| --- | --- | --- |
+| [#272](https://github.com/OriginalSolution/Betspapa/pull/272) | `611c422` | S28 NerdyTips 50 (Play: Expert 50), off until the login is on Render |
+| [#273](https://github.com/OriginalSolution/Betspapa/pull/273) | `a568a2af` | Persist the NerdyTips session (`nt_sess` in `$ENGINE_DATA_DIR/nerdytips-session.json`); XHR/JSON login; 6-hour `device_blocked` latch |
+| [#274](https://github.com/OriginalSolution/Betspapa/pull/274) | `3f96eef` | S29 Expert Ladder: nested daily codes of 10, 15, … 50 |
+| [#275](https://github.com/OriginalSolution/Betspapa/pull/275) | `d965a046` | `placeAgree` marketId fix: extra-strategy legs have no `marketId`, so every share booking looked empty and was dropped; match on the real selection and log per-leg drops |
+| [#276](https://github.com/OriginalSolution/Betspapa/pull/276) | `8838ac9` | S30 Bankers Treble: daily 3-leg accumulator |
+| [#277](https://github.com/OriginalSolution/Betspapa/pull/277) | `d997603` | HANDOFF: S28 live result and the rate-limited fixture catalogue |
+| [#278](https://github.com/OriginalSolution/Betspapa/pull/278) | `5fe43b8` | Ladder/treble: keep booked codes on thin or empty passes |
+| [#279](https://github.com/OriginalSolution/Betspapa/pull/279) | `34b98a9` | Fixture catalogue: survive SportyBet rate limits (bizCode `19411`), backoff and keep earlier unstarted fixtures |
+| [#280](https://github.com/OriginalSolution/Betspapa/pull/280) | `ac73937` | `retireRow` on shared share codes: retiring the ladder no longer wipes S28 when both hold the same code |
+| [#281](https://github.com/OriginalSolution/Betspapa/pull/281) | `4bdf832` | NerdyTips family: league-index ranking, one standing rule, S31–S33 capped asc/desc/confidence codes, S34 filter combos |
+| [#282](https://github.com/OriginalSolution/Betspapa/pull/282) | `57a2619` | Band / free-leg fix: keep `free` / `freeCap` on desk selections so NerdyTips legs outside the normal bands are not dropped at booking |
+
+
 
 There is no pull request 158.
 
@@ -361,35 +446,50 @@ A 3 Dec read-only audit found: the live web and API were healthy; crest coverage
 
 ## 9. Open items and known issues (ranked)
 
-Do not start items marked "owner" without the owner's yes.
+Do not start items marked "owner" or "queued" without the owner's yes. Do not start BC-3 or BC-4 now.
 
-1. **S27 first real booking.** Confirm after 21:00 GMT that Handicap balance books (or honestly says 0 qualified), legs sit in the stated bands and under 1.50, and parts hold 5–50 picks.
-2. **GitHub sideload release of 0.4.60.** Not made. Needs the owner's yes. When approved, run the Sideload APK workflow (`workflow_dispatch`) and attach the signed APK to a GitHub release (any `.apk` name works for the Download page). That workflow failed once on 2 Dec 08:02 and then passed.
-3. **Play production review** of 0.4.60 is in flight (submitted 3 Dec 2026, about 12:18 GMT). Watch for Google's result (up to 7 days). Managed publishing is OFF, so an approval goes live by itself. See §11.
-4. **Shots Outside Box** needs 8 of 10 on both teams. It books Thursday 21:00 GMT. Do not lower the bar.
-5. **PR #137** (multi-slip tracking): closed 3 Dec 2026 as superseded by #151/#152.
-6. **PR #160** (native QC): closed 3 Dec 2026; main already had the workflow, and the useful parts landed in #258.
-7. **API is slow right after a deploy** (mitigated in #255 with stale-while-revalidate headers and a self warm-up 20 s after boot; re-measure on the next deploy) (health took 31 s, `/api/codes` about 45 s cold, `view=app` 9 s on 3 Dec shortly after deploys; normal is under 1 s). The skeleton covers Codes; Picks has no skeleton and looks blank while loading. Worth a look at cold start and `/api/codes` size (1.1 MB). The skeleton covers it. Consider compression or caching.
-8. **Dynamic routes** (`/codes/:id`, `/match/:id`) still reach the app through `404.html`, so the status code is 404 for a direct hit.
-9. **`render.yaml`** now mirrors the live service (#257); the README may still lag. **`RENDER_DEPLOY_HOOK`** is unset, so the monitor cannot redeploy by itself.
-10. **Suspended Render service** `srv-d9c2n3bbc2fs73b5eh80`. Delete only on an explicit yes.
-11. **Signing key in old git history.** A rewrite needs the owner's yes. Do not recommit it.
-12. **Branches.** 161 fully merged branches were deleted on 3 Dec 2026 (about 25 remain: unmerged or open work; review before deleting).
-13. **After Play approval (owner).** Developer name stays TraffiAlert GH until the owner has the approvals. Pro billing and ads stay off; putting them back follows §11 and needs the owner's yes. A reviewer promo code is not needed (no paid features, no login). Products `betspapa_pro_weekly/monthly/yearly` exist as names only.
-14. **Xiaomi swiped-away goal cheer** still to confirm.
-15. **Build box disk.** `/workspace` was 100% full on 3 Dec; `npm` fails with ENOSPC there. Use `npm_config_cache=/tmp/npmcache` and work under `/tmp`.
-16. **NerdyTips 50 (S28).** The Render login is set. First live pull on 5 Dec 2026 at 04:49 GMT: `configured: true`, `reachable: true`, `probeStatus: 200`, **622 tips, 622 unlocked**. The first share booking that morning did not return a code for any extra strategy; cause and fix are in §5.1 (“Share booking cause and drop logging”): the read-back key used a `marketId` that pick legs do not carry. **Live result (5 Dec 2026, 05:38–06:01 GMT):** after PR #275 S28 booked a real code on SportyBet and Football.com (read back identically on both desks) and the code was replaced by a clean rebook as kick-offs passed. It is small today (6 legs, total odds about 4.4–4.9) because the board is thin: of 623 NerdyTips rows only 85 matched a SportyBet fixture at 05:38, falling to 62 (05:50) and 19 (06:01, 0 passing the rules). Cause of the shrinking board: SportyBet’s `pcUpcomingEvents` catalogue answers `bizCode 19411 Rate Limit Exceeded` to the Render IP (46 `[fixtures] Catalogue schema changed … Rate Limit Exceeded` lines in 25 minutes after the deploy), so the fixture cache is not refreshed; it serves stale data for up to 60 minutes and then the extras board is empty. Remaining skips are by rule (price outside the band, no league table for the stronger-team rule, Under 2.5 never booked, Over 2.5 needs shots-on-target data, kicks off within 15 minutes). Fix (second PR, 5 Dec 2026): `server/upcoming.mjs` now recognises the rate-limit payload (`isRateLimited`), retries a limited page after 1.5 s and 4 s, loads pages two at a time instead of four, starts a 90 s cool-down (the cache is served instead of re-hitting the endpoint), does not escalate to the heavier split-by-market load when rate limited, and — most important — a partial load (some pages failed) keeps the earlier catalogue’s not-yet-started fixtures instead of replacing the board with the pages that happened to load. New Render log lines: `[fixtures] N catalogue page(s) failed; kept earlier fixtures for them (M in all).`, `[codes] <strategy> <slot> <id>: retiring <code> (N legs left of M): … offered, … kept, minimum 5` (a booked code is retired only when its own legs fall under 5; this line names why) and `live <code> drop (standings | last-5 form | odds band) <match>: <reason>` for legs stripped from a booked slip. On 5 Dec 2026 the first S28 code (BTAA4S, 6 legs, 4.38) was replaced by FAUVQZ (6 legs, 4.87), both read back identically on SportyBet and Football.com, and was then retired around 06:00 GMT when the board thinned to 19 fixtures; the new retire logs will show the exact leg reasons if it recurs. **Actual cause of that retirement (third PR):** the share desk returns the same code for the same selections, so S28 and the S29 ladder rung both held `BTAA4S`; `state.codes` is keyed by code, so when the ladder’s old wipe-on-empty path marked that row `superseded`/`readOk=false`, S28’s code died with it. `retireRow` (server/banker.mjs) now marks a code dead only when no other strategy’s order still lists it, and a booked NerdyTips slip is no longer re-judged on table/form data (only a leg whose own price left the band is removed). Test: `server/placeAgree.test.mjs`. Session cookie persistence (so a restart does not consume a new device slot), JSON login handling, and a 6-hour latch on `device_blocked` (never call reset-devices) shipped in a follow-up PR after that first pull. After it deploys, confirm `/api/codes` shows a `nerdytips` code and that `$ENGINE_DATA_DIR/nerdytips-session.json` exists (cookies only).
-16. **SportyBet prices vs the standing rule.** The owner's rule is no SportyBet as an odds source, yet the Codes desks are SportyBet and Football.com and S27 and #242 read SportyBet market prices. Confirm with the owner exactly where the line sits before adding more SportyBet price reads.
-17. A historical Classic week part `D9RZ3B` has 4 legs (settled, lost). Not a bug to chase.
+1. **Tonight's 21:00 GMT NerdyTips pull.** Confirm tomorrow's S28–S34 codes book from the full fixture list. Do not push to `main` after 20:45 GMT on a day that pull matters: a Render redeploy wipes the fixture cache, SportyBet rate-limits the Render IP (bizCode `19411`), and the board can shrink for 5–10 minutes. Batch pushes. Booked codes are meant to be kept on thin passes (#278–#280).
+2. **BetMines Premium access.** Account email `riddimbossy@gmail.com`, username `Riddim`, Premium until 5 Jan 2027. The shared-box browser session at https://betmines.com/vip/football-trends expired. The owner approved a password reset to that inbox on 5 Dec. A reset email arrived, but every link goes through BetMines' tracker `url4212.betmines.com`, which was returning HTTP 500, and the link expired at 06:03 GMT before the tracker recovered. **Retry a fresh reset only when that tracker is healthy.** Never sign out of BetMines afterwards. Never lift or copy cookies. Never log in to NerdyTips from the box (the server holds that device slot). Skill: `/home/box/agent-data/workflows/betmines-trend-picks/SKILL.md`. There is no vault login for BetMines.
+3. **Football.com codes missing on some large slips.** Seen this morning on 8 slips (Expert 50, the ladder, the treble, descending, Total Goals by trust, Total Goals highest-first, BTTS) and still at 18:22 GMT on S28, the shared S31–S33 code, and Total Goals highest-first. Use the SportyBet code in those cases. Do not invent a Football.com code.
+4. **Play production review** of 0.4.60 is in flight (submitted 3 Dec 2026, about 12:18 GMT). Daily inbox/Console check around 08:00 GMT until the app is live or **17 Dec 2026**. Message only on a decision. Managed publishing is OFF, so an approval goes live by itself. See §11. This update did not re-open the Console.
+5. **Queued, do not start:** Betspapa Pro billing setup (BC-3) and further Play production submission prep (BC-4). 0.4.60 is already in review. Putting ads or billing back needs the owner's yes and the steps in §11.
+6. **GitHub sideload release of 0.4.60.** Not made. Needs the owner's yes.
+7. **Shots Outside Box** needs 8 of 10 on both teams. It books Thursday 21:00 GMT. Do not lower the bar.
+8. **API is slow right after a deploy** (mitigated in #255; cold `/api/codes` can still take a long time because the payload is large — 2.9 MB at 18:22 GMT on 5 Dec).
+9. **Dynamic routes** (`/codes/:id`, `/match/:id`) still reach the app through `404.html`, so the status code is 404 for a direct hit.
+10. **`RENDER_DEPLOY_HOOK`** is unset, so the monitor cannot redeploy by itself.
+11. **Suspended Render service** `srv-d9c2n3bbc2fs73b5eh80`. Delete only on an explicit yes.
+12. **Signing key in old git history.** A rewrite needs the owner's yes. Do not recommit it.
+13. **After Play approval (owner).** Do not change the developer name further, accept Play Terms of Service, or turn ads/billing on without his yes. A reviewer promo code is not needed (no paid features, no login). Products `betspapa_pro_weekly/monthly/yearly` exist as names only.
+14. **Xiaomi swiped-away goal cheer** still to confirm. Xiaomi HyperOS leaves Sound off for new apps, so the goal cheer is silent until the owner turns Sound on.
+15. **Build box disk.** `/workspace` fills up; `npm` can fail with ENOSPC. Use `npm_config_cache=/tmp/npmcache` and heavy clones under `/tmp`.
+16. **S28 `commitPacked` empty-pass behaviour.** #278 fixed keep-booked for the ladder and treble. Check whether `commitPacked` for S28 is fully aligned if an empty catalogue pass ever clears an unstarted Expert 50 code again.
 
 ## Next steps
 
-1. Watch the Google Play production review of 0.4.60 (up to 7 days). Managed publishing is OFF, so an approval goes live by itself. See §11.
-2. After the owner has the approvals, change the Play developer name from TraffiAlert GH if he wants that. Do not do it first.
-3. Pro billing (and ads) later, only with the owner's yes, following the restore steps in §11.
-4. Check the S27 board after the 3 Dec 21:00 GMT booking, and Shots Outside Box after the Thursday 21:00 GMT booking.
-5. Ask the owner whether to cut a GitHub sideload release of 0.4.60.
-6. Re-measure API latency after the next deploy, and reconcile the odds bands in §4 with the owner only if he wants that.
+1. Let the 21:00 GMT NerdyTips pull run, then confirm tomorrow's S28–S34 codes on `GET /api/codes` and on [betspapa.com/codes](https://betspapa.com/codes). Prefer SportyBet when Football.com is blank.
+2. Retry the BetMines password reset to `riddimbossy@gmail.com` only after `url4212.betmines.com` stops returning 500. Sign back in, confirm Premium trends at https://betmines.com/vip/football-trends, leave the session signed in, never lift cookies, never touch NerdyTips from the box.
+3. Keep the daily Play review check (inbox + Console, around 08:00 GMT) until 0.4.60 is live or 17 Dec 2026. Stay silent on quiet days.
+4. After Play approval, ask the owner before any developer-name change, sideload 0.4.60 release, or Pro billing/ads work.
+5. Do not start BC-3 (Pro billing) or BC-4 (Play submission prep) until he says so.
+
+## Where things live
+
+| Path | What it is |
+| --- | --- |
+| This file, in the repo | [OriginalSolution/Betspapa `HANDOFF.md` on `main`](https://github.com/OriginalSolution/Betspapa/blob/main/HANDOFF.md) |
+| `/home/box/shared/betspapa-handoff/` | Shared-box copy, readable by every bot (`chmod -R a+rX`). `README.md` names the matching SHA and date. |
+| `/cursor/stores/store-8d08c40b-b3ae-45ae-a1d9-95f9c45ea233/betspapa-handoff/` | Same pack in this bot's durable store. |
+| `/workspace/nt1204/` | 4–5 Dec NerdyTips work: pulls, `subscriber_tips.json`, `details.json`, `nerdytips_data_map.md`. |
+| `/workspace/nt1204/league_index/` | League-by-league research: `rules.md`, `validation.json`, `top_bottom.txt`, `league_market_index.csv`, `band_index.csv`, `market_index.csv`, `score_model.json`, `build_index.py`, morning `final_codes_snapshot.json`. |
+| `/workspace/nt1204/history/` | Public NerdyTips history used to build the index. |
+| `/workspace/nt1204/qc/` | Early QC shots for the 4 Dec booking. |
+| `/workspace/nt-ladder/` | Ladder/combo backtest notes and Codes-tab QC. `/workspace/nt-ladder/qc/qc.py` photographs the live Codes tab at 360 and 412 px. |
+| `/workspace/sot-backtest/` | Over/Under 2.5 shots-on-target backtest (BC-18). |
+| `/workspace/play-submission/` | Play store pack (not in the repo): listing text, Data safety, content rating, reviewer notes, screenshots. Copy it somewhere durable if the box is replaced. |
+| `/workspace/.heavy-job.lock` | Lock file for heavy jobs on this shared computer. |
+| `$ENGINE_DATA_DIR` on Render (`/var/data`) | Persistent board, devices, `nerdytips-session.json` (cookies only, never the password). |
+| BetMines skill | `/home/box/agent-data/workflows/betmines-trend-picks/SKILL.md` |
 
 ## 10. Build, test, deploy, release
 
@@ -427,13 +527,15 @@ curl -s https://api.betspapa.com/api/codes | head -c 300
 
 **Releases (owner's yes first).** Bump `android/app/build.gradle` (versionCode, versionName) and `src/lib/appVersion.ts` together, and the version pin in `native-qc.yml`. The Sideload APK and Play AAB workflows then build signed artifacts (see §3). A GitHub release with the `.apk` attached is a manual owner-approved step; the Download page picks it up by itself. The AI fixer and agents never publish, tag, or upload to Play unless the owner has said yes to that specific step. Production review of 0.4.60 was submitted on 3 Dec 2026 with his yes (see §11).
 
-**Build-box tips.** Playwright with `channel="chrome"` works for QC; the bundled Chromium is not installed. Keep screenshots small. Do not delete other agents' files in `/workspace`.
+**Build-box tips.** Playwright with `channel="chrome"` works for QC; the bundled Chromium is not installed. Keep screenshots small. Do not delete other agents' files in `/workspace`. Take `/workspace/.heavy-job.lock` before a heavy job.
+
+**QC before any APK or AAB.** Use live data only; no dummy data; real crests only. Photograph 360 and 412 px, and for native also Z Fold (cover and inner), tablet, landscape, large font, and cutout/safe-area profiles. Xiaomi HyperOS leaves Sound off for new apps, so the goal cheer is silent until Sound is on. Take screenshots before any APK. Never ship with a known gap. Native QC is `.github/workflows/native-qc.yml` and `scripts/native-qc.sh` (see §3 and §11). A Codes-tab helper on the box is `/workspace/nt-ladder/qc/qc.py` (Playwright against https://betspapa.com/codes?tab=daily at 360 and 412).
 
 When the product changes in a way the next person would miss, update this file and date it.
 
 ## 11. Play submission (submitted 3 Dec 2026, about 12:18 GMT)
 
-**Status.** 0.4.60 (versionCode 83) was submitted to Google Play for **production review** on 3 Dec 2026 at about 12:18 GMT, after the owner's yes. Managed publishing is **OFF**, so the app goes live automatically once Google approves it. Watch for the review result (Google can take up to 7 days). Do not accept Play Terms of Service for the owner if the Console asks again.
+**Status.** 0.4.60 (versionCode 83) was submitted to Google Play for **production review** on 3 Dec 2026 at about 12:18 GMT, after the owner's yes. Managed publishing is **OFF**, so the app goes live automatically once Google approves it. A daily check of the Medit inbox and Play Console around 08:00 GMT runs until the app is live or **17 Dec 2026**; message the owner only on a decision. The 5 Dec morning check (about 08:09 GMT, from the handover brief; this update did not re-open the Console) still showed the release in review with no decision. Do not accept Play Terms of Service for the owner if the Console asks again.
 
 **Console.** Use `/u/0`. Developer account: MEDIT USA LTD, id `6977922132613897579`. App id **`4974678700321192662`**. Never touch `4976459280848511213`. Internal testers: https://play.google.com/apps/internaltest/4699626149544871882
 
