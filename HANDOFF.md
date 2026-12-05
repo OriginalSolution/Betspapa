@@ -1,6 +1,6 @@
 # Betspapa hand-off
 
-Last updated **5 Dec 2026, about 06:25 GMT** (Africa/Accra). Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
+Last updated **5 Dec 2026, about 07:10 GMT (NerdyTips S28–S34, see §5.4)** (Africa/Accra). Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
 
 **Owner:** Riddim Boss. Repo: [OriginalSolution/Betspapa](https://github.com/OriginalSolution/Betspapa), branch `main`. Ready pull requests are merged with a **merge commit**, without asking, once CI is green. Never squash. Keep this file updated in every change that alters behaviour, versions, workflows, or rules.
 
@@ -217,7 +217,7 @@ The strategy-specific rules are in the table. Common to all: standing table rule
 | `handicap` | S27 | Handicap balance | Handicap balance reads SportyBet’s European handicap (market 14): Home (1:0), specifier hcp=1:0, and Away (0:1), specifier hcp=0:1. Each side is given a one-goal start in turn. When both prices sit within 1.40–1.60, neither side is trusted to win on its own, and the game is read as open for goals. If market 14 is not offered, the same bets are read from double chance 1X and X2 plus 0.02, because SportyBet prices the handicap about 0.02 above them. GG or Over 1.5 is then chosen from each side’s last 10 finished … |
 | `nerdytips` | S28 | NerdyTips 50 (Play: Expert 50) | NerdyTips’ own best tip per match, from the owner’s subscriber login, ranked by NerdyTips confidence, top 50 that pass every rule; no padding from any other source. Odds band per market under the 1.50 cap; never DC12; stronger team (higher on the table) for team to score / 2+ / DNB / 1X / X2, skipped with no table; no youth, reserve, II/B or women; nothing within 15 minutes of kick-off. Under 2.5 never booked. Over 2.5 only at 1.20–1.50 with the Sportradar shots-on-target gate (see §5.1). Login is set on Render (5 Dec 2026); the session cookie is persisted under `ENGINE_DATA_DIR`. |
 | `nerdyladder` | S29 | NerdyTips Ladder (Play: Expert Ladder) | The same NerdyTips tips and the same rules as S28, ranked best first (1: 10/10 confidence priced 1.20–1.30; 2: Bankers, 9/10+; 3: the rest by confidence, then the lower price; ties by kick-off) and booked as **nested** codes: the top 10, 15, 20, … 50. With K qualifying tips: every step up to the largest step ≤ K, plus one code of K when K is not a multiple of 5 (5–9 tips: one code of K; under 5: none). No padding. One card in the Codes tab, one line and one copy button per code. See §5.2. |
-| `nerdytreble` | S30 | NerdyTips Bankers Treble (Play: Bankers Treble) | Daily 3-leg accumulator (owner-approved 5 Dec 2026, the one Codes slip allowed under the 5-pick floor): the top 3 NerdyTips Bankers (9/10+) that pass every S28 rule, ranked by confidence, then the lower price, then kick-off. Fewer than 3 qualifying Bankers: nothing is published, nothing pads. See §5.3. |
+| `nerdytreble` | S30 | NerdyTips Treble (Play: Bankers Treble) | Daily 3-leg accumulator (owner-approved 5 Dec 2026, the one Codes slip allowed under the 5-pick floor): the top 3 NerdyTips Bankers (9/10+) that pass every S28 rule, ranked by confidence, then the lower price, then kick-off. Fewer than 3 qualifying Bankers: nothing is published, nothing pads. See §5.3. |
 
 **S26 Similar opponents** (`similar`, PR #243): books from how each side fared against opponents like today's opponent. See its `rules` in `/api/codes`.
 
@@ -257,7 +257,7 @@ The strategy-specific rules are in the table. Common to all: standing table rule
 
 **Tests.** `server/nerdyLadder.test.mjs` (rungs, ranking, nested booking, no rebook when unchanged, under-5, failed rung, locked rung), `src/lib/storeBuild.test.ts`.
 
-### 5.3 NerdyTips Bankers Treble (S30) — exactly 3 legs
+### 5.3 NerdyTips Treble (S30) — exactly 3 legs
 
 **What it is.** Daily only. Approved by the owner on 5 Dec 2026 ("Yes, add the 3-leg Bankers accumulator"). History (NerdyTips public file, through our rules): about 2.1x total odds, won 49.4% of 174 days in 2026 (ROI +4.4%) and 44.9% of 325 days in 2024–25. It loses about half the time; the rules text in the app says so.
 
@@ -265,9 +265,22 @@ The strategy-specific rules are in the table. Common to all: standing table rule
 
 **The 5-pick exception.** Every other Codes slip has 5–50 picks (`MIN_SLIP_LEGS`). The treble needs 3, so `guardPublishedLegs` / `inspectSlip` take a `minLegs` option (default 5), `placeAgree(group, { minLegs })` passes it to the guard and the read-back loop, and the stored row carries `minLegs: 3` so `slotView` shows it. The treble must stay at 3 legs: if the read-back drops a leg the code is not published (`exact`), and an already-booked unstarted code is kept as it is until a full 3 can be rebooked.
 
-**Booking.** `commitLadder({ strategy: 'nerdytreble', groupsOf: trebleGroups, minLegs: 3, exact: true })` (the same function as the ladder, §5.2): one `placeAgree` (SportyBet and Football.com no-login share endpoints, read back), rebooked only when the top 3 changes, locked once its first game kicks off, skipped by `repackOpenSlots`. Plain strategy card in the Codes tab (no new design): code, 3 legs, total odds, copy button. Naming: web and sideload "NerdyTips Bankers Treble"; Play "Bankers Treble" (`withoutSourceBrand`).
+**Booking.** `commitLadder({ strategy: 'nerdytreble', groupsOf: trebleGroups, minLegs: 3, exact: true })` (the same function as the ladder, §5.2): one `placeAgree` (SportyBet and Football.com no-login share endpoints, read back), rebooked only when the top 3 changes, locked once its first game kicks off, skipped by `repackOpenSlots`. Plain strategy card in the Codes tab (no new design): code, 3 legs, total odds, copy button. Naming: web and sideload "NerdyTips Treble"; Play "Bankers Treble" (`withoutSourceBrand`).
 
 **Tests.** `server/nerdyLadder.test.mjs` (trebleGroups, `minLegs` guard, booking and empty states).
+
+
+### 5.4 NerdyTips family policy (6 Dec update: S28–S34, one standing rule)
+
+**Policy (owner, 5 Dec 2026 06:48+).** NerdyTips codes (S28 `nerdytips`, S29 `nerdyladder`, S30 `nerdytreble`, S31 `nerdyasc`, S32 `nerdydesc`, S33 `nerdyconf`, S34 `nerdycombo`) carry **one** standing Betspapa rule: no top-5 v top-5 and no bottom-3 v bottom-3 when the table is known (no table: allowed). All other Betspapa filters (odds band, HARD_CAP, stronger team, form, SOT, Under drop, DC rules) are bypassed through a leg-level `free` flag (`freeCap` 1.45 for S31–S34). Practical limits stay: not kicked off, not within 15 minutes, bookable on SportyBet/Football.com no-login share endpoints, read back.
+
+**Selection (S28–S30).** `server/ntScore.mjs` scores each tip from `server/models/ntScoreModel.json` (copy of `/workspace/nt1204/league_index/score_model.json`; built by `build_index.py` from 198k settled NT matches, train 2024–25, validate 2026). A tip qualifies at score ≥ `SCORE_MIN` 0.68 and price > 1.05. Ranking: score, history ROI prior, NT confidence, kick-off. S28 = top 50; S29 = nested 10..50; S30 treble = top 3. Rules write-up: `/workspace/nt1204/league_index/rules.md`. Note: `server/data/` is gitignored; the model lives in `server/models/`.
+
+**S31–S33 (cap 1.45, 50 tips, one leg per match).** Ascending (odds lowest first), Descending (odds highest first), Confidence (NT confidence, tie lower odds). Play names: Expert Ascending / Descending / Confidence.
+
+**S34 combos.** Replicates the NerdyTips All Matches filters from the public page: `parseNerdyColumns` (server/nerdyTips.mjs) reads each row's `tbm-pickscore | goals | btts | besttip` cells (`data-tt` = pick, trust, odd). `NT_COMBOS` in `server/extraStrategies.mjs` lists the combos; each books as an independent code (`commitLadder({ independent: true })`, `rung` = index, `label` stored). Duplicate leg sets and codes under 5 legs are skipped. The Over 2.5 Sportradar gate call was removed from `prepare()`.
+
+**Honest notes.** Leg hit rates are ~72–77%; a 50-leg code essentially never wins (0 wins 2024–26 in the tested variants). Every market has negative ROI at listed prices. The 1.50/1.70/2.00 cap backtest (`/workspace/nt-ladder/backtest/results.json`) is superseded. No APK built.
 
 ## 6. Owner standing rules
 

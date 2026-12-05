@@ -128,7 +128,7 @@ function PartBlock({ part, warning, index, total }: { part: CodePart; warning: s
     <article className="code-part">
       <header>
         <div>
-          <p>{part.rung ? `Top ${part.rung} tips` : `Part ${index + 1} of ${total}`}{part.tier ? ` · ${playShotTier(part.tier)}` : ''}{part.cap ? ` · cap ${part.cap.toFixed(2)}` : ''}</p>
+          <p>{part.label ? part.label : part.rung ? `Top ${part.rung} tips` : `Part ${index + 1} of ${total}`}{part.tier ? ` · ${playShotTier(part.tier)}` : ''}{part.cap ? ` · cap ${part.cap.toFixed(2)}` : ''}</p>
         </div>
         {open ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />}
       </header>
@@ -154,12 +154,14 @@ function LadderCard({ item, slot, warning }: { item: CodeStrategy; slot: CodeSlo
         <i>{item.code}</i>
         <div>
           <strong>{playCodeLabel(item.name)}</strong>
-          {biggest && <span>{parts.length} {parts.length === 1 ? 'code' : 'codes'} · top {parts[0].legCount} to top {biggest.legCount} tips</span>}
+          {biggest && (parts.some((part) => part.label)
+            ? <span>{parts.length} {parts.length === 1 ? 'code' : 'codes'} · up to {Math.max(...parts.map((part) => part.legCount))} tips each</span>
+            : <span>{parts.length} {parts.length === 1 ? 'code' : 'codes'} · top {parts[0].legCount} to top {biggest.legCount} tips</span>)}
         </div>
       </Link>
       {parts.map((part) => (
         <div className="code-today" key={part.code}>
-          <span title={oddsTitle(part.totalOdds)}>Top {part.rung || part.legCount} · {part.legCount} legs · {oddsText(part.totalOdds)}{part.status === 'lost' ? ` · lost (${part.settled} of ${part.legCount} settled)` : part.status === 'won' ? ' · won' : ''}</span>
+          <span title={oddsTitle(part.totalOdds)}>{part.label || `Top ${part.rung || part.legCount}`} · {part.legCount} legs · {oddsText(part.totalOdds)}{part.status === 'lost' ? ` · lost (${part.settled} of ${part.legCount} settled)` : part.status === 'won' ? ' · won' : ''}</span>
           {canSeeCode(part.code, part.firstKick) ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />}
         </div>
       ))}
@@ -532,7 +534,7 @@ export function CodesPage() {
           })}
           {dailyRegular.length > 0 && dailyMaster.length > 0 && <h2 className="code-section-title">Strategies</h2>}
           {dailyRegular.map(({ strategy: item, slot }) => {
-            if (item.id === 'nerdyladder') return <LadderCard key={item.id} item={item} slot={slot} warning={data.warning} />;
+            if (item.id === 'nerdyladder' || item.id === 'nerdycombo') return <LadderCard key={item.id} item={item} slot={slot} warning={data.warning} />;
             const part = slot.parts[0];
             return (
               <article className="code-card" key={item.id}>

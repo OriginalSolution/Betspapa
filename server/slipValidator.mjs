@@ -49,7 +49,7 @@ export function inspectSlip(legs, {
   }
   for (const row of filtered.oddsDropped || []) {
     const leg = asLeg(row);
-    violations.push({ rule: 'odds', reason: rangeReason(marketOf(leg), leg?.odds), leg });
+    violations.push({ rule: 'odds', reason: rangeReason(marketOf(leg), leg?.odds, leg), leg });
   }
   for (const row of filtered.standingDropped || []) {
     const leg = asLeg(row);
@@ -73,8 +73,8 @@ export function inspectSlip(legs, {
       continue;
     }
     seen.add(eventId);
-    if (!priceAllowed(marketOf(leg), leg?.odds, { minFloor, maxCap, leg: null })) {
-      violations.push({ rule: 'odds', reason: rangeReason(marketOf(leg), leg?.odds), leg });
+    if (!priceAllowed(marketOf(leg), leg?.odds, { minFloor, maxCap, leg })) {
+      violations.push({ rule: 'odds', reason: rangeReason(marketOf(leg), leg?.odds, leg), leg });
       continue;
     }
     kept.push(leg);

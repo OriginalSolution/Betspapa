@@ -130,10 +130,12 @@ export function dcBacksLeader(market, hpos, apos, meta = {}) {
  * is also a drop; otherwise the pick is kept. Cups stay kept when there is
  * no table.
  */
-export function standingsVerdict(event) {
+export function standingsVerdict(event, { freeMissing = false } = {}) {
   const league = leagueName(event);
   const cup = isCupLeague(league);
   if (!hasLeagueTable(event)) {
+    // NerdyTips codes: the clash rule applies only when the table is known; no table is allowed.
+    if (freeMissing) return { drop: false, missing: true, reason: 'no league table' };
     if (!cup && isTopLeague(league, event?.country)) {
       return { drop: true, missing: true, reason: 'no official league table for a top league' };
     }
@@ -144,12 +146,12 @@ export function standingsVerdict(event) {
 }
 
 /** Drop clash fixtures; keep everything else, including those with no table, except top leagues. */
-export function excludeTableClashes(events) {
+export function excludeTableClashes(events, options = {}) {
   const kept = [];
   const dropped = [];
   const missing = [];
   for (const event of Array.isArray(events) ? events : []) {
-    const verdict = standingsVerdict(event);
+    const verdict = standingsVerdict(event, options);
     if (verdict.missing) missing.push({ event, reason: verdict.reason });
     if (verdict.drop) {
       dropped.push({ event, reason: verdict.reason });
@@ -238,10 +240,21 @@ export function applyStandingRule(legs, catalogue = []) {
       market: leg.market || leg.grade || dcMarketId(leg) || '',
     };
   });
-  const standing = excludeTableClashes(enriched);
+  const standing = { events: [], dropped: [], missing: [] };
+  for (const leg of enriched) {
+    const one = excludeTableClashes([leg], { freeMissing: leg?.free === true });
+    standing.events.push(...one.events);
+    standing.dropped.push(...one.dropped);
+    standing.missing.push(...one.missing);
+  }
   const kept = [];
   const dropped = [...standing.dropped];
   for (const leg of standing.events) {
+    // NerdyTips codes (free legs) keep only the top-5 / bottom-3 clash rule; the DC table rule does not apply to them.
+    if (leg?.free === true) {
+      kept.push(leg);
+      continue;
+    }
     const dc = dcStandingsVerdict(dcMarketId(leg), leg.hpos, leg.apos, {
       league: leg.league || leg.tournament,
       tableSource: leg.tableSource,

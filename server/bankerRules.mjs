@@ -2,7 +2,7 @@
  * Pure Banker rules. The feed turns fixtures into candidates; this file
  * decides the leg, or why the game is dropped. It never calls a bookmaker.
  */
-import { HARD_CAP, priceAllowed } from './oddsRange.mjs';
+import { HARD_CAP, freePriceOk, isFreeLeg, priceAllowed } from './oddsRange.mjs';
 import {
   AH_1UP_FROM,
   AH_MAX_INCL,
@@ -309,6 +309,7 @@ export function unstartedLegOutsideBand(leg, { strategy, cap = CAPPED_CAP, now =
 
 export function priceStillOk(strategy, leg, cap = CAPPED_CAP) {
   const odds = Number(leg?.odds);
+  if (isFreeLeg(leg)) return freePriceOk(leg, odds);
   if (Number.isFinite(odds) && odds > HARD_CAP + 1e-9) return false;
   if (strategy === 'under45') {
     if (!(odds > 1) || odds > U45_LEG_MAX + 1e-9) return false;
