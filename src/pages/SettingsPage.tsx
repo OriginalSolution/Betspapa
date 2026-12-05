@@ -608,6 +608,7 @@ const BANKER = [
   { id: 'handicap', label: 'Handicap balance' },
   { id: 'nerdytips', label: isPlayStoreBuild() ? 'Expert 50' : 'NerdyTips 50' },
   { id: 'nerdyladder', label: isPlayStoreBuild() ? 'Expert Ladder' : 'NerdyTips Ladder' },
+  { id: 'nerdytreble', label: isPlayStoreBuild() ? 'Bankers Treble' : 'NerdyTips Bankers Treble' },
 ];
 
 const MASTER_ALERTS = [

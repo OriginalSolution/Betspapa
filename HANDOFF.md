@@ -1,6 +1,6 @@
 # Betspapa hand-off
 
-Last updated **5 Dec 2026, about 05:40 GMT** (Africa/Accra). Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
+Last updated **5 Dec 2026, about 06:00 GMT** (Africa/Accra). Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
 
 **Owner:** Riddim Boss. Repo: [OriginalSolution/Betspapa](https://github.com/OriginalSolution/Betspapa), branch `main`. Ready pull requests are merged with a **merge commit**, without asking, once CI is green. Never squash. Keep this file updated in every change that alters behaviour, versions, workflows, or rules.
 
@@ -217,6 +217,7 @@ The strategy-specific rules are in the table. Common to all: standing table rule
 | `handicap` | S27 | Handicap balance | Handicap balance reads SportyBet’s European handicap (market 14): Home (1:0), specifier hcp=1:0, and Away (0:1), specifier hcp=0:1. Each side is given a one-goal start in turn. When both prices sit within 1.40–1.60, neither side is trusted to win on its own, and the game is read as open for goals. If market 14 is not offered, the same bets are read from double chance 1X and X2 plus 0.02, because SportyBet prices the handicap about 0.02 above them. GG or Over 1.5 is then chosen from each side’s last 10 finished … |
 | `nerdytips` | S28 | NerdyTips 50 (Play: Expert 50) | NerdyTips’ own best tip per match, from the owner’s subscriber login, ranked by NerdyTips confidence, top 50 that pass every rule; no padding from any other source. Odds band per market under the 1.50 cap; never DC12; stronger team (higher on the table) for team to score / 2+ / DNB / 1X / X2, skipped with no table; no youth, reserve, II/B or women; nothing within 15 minutes of kick-off. Under 2.5 never booked. Over 2.5 only at 1.20–1.50 with the Sportradar shots-on-target gate (see §5.1). Login is set on Render (5 Dec 2026); the session cookie is persisted under `ENGINE_DATA_DIR`. |
 | `nerdyladder` | S29 | NerdyTips Ladder (Play: Expert Ladder) | The same NerdyTips tips and the same rules as S28, ranked best first (1: 10/10 confidence priced 1.20–1.30; 2: Bankers, 9/10+; 3: the rest by confidence, then the lower price; ties by kick-off) and booked as **nested** codes: the top 10, 15, 20, … 50. With K qualifying tips: every step up to the largest step ≤ K, plus one code of K when K is not a multiple of 5 (5–9 tips: one code of K; under 5: none). No padding. One card in the Codes tab, one line and one copy button per code. See §5.2. |
+| `nerdytreble` | S30 | NerdyTips Bankers Treble (Play: Bankers Treble) | Daily 3-leg accumulator (owner-approved 5 Dec 2026, the one Codes slip allowed under the 5-pick floor): the top 3 NerdyTips Bankers (9/10+) that pass every S28 rule, ranked by confidence, then the lower price, then kick-off. Fewer than 3 qualifying Bankers: nothing is published, nothing pads. See §5.3. |
 
 **S26 Similar opponents** (`similar`, PR #243): books from how each side fared against opponents like today's opponent. See its `rules` in `/api/codes`.
 
@@ -253,6 +254,18 @@ The strategy-specific rules are in the table. Common to all: standing table rule
 **UI.** `LadderCard` in `src/pages/CodesPage.tsx` reuses the existing `code-card` / `code-today` classes: one card, one line per code ("Top 10 · 10 legs · 9.3x") with its own copy button. The strategy page shows the latest day's codes and the legs once (from the biggest code). Naming: web and sideload "NerdyTips Ladder"; Play "Expert Ladder" (`withoutSourceBrand`, no bookmaker or NerdyTips names, copy-only like the rest of Play).
 
 **Tests.** `server/nerdyLadder.test.mjs` (rungs, ranking, nested booking, no rebook when unchanged, under-5, failed rung, locked rung), `src/lib/storeBuild.test.ts`.
+
+### 5.3 NerdyTips Bankers Treble (S30) — exactly 3 legs
+
+**What it is.** Daily only. Approved by the owner on 5 Dec 2026 ("Yes, add the 3-leg Bankers accumulator"). History (NerdyTips public file, through our rules): about 2.1x total odds, won 49.4% of 174 days in 2026 (ROI +4.4%) and 44.9% of 325 days in 2024–25. It loses about half the time; the rules text in the app says so.
+
+**Rules.** Same feed, picker and Codes filters as S28/S29 (the legs come from the same `pickStrategy('nerdytips')` pass, then `filterCodesLegs` + `guardPublishedLegs` in `commitLadder`). Bankers = confidence ≥ 9/10. `trebleGroups` in `server/nerdyLadder.mjs` takes the top 3 by confidence, then the lower price, then the earlier kick-off; with fewer than 3 it returns nothing (no code, card shows "0 qualified … fewer than 3 Bankers (9/10+) pass the rules").
+
+**The 5-pick exception.** Every other Codes slip has 5–50 picks (`MIN_SLIP_LEGS`). The treble needs 3, so `guardPublishedLegs` / `inspectSlip` take a `minLegs` option (default 5), `placeAgree(group, { minLegs })` passes it to the guard and the read-back loop, and the stored row carries `minLegs: 3` so `slotView` shows it. The treble must stay at 3 legs: if the read-back drops a leg the code is not published (`exact`), and an already-booked unstarted code is kept as it is until a full 3 can be rebooked.
+
+**Booking.** `commitLadder({ strategy: 'nerdytreble', groupsOf: trebleGroups, minLegs: 3, exact: true })` (the same function as the ladder, §5.2): one `placeAgree` (SportyBet and Football.com no-login share endpoints, read back), rebooked only when the top 3 changes, locked once its first game kicks off, skipped by `repackOpenSlots`. Plain strategy card in the Codes tab (no new design): code, 3 legs, total odds, copy button. Naming: web and sideload "NerdyTips Bankers Treble"; Play "Bankers Treble" (`withoutSourceBrand`).
+
+**Tests.** `server/nerdyLadder.test.mjs` (trebleGroups, `minLegs` guard, booking and empty states).
 
 ## 6. Owner standing rules
 

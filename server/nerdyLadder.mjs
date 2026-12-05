@@ -82,3 +82,28 @@ export function ladderGroups(rankedLegs) {
 export function ladderPickKey(row, leg) {
   return `banker:${row.strategy}:${row.day || ''}:${leg.eventId}|${leg.grade || leg.marketId}`;
 }
+
+/** Bankers Treble (S30): the top 3 NerdyTips Bankers (9/10+) of the day, one code, only when 3 qualify. */
+export const TREBLE_STRATEGY = 'nerdytreble';
+export const TREBLE_SIZE = 3;
+export const TREBLE_MIN_CONFIDENCE = 9;
+
+/** Bankers by confidence, then the lower price, then the earlier kick-off. Nothing pads a short list. */
+export function trebleGroups(legs) {
+  const seen = new Set();
+  const bankers = [...(legs || [])]
+    .filter((leg) => confidenceOf(leg) >= TREBLE_MIN_CONFIDENCE - 1e-9)
+    .sort((a, b) => (
+      confidenceOf(b) - confidenceOf(a)
+      || (Number(a.odds) || 0) - (Number(b.odds) || 0)
+      || (Number(a.kickMs) || 0) - (Number(b.kickMs) || 0)
+      || String(a.eventId).localeCompare(String(b.eventId))
+    ))
+    .filter((leg) => {
+      const id = String(leg?.eventId || '');
+      if (!id || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  return bankers.length >= TREBLE_SIZE ? [{ rung: TREBLE_SIZE, legs: bankers.slice(0, TREBLE_SIZE) }] : [];
+}

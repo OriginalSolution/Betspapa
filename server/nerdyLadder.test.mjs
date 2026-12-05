@@ -7,8 +7,9 @@ import { createBanker } from './banker.mjs';
 import { collectMatches } from './leagueStats.mjs';
 import { rulesFor, strategyById } from './bankerConfig.mjs';
 import {
-  ladderGroups, ladderPickKey, ladderRungs, ladderTier, rankLadder, LADDER_STRATEGY,
+  ladderGroups, ladderPickKey, ladderRungs, ladderTier, rankLadder, LADDER_STRATEGY, TREBLE_STRATEGY, trebleGroups,
 } from './nerdyLadder.mjs';
+import { guardPublishedLegs } from './slipValidator.mjs';
 
 const DAY = 86_400_000;
 const START = Date.parse('2026-09-01T15:00:00.000Z');
@@ -179,4 +180,39 @@ test('a rung whose first game has kicked off stays as booked while unstarted run
   await engine.ensureExtraStrategies('2026-12-05');
   const second = engine.view().dailies['2026-12-05'][LADDER_STRATEGY].parts.map((part) => part.code);
   assert.deepEqual(second, first, 'both rungs hold the early game, so both stay as booked');
+});
+
+test('treble: the top 3 Bankers by confidence then lower odds, and nothing when fewer than 3 qualify', () => {
+  const leg = (eventId, confidence, odds, kickMs = 1) => ({ eventId, confidence: confidence / 10, odds, kickMs });
+  const pool = [leg('a', 9, 1.2), leg('b', 10, 1.4), leg('c', 10, 1.25), leg('d', 8, 1.2), leg('e', 9.5, 1.3), leg('c', 10, 1.25)];
+  const [group] = trebleGroups(pool);
+  assert.deepEqual(group.legs.map((row) => row.eventId), ['c', 'b', 'e']);
+  assert.equal(group.rung, 3);
+  assert.deepEqual(trebleGroups([leg('a', 9, 1.2), leg('b', 9, 1.3), leg('d', 8.5, 1.2)]), []);
+});
+
+test('a 3-leg code passes the code guard only when the caller allows 3 as the minimum', () => {
+  const legs = ['a', 'b', 'c'].map((id, i) => ({ eventId: `sr:match:${i}`, market: 'home', odds: 1.3, home: id, away: `${id}2`, kickMs: Date.parse('2026-12-05T16:00:00Z'), tournament: 'Primeira Liga', country: 'Portugal', hpos: 6, apos: 14, tableN: 18, homeId: `sr:competitor:${i + 1}`, awayId: `sr:competitor:${i + 51}` }));
+  assert.equal(guardPublishedLegs(legs, { kind: 'codes' }).length, 0);
+  assert.equal(guardPublishedLegs(legs, { kind: 'codes', minLegs: 3 }).length, 3);
+});
+
+test('the Bankers Treble books exactly 3 Bankers as one code and stays empty with fewer than 3', async () => {
+  const boardRows = Array.from({ length: 12 }, (_, i) => fixture(i, KICK, 1.3));
+  const booked = [];
+  const engine = engineFor(boardRows, (i) => (i < 4 ? 9 : 7), { booked });
+  await engine.ensureExtraStrategies('2026-12-05');
+  const view = engine.view();
+  const parts = view.dailies['2026-12-05'][TREBLE_STRATEGY].parts;
+  assert.equal(view.strategies.find((row) => row.id === TREBLE_STRATEGY).code, 'S30');
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].legCount, 3);
+  assert.ok(parts[0].code && parts[0].footballCode && parts[0].totalOdds > 1);
+  assert.equal(parts[0].rung, undefined);
+  // fewer than 3 Bankers: nothing published, and the reason says so
+  const few = engineFor(boardRows, (i) => (i < 2 ? 9 : 7), { booked: [] });
+  await few.ensureExtraStrategies('2026-12-05');
+  const slot = few.view().dailies['2026-12-05'][TREBLE_STRATEGY];
+  assert.equal(slot.parts.length, 0);
+  assert.match(slot.empty, /fewer than 3 Bankers/);
 });
