@@ -606,6 +606,7 @@ const BANKER = [
   { id: 'home2plus', label: 'Home win or 2+' },
   { id: 'similar', label: 'Similar opponents' },
   { id: 'handicap', label: 'Handicap balance' },
+  { id: 'nerdytips', label: isPlayStoreBuild() ? 'Expert 50' : 'NerdyTips 50' },
 ];
 
 const MASTER_ALERTS = [

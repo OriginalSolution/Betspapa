@@ -70,6 +70,7 @@ import {
   under25OpenLegs,
 } from './extraStrategies.mjs';
 import { loadDaySnapshots } from './oddsSnapshots.mjs';
+import { createNerdyFeed, NT_STRATEGY, NT_MAX_LEGS } from './nerdyTips.mjs';
 import { teamUid } from './occurrence.mjs';
 import { hasDuplicateEvents, packCleanParts, CODES_PART, MIN_SLIP_LEGS, planPackedRebook, slipHasStarted, shouldPublishEmpty } from './packSlips.mjs';
 import { isMasterStrategy, collectSourceLegs, buildMasterGroups } from './masterSlips.mjs';
@@ -275,6 +276,8 @@ export function createBanker(options = {}) {
   const request = options.request;
   const fetchImpl = options.fetchImpl || fetch;
   const log = options.log || console;
+  // Tests pass options.nerdyFeed; the live server builds one from env. null switches S28 off.
+  const nerdyFeed = options.nerdyFeed !== undefined ? options.nerdyFeed : (process.env.NODE_TEST_CONTEXT ? null : createNerdyFeed({ fetchImpl, log }));
   const file = join(options.dir || join(process.cwd(), 'data', 'engine'), 'banker', 'state.json');
   const bookEnabled = options.book !== false && process.env.BANKER_BOOK !== '0';
   let state = readState(file, now());
@@ -1643,8 +1646,29 @@ export function createBanker(options = {}) {
     for (const row of SHIPPED_EXTRA) {
       if (row.id === 'safety') continue;
       let picked;
+      let board = fixtures;
+      if (row.id === NT_STRATEGY) {
+        // NerdyTips 50: nothing is fetched or booked until the owner's login is on the server.
+        let prepared = { ready: false, tips: new Map() };
+        try {
+          prepared = nerdyFeed ? await nerdyFeed.prepare(id, fixtures) : prepared;
+        } catch (error) {
+          log.error?.(`[codes] nerdytips: ${error instanceof Error ? error.message : error}`);
+        }
+        if (!prepared.ready) continue;
+        board = fixtures.filter((event) => prepared.tips.has(event.eventId));
+        try {
+          picked = pickStrategy(row.id, board, indexes, { now: clock, requireOdds: true, priceOf, keepSkipped: true, nerdy: prepared });
+          picked.picks = (picked.picks || []).slice(0, NT_MAX_LEGS);
+        } catch (error) {
+          log.error?.(`[codes] ${row.id}: ${error instanceof Error ? error.message : error}`);
+          picked = { picks: [], skipped: [], notes: [] };
+        }
+        await bookPackedDaily(row.id, id, picked.picks || [], extraSkipWhy(picked, row.name), { ...opts, confirmEmpty: prepared.tips.size > 0 });
+        continue;
+      }
       try {
-        picked = pickStrategy(row.id, fixtures, indexes, {
+        picked = pickStrategy(row.id, board, indexes, {
           now: clock, requireOdds: true, priceOf, keepSkipped: true, snapshots: loadDaySnapshots(options.dir, id),
         });
       } catch (error) {
@@ -1796,5 +1820,5 @@ export function createBanker(options = {}) {
     return run;
   }
 
-  return { view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, ensureExtraStrategies: queuedExtraStrategies, ensureMasterSlips: queuedMasterSlips, drain, file, get state() { return state; } };
+  return { nerdyStatus: () => (nerdyFeed ? nerdyFeed.status() : null), view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, ensureExtraStrategies: queuedExtraStrategies, ensureMasterSlips: queuedMasterSlips, drain, file, get state() { return state; } };
 }

@@ -12,9 +12,17 @@ export function withoutBookmakerUrls(text: string): string {
 
 const BOOKMAKER_NAME = /\b(?:sportybet|football\.com|msport|betika|betpawa|betway)(?:\s+ghana)?\b/gi;
 
+/** Play copy shows the NerdyTips 50 strategy as "Expert 50" and never names the tip source. */
+export function withoutSourceBrand(text: string): string {
+  return text
+    .replace(/\bNerdyTips\s+50\b/g, 'Expert 50')
+    .replace(/\bNerdyTips[’']\s*/g, 'the experts’ ')
+    .replace(/\bNerdyTips\b/gi, 'expert');
+}
+
 /** Play copy never names a bookmaker. Server rules and notes that do are reworded for the Play build. */
 export function withoutBookmakerNames(text: string): string {
-  return text
+  return withoutSourceBrand(text)
     .replace(/\b(?:sportybet|football\.com|msport|betika|betpawa|betway)(?:\s+ghana)?(?:\s*(?:,|and|or|&)\s*(?:sportybet|football\.com|msport|betika|betpawa|betway)(?:\s+ghana)?)+/gi, 'the bookmaker')
     .replace(BOOKMAKER_NAME, 'the bookmaker')
     .replace(/\bthe bookmaker(?:\s+only)?\s+only\b/gi, 'the bookmaker only');
