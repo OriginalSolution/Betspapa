@@ -205,7 +205,7 @@ export function collectSourceLegs(rows, { day, now } = {}) {
       const kick = kickMsOf(leg);
       if (!(kick > clock)) continue;
       if (leg.open === false) continue;
-      const status = leg.gradeStatus || leg.bookResult || 'open';
+      const status = leg.gradeStatus || 'open';
       if (status && status !== 'open') continue;
       if (day && isoDayOf(kick) !== day) continue;
       out.push({

@@ -13,7 +13,7 @@ import { appEngineState, engineNeedsRepair, enginePersistence, getCachedEvents, 
 import { crestSurfaces } from './crestSurfaces.mjs';
 import { attachGuardian, createGuardian, noteRequest } from './guardian.mjs';
 import { gzippedBytes } from './guardianChecks.mjs';
-import { diskBreakdown, readDiskUsage, readIncidents, relieveDisk } from './guardianOps.mjs';
+import { appendIncident, diskBreakdown, dispatchAttention, readDiskUsage, readIncidents, relieveDisk } from './guardianOps.mjs';
 import { bookAll } from './bookers.mjs';
 import { requestJson } from './curl-request.mjs';
 import { legOpen, priceInRange } from './oddsRange.mjs';
@@ -81,6 +81,18 @@ function diskHealth() {
 const results = createResults({
   dir: dataDir,
   crestFor: (id, name) => crests.crestFor(id, name) || null,
+  // Codes tab legs take their grade from the record as soon as it settles.
+  onGraded: () => banker?.refreshGrades?.(),
+  // Nothing settled for 3 hours while matches are due: log, keep an incident, and alert the admin channel.
+  onStall: (row) => {
+    const incident = { at: new Date().toISOString(), code: 'settle-stalled', level: 'attention', message: `Results settling stalled. ${row.reason} ${row.openOverdue} open picks are 6 h past kick-off.`, fixed: false };
+    try {
+      appendIncident(dataDir, incident);
+    } catch {
+      /* best-effort */
+    }
+    dispatchAttention(incident).catch(() => {});
+  },
 });
 const pastFixtures = createPastFixtures({ dir: dataDir });
 onEngineBoard((state) => {
@@ -616,16 +628,18 @@ async function handleApi(req, res, url) {
   if (url.pathname === '/api/health') {
     const live = getConfig();
     const watch = guardian.status();
+    const settle = results.health();
     send(req, res, 200, {
       ok: true,
       mode: live.mode,
       provider: live.provider,
       fixtures: 'live',
       push: fcmConfigured(),
-      guardian: watch.ok ? 'ok' : 'attention',
-      reason: watch.reason,
+      guardian: watch.ok && !settle.stalled ? 'ok' : 'attention',
+      reason: settle.stalled ? settle.reason : watch.reason,
       devices: watch.devices,
-      checks: watch.checks,
+      checks: [...(watch.checks || []), { id: 'settle', ok: !settle.stalled, level: settle.stalled ? 'attention' : 'ok', message: settle.stalled ? settle.reason : `Results settle. ${settle.settled24h} picks settled in 24 h; ${settle.openOverdue} open 6 h past kick-off.` }],
+      settle,
       disk: diskHealth(),
       // NerdyTips 50 (S28): configured = login present in env (never the values); reachable = public GET of nerdytips.com/login.
       nerdytips: banker.nerdyStatus?.() || null,
@@ -1017,7 +1031,7 @@ if (invoked) {
   }
   void results.settle();
   const settleTimer = setInterval(() => {
-    void results.settle();
+    void results.settle().then(() => banker.lateReads?.()).catch((error) => console.error(`[results] settle tick: ${error instanceof Error ? error.message : error}`));
   }, 3 * 60 * 1000);
   settleTimer.unref?.();
   const lineupTimer = setInterval(() => {

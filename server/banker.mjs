@@ -160,7 +160,7 @@ function mixOf(legs) {
 }
 
 function codeStatus(legs) {
-  const states = legs.map((leg) => leg.gradeStatus || leg.bookResult || 'open');
+  const states = legs.map((leg) => leg.gradeStatus || 'open');
   if (!states.length) return 'open';
   if (states.includes('lost')) return 'lost';
   if (states.every((state) => state === 'void')) return 'void';
@@ -168,8 +168,56 @@ function codeStatus(legs) {
   return 'open';
 }
 
+/** Slip odds with void legs at 1, the way a bookmaker settles them. */
+function settledOddsOf(legs) {
+  let total = 1;
+  for (const leg of legs || []) {
+    if (leg.gradeStatus === 'void') continue;
+    const odds = Number(leg.odds);
+    total *= Number.isFinite(odds) && odds > 1 ? odds : 1;
+  }
+  return Math.round(total * 100) / 100;
+}
+
+/** A started code keeps its last good read when a later readback fails. */
+export function keepAfterFailedRead(row, clock) {
+  return Boolean(row?.readOk && (row.legs || []).length && slipHasStarted(row, clock));
+}
+
+/** Once any leg has kicked off, a code (S29 rung, S30 treble, any slip) is locked: never replaced or retired. */
+export function isLockedCode(row, clock) {
+  return Boolean(row && !row.seed && (row.legs || []).length && slipHasStarted(row, clock));
+}
+
+/** A read-back price this far from the booked price is a bad read, not drift. */
+export const READBACK_JUMP = 2.5;
+
+/**
+ * Price kept on a leg after a share readback. After kick-off the share code returns the
+ * live in-play price (Villa DNB 15 at 3-3 on 5 Dec), so a kicked-off leg keeps its last
+ * pre-kick-off price. Before kick-off a drifted price is kept (the drift guard rebooks it),
+ * unless it jumped more than READBACK_JUMP times from the booked price.
+ */
+export function frozenPrice(prior, leg, clock) {
+  const read = Number(leg?.odds) || 0;
+  const kick = Number(leg?.kickMs || prior?.kickMs) || 0;
+  const kicked = kick > 0 && kick <= clock;
+  const booked = Number(prior?.bookedOdds || prior?.odds) || 0;
+  if (!prior || !(booked > 1)) return { odds: read, bookedOdds: read, kicked, suspect: false };
+  if (kicked) return { odds: Number(prior.odds) || booked, bookedOdds: booked, kicked, suspect: false };
+  if (!(read > 1) || read / booked > READBACK_JUMP || booked / read > READBACK_JUMP) return { odds: Number(prior.odds) || booked, bookedOdds: booked, kicked, suspect: true };
+  return { odds: read, bookedOdds: booked, kicked, suspect: false };
+}
+
+/** Score shown on a leg: the graded 90-minute score wins; a share score after extra time or penalties is never shown. */
+export function readScore(prior, leg) {
+  if (prior?.gradeStatus && prior.gradeStatus !== 'open') return prior.ft || prior.score || '';
+  if (/pen|AP\b|AET|extra/i.test(String(leg?.status || ''))) return '';
+  return leg?.score || '';
+}
+
 function settledCount(legs) {
-  return legs.filter((leg) => (leg.gradeStatus || leg.bookResult || 'open') !== 'open').length;
+  return legs.filter((leg) => (leg.gradeStatus || 'open') !== 'open').length;
 }
 
 function weekLabel(monday) {
@@ -198,7 +246,7 @@ function weekEmpty(monday, now) {
 }
 
 function publicLeg(leg, crestFor) {
-  const status = leg.gradeStatus || leg.bookResult || 'open';
+  const status = leg.gradeStatus || 'open';
   return {
     eventId: leg.eventId,
     home: leg.home,
@@ -236,7 +284,7 @@ export function codeNoticeCopy(row, kind, name, when = '') {
     title = `${name} ${row.replaced} replaced by ${row.code}`;
     body = `Open ${row.code}. The previous code is no longer current.`;
   } else if (kind === 'settled') {
-    const lost = (row.legs || []).find((leg) => (leg.gradeStatus || leg.bookResult) === 'lost');
+    const lost = (row.legs || []).find((leg) => leg.gradeStatus === 'lost');
     if (lost) {
       title = `${name} ${when}${row.code} lost`;
       body = `${legScore(lost)} missed ${lost.label}.`.replace(/\s+/g, ' ').trim();
@@ -275,6 +323,9 @@ export function bankerWanted(device, alert) {
 }
 
 const REFRESH_COOLDOWN_MS = 60 * 1000;
+const LATE_READ_AFTER_MS = 150 * 60 * 1000;
+const LATE_READ_EVERY_MS = 20 * 60 * 1000;
+const LATE_READ_UNTIL_MS = 36 * 60 * 60 * 1000;
 
 export function createBanker(options = {}) {
   const now = options.now || (() => Date.now());
@@ -429,10 +480,17 @@ export function createBanker(options = {}) {
 
   function applyRead(row, read) {
     const previous = new Map((row.legs || []).map((leg) => [`${leg.eventId}|${leg.marketId}`, leg]));
+    const clock = now();
     row.legs = read.sporty.legs.map((leg) => {
       const prior = previous.get(`${leg.eventId}|${leg.marketId}`);
+      const price = frozenPrice(prior, leg, clock);
       return {
         ...leg,
+        odds: price.odds,
+        bookedOdds: price.bookedOdds,
+        liveOdds: Number(leg.odds) || 0,
+        oddsSuspect: price.suspect || Boolean(prior?.oddsSuspect && price.kicked),
+        score: readScore(prior, leg),
         gradeStatus: prior?.gradeStatus || '',
         ft: prior?.ft || '',
         mismatch: prior?.mismatch || false,
@@ -468,9 +526,12 @@ export function createBanker(options = {}) {
     try {
       const read = await readCode(request, row.code);
       if (!read.sporty.ok) {
-        row.readOk = false;
         row.readAt = new Date(now()).toISOString();
         row.fail = read.sporty.reason || 'readback failed';
+        // A booked code whose games have started keeps its last good read: it is graded from the
+        // record, and hiding it showed "0 qualified" on the Codes tab after kick-off (5 Dec forensic).
+        if (keepAfterFailedRead(row, now())) return;
+        row.readOk = false;
         return;
       }
       const before = codeStatus(row.legs || []);
@@ -479,13 +540,13 @@ export function createBanker(options = {}) {
       if ((after === 'lost' || after === 'won') && before !== after) rememberNotice(row, 'settled');
       else if ((after === 'lost' || after === 'won') && !state.sent[`code:${row.code}:settled`]) rememberNotice(row, 'settled');
     } catch (error) {
-      row.readOk = false;
       row.fail = error instanceof Error ? error.message : 'readback failed';
+      if (!keepAfterFailedRead(row, now())) row.readOk = false;
     }
   }
 
   function faceOf(row) {
-    const lost = (row.legs || []).find((leg) => (leg.gradeStatus || leg.bookResult) === 'lost');
+    const lost = (row.legs || []).find((leg) => leg.gradeStatus === 'lost');
     return lost || row.legs?.[0] || {};
   }
 
@@ -523,7 +584,7 @@ export function createBanker(options = {}) {
     const reasons = [];
     if (row.slot === 'week') reasons.push('Week code');
     if (!(row.totalOdds >= HIGH_RISK_UNDER)) reasons.push('Under 25 total odds');
-    const lost = legs.find((leg) => (leg.gradeStatus || leg.bookResult) === 'lost');
+    const lost = legs.find((leg) => leg.gradeStatus === 'lost');
     return {
       code: row.code,
       cap: row.cap,
@@ -541,6 +602,8 @@ export function createBanker(options = {}) {
       footballLink: row.football ? footballLink(row.footballCode || row.code) : '',
       status: codeStatus(legs),
       settled: settledCount(legs),
+      voidLegs: legs.filter((leg) => leg.gradeStatus === 'void').length,
+      settledOdds: settledOddsOf(legs),
       mix: mixOf(legs),
       marketIds: [...new Set(legs.map((leg) => leg.marketId))],
       openCount: legs.filter((leg) => leg.open).length,
@@ -620,8 +683,8 @@ export function createBanker(options = {}) {
     for (const leg of legs || []) {
       const key = `${leg.eventId}|${leg.grade || leg.marketId}`;
       const prior = byKey.get(key);
-      const settled = (leg.gradeStatus || leg.bookResult || 'open') !== 'open';
-      const priorSettled = prior && (prior.gradeStatus || prior.bookResult || 'open') !== 'open';
+      const settled = (leg.gradeStatus || 'open') !== 'open';
+      const priorSettled = prior && (prior.gradeStatus || 'open') !== 'open';
       if (!prior || (settled && !priorSettled)) byKey.set(key, leg);
     }
     return [...byKey.values()];
@@ -711,6 +774,31 @@ export function createBanker(options = {}) {
     save();
   }
 
+  /**
+   * Late and in-play games are read again after full time (kick-off + 2.5 h, every 20 minutes
+   * until every leg is graded, up to 36 h) instead of waiting for the next morning read.
+   */
+  async function lateReads(budget = 12) {
+    if (!request) return 0;
+    const clock = now();
+    const rows = Object.values(state.codes).filter((row) => {
+      if (!row?.readOk || row.superseded || !row.code || !(row.legs || []).length) return false;
+      const open = row.legs.filter((leg) => (leg.gradeStatus || 'open') === 'open' && leg.kickMs && clock - leg.kickMs >= LATE_READ_AFTER_MS && clock - leg.kickMs <= LATE_READ_UNTIL_MS);
+      if (!open.length) return false;
+      const last = Date.parse(row.lateReadAt || '') || 0;
+      return clock - last >= LATE_READ_EVERY_MS;
+    }).slice(0, budget);
+    for (const row of rows) {
+      row.lateReadAt = new Date(clock).toISOString();
+      await readOne(row);
+    }
+    if (rows.length) {
+      syncResults();
+      save();
+    }
+    return rows.length;
+  }
+
   function unstartedRows(clock = now()) {
     return Object.values(state.codes).filter((row) => {
       if (!row || row.superseded || row.seed || row.frozen || !row.code) return false;
@@ -745,6 +833,9 @@ export function createBanker(options = {}) {
           link: sportyLink(row.code),
           totalOdds: row.totalOdds,
           firstKickoff: row.firstKick ? new Date(row.firstKick).toISOString() : '',
+          rung: Number(row.rung) || null,
+          part: Number(row.part) || null,
+          slot: row.slot || '',
         },
         picks: row.legs.map((leg) => ({
           key: isNested(row.strategy) ? ladderPickKey(row, leg) : `banker:${row.code}:${leg.eventId}|${leg.grade || leg.marketId}`,
@@ -771,12 +862,27 @@ export function createBanker(options = {}) {
       const before = codeStatus(row.legs);
       for (const leg of row.legs) {
         const pick = record.picks[isNested(row.strategy) ? ladderPickKey(row, leg) : `banker:${row.code}:${leg.eventId}|${leg.grade || leg.marketId}`];
-        if (!pick || pick.status === 'open') continue;
+        if (!pick) continue;
+        // Repair a price that a post-kick-off readback overwrote with a live in-play price:
+        // the record first saw this leg before kick-off, at its booked price.
+        if (leg.kickMs && leg.kickMs <= now() && Date.parse(pick.firstSeen || '') < Date.parse(pick.kickoff || '') && Number(pick.odds) > 1
+          && Math.abs(Number(pick.odds) - Number(leg.odds)) > 0.005 && !leg.bookedOdds) {
+          leg.liveOdds = Number(leg.odds) || 0;
+          leg.odds = Number(pick.odds);
+          leg.bookedOdds = Number(pick.odds);
+          row.totalOdds = productOdds(row.legs);
+        }
+        if (pick.status === 'open') {
+          if (pick.conflict) leg.note = pick.note || '';
+          continue;
+        }
         leg.gradeStatus = pick.status;
+        leg.note = pick.note || '';
         leg.ft = pick.ft || leg.score || '';
         leg.mismatch = Boolean(pick.mismatch);
         if (pick.formFav) leg.formFav = pick.formFav;
-        if (pick.ft) leg.score = pick.ft.replace('-', '-');
+        if (pick.ft) leg.score = pick.ft;
+        else if (pick.status === 'void') leg.score = '';
       }
       const after = codeStatus(row.legs);
       if ((after === 'lost' || after === 'won') && after !== before) rememberNotice(row, 'settled');
@@ -813,6 +919,12 @@ export function createBanker(options = {}) {
    */
   function retireRow(key, strategy, old, replaced) {
     const row = state.codes[old.code] || old;
+    // A code whose first game has kicked off is locked: it is never replaced or dropped (S30 DK9Y6A, 5 Dec).
+    if (isLockedCode(row, now())) {
+      logOnce(`[codes] ${strategy} kept started code ${row.code}: a kicked-off code is locked`);
+      if (!(state.order[key] || []).includes(row.code)) state.order[key] = [...(state.order[key] || []), row.code];
+      return;
+    }
     const heldElsewhere = Object.entries(state.order).some(([other, codes]) => other !== key && (codes || []).includes(row.code));
     if (!heldElsewhere) {
       row.superseded = true;
@@ -2165,5 +2277,10 @@ export function createBanker(options = {}) {
     return run;
   }
 
-  return { nerdyStatus: () => (nerdyFeed ? nerdyFeed.status() : null), view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, ensureExtraStrategies: queuedExtraStrategies, ensureMasterSlips: queuedMasterSlips, drain, file, get state() { return state; } };
+  function refreshGrades() {
+    pullGrades();
+    save();
+  }
+
+  return { refreshGrades, lateReads, nerdyStatus: () => (nerdyFeed ? nerdyFeed.status() : null), view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, ensureExtraStrategies: queuedExtraStrategies, ensureMasterSlips: queuedMasterSlips, drain, file, get state() { return state; } };
 }

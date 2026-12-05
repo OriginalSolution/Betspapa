@@ -13,6 +13,7 @@ import { priceInRange } from './oddsRange.mjs';
 import { bankerNeedsTimeline, gradeBanker, mismatchNote, timelineEvents } from './bankerGrade.mjs';
 import { homeAwaySummary } from './homeAway.mjs';
 import { applyFormFavBackfill, regradeUpLegs } from './recordRepair.mjs';
+import { createScoreResolver } from './scoreSources.mjs';
 
 const INFO_URL = (id) => `https://stats.fn.sportradar.com/common/en/Europe:Berlin/gismo/match_info/${id}`;
 const TIMELINE_URL = (id) => `https://stats.fn.sportradar.com/common/en/Europe:Berlin/gismo/match_timeline/${id}`;
@@ -25,7 +26,11 @@ const VOIDED = /postpon|cancel|abandon|walkover/i;
 const LOOK_AFTER_MS = 2 * 60 * 1000;
 const RECHECK_MS = 8 * 60 * 1000;
 const STILL_PLAYING_MS = 3 * 60 * 60 * 1000;
-const MAX_LOOKUPS = 160;
+const MAX_LOOKUPS = 400;
+/** Past the playing window a match is retried every 10 minutes, least recently checked first. */
+const LATE_RECHECK_MS = 10 * 60 * 1000;
+const OVERDUE_MS = 6 * 60 * 60 * 1000;
+export const STALL_MS = 3 * 60 * 60 * 1000;
 const KEEP_DAYS = 120;
 
 export function matchNumber(eventId) {
@@ -122,6 +127,17 @@ export function gradeRecorded(pick, ft, ht, timeline) {
   return gradePick(pick.market, ft, ht);
 }
 
+/** Slip odds with void legs at 1, the way a bookmaker settles them. */
+export function settledOdds(legs) {
+  let total = 1;
+  for (const leg of legs || []) {
+    if (leg?.status === 'void') continue;
+    const odds = Number(leg?.odds);
+    total *= Number.isFinite(odds) && odds > 1 ? odds : 1;
+  }
+  return Math.round(total * 100) / 100;
+}
+
 /** The two bands on the record: 1.25 and under, and 1.26 up. */
 export function bandOf(odds) {
   return Number(odds) <= 1.25 + 1e-9 ? 'low' : 'high';
@@ -207,7 +223,10 @@ function slipList(state) {
   return [state?.master, ...(state?.tiers || []), ...(state?.trends || [])].filter(Boolean);
 }
 
-export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, now = () => Date.now(), log = console } = {}) {
+export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, now = () => Date.now(), log = console, resolver: givenResolver, onGraded, onStall } = {}) {
+  const resolver = givenResolver || createScoreResolver({ fetchImpl, now, log });
+  const bootAt = now();
+  const health = { lastRunAt: '', lastGradedAt: '', lastQueue: 0, conflicts: 0, graded: [], alertedAt: '' };
   const file = join(dir || join(process.cwd(), 'data', 'engine'), 'results', 'record.json');
   let record = readRecord(file, now());
   let busy = false;
@@ -400,16 +419,6 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
     return removed;
   }
 
-  async function lookup(matchId) {
-    const response = await fetchImpl(INFO_URL(matchId), {
-      headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!response.ok) throw new Error(`match_info ${response.status}`);
-    const body = await response.json();
-    return body?.doc?.[0]?.data?.match || null;
-  }
-
   async function lookupTimeline(matchId) {
     const response = await fetchImpl(TIMELINE_URL(matchId), {
       headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' },
@@ -491,11 +500,23 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
             bookedAt: new Date(clock).toISOString(),
             status: 'open',
             banker: true,
+            strategy: code.strategy || '',
+            rung: Number(code.rung) || null,
+            part: Number(code.part) || null,
+            slot: code.slot || '',
           };
           dirty = true;
         } else if (prior.status === 'open') {
-          prior.legs = [...new Set([...(prior.legs || []), ...keys])];
-          dirty = true;
+          // Leg membership is per code (and per ladder rung): the code's own legs, as read back.
+          const next = [...new Set(keys)];
+          if (next.join(',') !== (prior.legs || []).join(',')) {
+            prior.legs = next;
+            dirty = true;
+          }
+          if (code.rung && prior.rung !== Number(code.rung)) {
+            prior.rung = Number(code.rung);
+            dirty = true;
+          }
         }
       }
     }
@@ -531,15 +552,18 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
   }
 
   /**
-   * Grade picks whose kickoff has passed. A live score is not a result:
-   * won and lost require status 100/110/120 and periods.ft.
+   * Grade picks whose kickoff has passed, from the 90-minute score only.
+   * Scores come from several sources (scoreSources.mjs). A live score is not a
+   * result; sources that disagree leave the pick open with a note. The queue is
+   * ordered least-recently-checked first, so a match no source can resolve never
+   * blocks newer matches.
    */
   async function settle() {
     if (busy) return 0;
     busy = true;
     let graded = 0;
+    const clock = now();
     try {
-      const clock = now();
       const due = Object.values(record.picks).filter((pick) => pick.status === 'open' && Date.parse(pick.kickoff) + LOOK_AFTER_MS <= clock);
       const byMatch = new Map();
       for (const pick of due) {
@@ -547,24 +571,28 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
         if (!id) continue;
         const recent = Date.parse(pick.checkedAt || '');
         const playing = clock < Date.parse(pick.kickoff) + STILL_PLAYING_MS;
-        if (playing && Number.isFinite(recent) && clock - recent < RECHECK_MS) continue;
+        const wait = playing ? RECHECK_MS : LATE_RECHECK_MS;
+        if (Number.isFinite(recent) && clock - recent < wait) continue;
         byMatch.set(id, [...(byMatch.get(id) || []), pick]);
       }
-      const queue = [...byMatch.entries()].sort((a, b) => Date.parse(a[1][0].kickoff) - Date.parse(b[1][0].kickoff)).slice(0, MAX_LOOKUPS);
-      let dirty = false;
-      for (const [id, picks] of queue) {
-        let match;
+      const checkedOf = (picks) => Math.min(...picks.map((pick) => Date.parse(pick.checkedAt || '') || 0));
+      const queue = [...byMatch.entries()]
+        .sort((a, b) => checkedOf(a[1]) - checkedOf(b[1]) || Date.parse(b[1][0].kickoff) - Date.parse(a[1][0].kickoff))
+        .slice(0, MAX_LOOKUPS);
+      let verdicts = new Map();
+      if (queue.length) {
         try {
-          match = await lookup(id);
+          verdicts = await resolver.resolveMany(queue.map(([id, picks]) => ({ id, home: picks[0].home, away: picks[0].away, kickMs: Date.parse(picks[0].kickoff) })));
         } catch (error) {
-          log.error?.(`[results] ${id}: ${error instanceof Error ? error.message : error}`);
-          continue;
+          log.error?.(`[results] score sources failed: ${error instanceof Error ? error.message : error}`);
         }
-        const reason = voidReason(match);
-        const ft = finalScore(match);
-        const ht = halfScore(match);
+      }
+      let dirty = false;
+      let conflicts = 0;
+      for (const [id, picks] of queue) {
+        const verdict = verdicts.get(id) || { kind: 'pending' };
         let timeline = null;
-        if (ft && picks.some((pick) => pick.banker && bankerNeedsTimeline(pick.market))) {
+        if (verdict.kind === 'final' && picks.some((pick) => pick.banker && bankerNeedsTimeline(pick.market))) {
           try {
             timeline = await lookupTimeline(id);
           } catch {
@@ -574,37 +602,99 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
         for (const pick of picks) {
           pick.checkedAt = new Date(clock).toISOString();
           dirty = true;
-          if (reason) {
+          if (verdict.kind === 'conflict') {
+            pick.conflict = true;
+            pick.note = `Sources disagree: ${verdict.note}. Left open.`;
+            conflicts += 1;
+            continue;
+          }
+          if (verdict.kind === 'void') {
             pick.status = 'void';
-            pick.note = reason;
+            pick.note = verdict.reason;
+            pick.source = verdict.source;
             pick.settledAt = new Date(clock).toISOString();
             graded += 1;
             continue;
           }
-          if (!ft) continue;
+          if (verdict.kind !== 'final') continue;
+          const { ft, ht } = verdict;
           const result = gradeRecorded(pick, ft, ht, timeline);
           if (result === 'open') continue;
           pick.status = result;
           pick.ft = `${ft.home}-${ft.away}`;
           pick.ht = ht ? `${ht.home}-${ht.away}` : null;
+          pick.source = verdict.source;
+          pick.conflict = false;
           pick.settledAt = new Date(clock).toISOString();
           const clash = pick.banker ? mismatchNote(result, pick.bookResult) : '';
           if (clash) {
             pick.mismatch = true;
             pick.note = clash;
-          }
+          } else if (pick.note && /Sources disagree/.test(pick.note)) pick.note = null;
           graded += 1;
         }
       }
       settleCodes();
+      health.lastRunAt = new Date(clock).toISOString();
+      health.lastQueue = queue.length;
+      health.conflicts = conflicts;
+      if (graded) {
+        health.lastGradedAt = new Date(clock).toISOString();
+        health.graded.push([clock, graded]);
+      }
       if (dirty || graded) {
-        if (graded) log.log?.(`[results] Graded ${graded} pick(s).`);
+        if (graded) log.log?.(`[results] Graded ${graded} pick(s) from ${queue.length} match(es).`);
         save();
       }
+      if (graded && typeof onGraded === 'function') {
+        try {
+          onGraded(graded);
+        } catch (error) {
+          log.error?.(`[results] grade hook: ${error instanceof Error ? error.message : error}`);
+        }
+      }
+      checkStall(clock);
     } finally {
       busy = false;
     }
     return graded;
+  }
+
+  /** Settle health for /api/health. Stalled = matches are due and nothing has settled for 3 hours. */
+  function settleHealth(clock = now()) {
+    health.graded = health.graded.filter(([at]) => clock - at <= 86_400_000);
+    const overdue = Object.values(record.picks).filter((pick) => pick.status === 'open' && Date.parse(pick.kickoff) + OVERDUE_MS <= clock);
+    const dueNow = Object.values(record.picks).some((pick) => pick.status === 'open' && Date.parse(pick.kickoff) + STILL_PLAYING_MS <= clock);
+    const last = Date.parse(health.lastGradedAt || '') || bootAt;
+    const stalled = dueNow && clock - last >= STALL_MS;
+    return {
+      lastRunAt: health.lastRunAt,
+      lastSettledAt: health.lastGradedAt,
+      settled24h: health.graded.reduce((n, [, count]) => n + count, 0),
+      openOverdue: overdue.length,
+      openOverdueMatches: new Set(overdue.map((pick) => pick.eventId)).size,
+      conflicts: Object.values(record.picks).filter((pick) => pick.status === 'open' && pick.conflict).length,
+      lastQueue: health.lastQueue,
+      stalled,
+      reason: stalled ? `Nothing has settled for ${Math.round((clock - last) / 3600_000)} h while matches are due.` : '',
+      sources: resolver.status ? resolver.status() : {},
+    };
+  }
+
+  function checkStall(clock) {
+    const row = settleHealth(clock);
+    if (!row.stalled) return;
+    const lastAlert = Date.parse(health.alertedAt || '') || 0;
+    if (clock - lastAlert < STALL_MS) return;
+    health.alertedAt = new Date(clock).toISOString();
+    log.error?.(`[results] ALERT settle stalled: ${row.reason} ${row.openOverdue} open picks are 6 h past kick-off. Sources: ${JSON.stringify(row.sources)}`);
+    if (typeof onStall === 'function') {
+      try {
+        onStall(row);
+      } catch {
+        /* alert is best-effort */
+      }
+    }
   }
 
   function days() {
@@ -653,6 +743,11 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
           ...code,
           legCount: (code.legs || []).length,
           settled: legs.filter((leg) => leg.status !== 'open').length,
+          won: legs.filter((leg) => leg.status === 'won').length,
+          voidLegs: legs.filter((leg) => leg.status === 'void').length,
+          // A bookmaker pays a void leg at odds 1.
+          settledOdds: settledOdds(legs),
+          legStates: legs.map((leg) => ({ key: leg.key, eventId: leg.eventId, market: leg.market, odds: leg.odds, status: leg.status, ft: leg.ft || null, note: leg.note || null })),
           lostLegs: lostLegs.length,
           missedBy: lostLegs[0] ? `${lostLegs[0].home} ${lostLegs[0].ft || ''} ${lostLegs[0].away}`.replace(/\s+/g, ' ').trim() : null,
         };
@@ -677,7 +772,7 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
     };
   }
 
-  return { ingest, settle, view, days, recordBanker, dropBankerCode, file, get record() { return record; } };
+  return { ingest, settle, view, days, recordBanker, dropBankerCode, health: settleHealth, file, get record() { return record; } };
 }
 
 /**
