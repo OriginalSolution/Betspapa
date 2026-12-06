@@ -54,7 +54,43 @@ function upcomingUrl(page, size, tournamentId) {
   return url;
 }
 
-export async function fetchUpcoming(request) {
+const UPCOMING_FRESH_MS = 10 * 60 * 1000;
+const UPCOMING_STALE_MS = 3 * 60 * 60 * 1000;
+const upcomingCaches = new WeakMap();
+
+/**
+ * One SportyBet board read is shared by every strategy slot booked in the same pass. Eight strategies each
+ * paging through the whole board used to trip SportyBet's rate limit, and a thin, rate-limited read then
+ * published "0 qualified". A complete read is reused for 10 minutes; a thin read falls back to a complete one
+ * up to 3 hours old rather than booking from a fraction of the board.
+ */
+export async function fetchUpcoming(request, { now = Date.now } = {}) {
+  const slot = upcomingCaches.get(request) || {};
+  upcomingCaches.set(request, slot);
+  const clock = now();
+  if (slot.good && clock - slot.good.at < UPCOMING_FRESH_MS) return slot.good.value;
+  if (!slot.pending) {
+    slot.pending = readUpcoming(request)
+      .then((value) => {
+        slot.last = value;
+        if (value.complete) slot.good = { at: now(), value };
+        else if (slot.good && now() - slot.good.at < UPCOMING_STALE_MS) return slot.good.value;
+        return value;
+      })
+      .finally(() => {
+        slot.pending = null;
+      });
+  }
+  return slot.pending;
+}
+
+/** True when the last board read was cut short (rate limited), so an empty result means nothing. */
+export function boardIsThin(request) {
+  const slot = upcomingCaches.get(request);
+  return Boolean(slot && slot.last && !slot.last.complete);
+}
+
+async function readUpcoming(request) {
   const byId = new Map();
   let total = 0;
   for (let page = 1; page <= 40; page += 1) {
@@ -65,6 +101,7 @@ export async function fetchUpcoming(request) {
     for (const event of pageRows.events) if (event.eventId) byId.set(event.eventId, event);
     if (page * 100 >= total) break;
   }
+  const baseCount = byId.size;
   const counts = new Map();
   for (const event of byId.values()) {
     if (!event._tournamentId) continue;
@@ -87,7 +124,7 @@ export async function fetchUpcoming(request) {
       if (seen.size >= pageRows.total) break;
     }
   }
-  return { events: [...byId.values()], total, extra };
+  return { events: [...byId.values()], total, extra, complete: total > 0 && baseCount >= total * 0.95 };
 }
 
 export function candidateFromEvent(event) {
@@ -246,7 +283,29 @@ export function coverageFromEvents(events) {
  * Candidates inside [fromMs, toMs). Confirms markets, tables and form.
  * coverage is the set of Sportradar leagues Betspapa already carries.
  */
-export async function collectCandidates(request, fetchImpl, { fromMs, toMs, coverage }) {
+const candidateCaches = new WeakMap();
+
+/** The per-match detail reads are the same for every strategy, so one pass shares them for 10 minutes. */
+export async function collectCandidates(request, fetchImpl, args) {
+  const slot = candidateCaches.get(request) || new Map();
+  candidateCaches.set(request, slot);
+  const key = `${args.fromMs}|${args.toMs}`;
+  const hit = slot.get(key);
+  if (hit && Date.now() - hit.at < UPCOMING_FRESH_MS) return (await hit.promise).map((row) => ({ ...row }));
+  const promise = collectCandidatesOnce(request, fetchImpl, args);
+  slot.set(key, { at: Date.now(), promise });
+  try {
+    const rows = await promise;
+    const upcoming = await fetchUpcoming(request);
+    if (!rows.length || !upcoming.complete) slot.delete(key);
+    return rows.map((row) => ({ ...row }));
+  } catch (error) {
+    slot.delete(key);
+    throw error;
+  }
+}
+
+async function collectCandidatesOnce(request, fetchImpl, { fromMs, toMs, coverage }) {
   const upcoming = await fetchUpcoming(request);
   let rows = upcoming.events
     .map(candidateFromEvent)

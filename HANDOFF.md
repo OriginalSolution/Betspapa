@@ -39,7 +39,11 @@ catalogue was still refilling (SportyBet rate-limits a fresh cache). The Banker 
 24:00; at midnight `dueDaily` goes quiet, so anything still empty then was never retried. "409 did not fit" is a count of fixtures that failed that
 strategy's filters (a thin board during the refill), not an error from #284's locking or readback changes.
 Fix: `catchUpDue()` in `server/banker.mjs`. Outside the booking window `tick()` retries today's *empty* daily slots every 10 minutes, for 6 h after a
-boot or whenever today has no code at all. Slots that already have a code are left alone. Still never push to main between 20:45 and 21:15 GMT.
+boot or whenever today has no code at all. Slots that already have a code are left alone.
+Second cause found while verifying (the catch-up alone did not fill the Banker S1–S8 slots): SportyBet kept rate-limiting Render ("Fixture page N was
+rate limited") and every strategy slot re-paged the whole board and re-read every match, so a thin read published "0 qualified". `fetchUpcoming` and
+`collectCandidates` in `server/bankerFeed.mjs` now share one read per 10 minutes, a thin (rate-limited) read falls back to the last complete board
+(up to 3 h), and `bookSlot` never publishes an empty slot from a thin read (`boardIsThin`). Still never push to main between 20:45 and 21:15 GMT.
 
 Copies of this file and the research notes also live on the shared box at `/home/box/shared/betspapa-handoff/` (readable by every bot) and in this bot's store at `/cursor/stores/store-8d08c40b-b3ae-45ae-a1d9-95f9c45ea233/betspapa-handoff/`. See **Where things live**.
 
