@@ -32,6 +32,15 @@ What landed on 5 Dec (PRs #272–#282): the NerdyTips family (S28–S34) is live
 - `/api/health` has a `settle` block: `lastSettledAt`, `settled24h`, `openOverdue` (open 6 h past kick-off), `conflicts` and per-source `errorRate`, `open` (resting) and `lastError`. Guardian turns **attention** when nothing has settled for 3 h while matches are due; that also logs `[results] ALERT settle stalled`, writes a `settle-stalled` incident and fires the guardian dispatch.
 - Still open: 2UP/1UP legs that did not win at full time need the Sportradar goal timeline, which may also be blocked from Render. Those stay open, not lost.
 
+### Next-day board catch-up (6 Dec 2026)
+
+Cause of the empty 6 Dec board: the #284 deploy restarted the server at 23:44 GMT, inside the 21:00–24:00 booking window, while the fixture
+catalogue was still refilling (SportyBet rate-limits a fresh cache). The Banker S1–S8 dailies (`dueDaily`) only book for tomorrow between 21:00 and
+24:00; at midnight `dueDaily` goes quiet, so anything still empty then was never retried. "409 did not fit" is a count of fixtures that failed that
+strategy's filters (a thin board during the refill), not an error from #284's locking or readback changes.
+Fix: `catchUpDue()` in `server/banker.mjs`. Outside the booking window `tick()` retries today's *empty* daily slots every 10 minutes, for 6 h after a
+boot or whenever today has no code at all. Slots that already have a code are left alone. Still never push to main between 20:45 and 21:15 GMT.
+
 Copies of this file and the research notes also live on the shared box at `/home/box/shared/betspapa-handoff/` (readable by every bot) and in this bot's store at `/cursor/stores/store-8d08c40b-b3ae-45ae-a1d9-95f9c45ea233/betspapa-handoff/`. See **Where things live**.
 
 ## 1. Product and repo layout

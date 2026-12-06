@@ -190,3 +190,16 @@ test('names match across sources, a weak match is no match', () => {
   assert.equal(matchByNames(rows, { home: 'Port Vale', away: 'Leyton Orient London', kickMs: KICK })?.away, 'Leyton Orient');
   assert.equal(matchByNames(rows, { home: 'Stoke', away: 'Leyton Orient', kickMs: KICK }), null);
 });
+
+import { catchUpDue } from './banker.mjs';
+
+test('catch-up: after a boot, or when today has no code, empty daily slots are retried every 10 minutes', () => {
+  const boot = Date.parse('2026-12-05T23:44:00Z');
+  const midnight = Date.parse('2026-12-06T00:00:00Z');
+  assert.equal(catchUpDue({ clock: midnight, bootAt: boot, lastAt: 0, todayCodes: 12 }), true, 'inside 6 h of a boot');
+  assert.equal(catchUpDue({ clock: midnight + 5 * 60_000, bootAt: boot, lastAt: midnight, todayCodes: 0 }), false, 'throttled');
+  assert.equal(catchUpDue({ clock: midnight + 11 * 60_000, bootAt: boot, lastAt: midnight, todayCodes: 0 }), true);
+  const later = boot + 8 * 3600_000;
+  assert.equal(catchUpDue({ clock: later, bootAt: boot, lastAt: 0, todayCodes: 20 }), false, 'a healthy board is left alone');
+  assert.equal(catchUpDue({ clock: later, bootAt: boot, lastAt: 0, todayCodes: 0 }), true, 'an empty board is retried');
+});
