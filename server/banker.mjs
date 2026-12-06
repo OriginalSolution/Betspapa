@@ -323,6 +323,17 @@ export function bankerWanted(device, alert) {
 }
 
 const REFRESH_COOLDOWN_MS = 60 * 1000;
+const CATCH_UP_EVERY_MS = 10 * 60 * 1000;
+const CATCH_UP_AFTER_BOOT_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Whether to retry today's empty daily slots outside the 21:00–24:00 booking window.
+ * Yes for 6 h after a boot, or whenever today has no booked code at all; at most every 10 minutes.
+ */
+export function catchUpDue({ clock, bootAt = 0, lastAt = 0, todayCodes = 0 }) {
+  if (clock - (Number(lastAt) || 0) < CATCH_UP_EVERY_MS) return false;
+  return clock - bootAt < CATCH_UP_AFTER_BOOT_MS || todayCodes === 0;
+}
 const LATE_READ_AFTER_MS = 150 * 60 * 1000;
 const LATE_READ_EVERY_MS = 20 * 60 * 1000;
 const LATE_READ_UNTIL_MS = 36 * 60 * 60 * 1000;
@@ -337,6 +348,7 @@ export function createBanker(options = {}) {
   const file = join(options.dir || join(process.cwd(), 'data', 'engine'), 'banker', 'state.json');
   const bookEnabled = options.book !== false && process.env.BANKER_BOOK !== '0';
   let state = readState(file, now());
+  const bootAt = now();
   let busy = false;
   let coverageSet = new Set();
   const formHistoryCache = { teams: new Map(), stats: new Map() };
@@ -2173,6 +2185,12 @@ export function createBanker(options = {}) {
     return true;
   }
 
+  function countDayCodes(day) {
+    let n = 0;
+    for (const strategy of STRATEGIES) n += liveRowsForKey(slotKey(strategy.id, 'daily', day)).length;
+    return n;
+  }
+
   async function tick() {
     if (busy || !request) return view();
     busy = true;
@@ -2214,6 +2232,21 @@ export function createBanker(options = {}) {
         for (const strategy of STRATEGIES) {
           if (isMasterStrategy(strategy.id)) continue;
           await bookSlot(strategy.id, 'daily', day, fromMs, toMs);
+        }
+      }
+      // Catch-up: a deploy (or a thin, rate-limited catalogue) in the 21:00–24:00 booking window used to leave
+      // the day's boards empty, because the window closes at midnight. Keep trying for today's slots that have no code.
+      if (!day) {
+        const today = isoDay(clock);
+        if (catchUpDue({ clock, bootAt, lastAt: state.catchUpAt, todayCodes: countDayCodes(today) })) {
+          state.catchUpAt = clock;
+          const fromToday = parseDay(today);
+          for (const strategy of STRATEGIES) {
+            if (isMasterStrategy(strategy.id)) continue;
+            if (liveRowsForKey(slotKey(strategy.id, 'daily', today)).length) continue;
+            await bookSlot(strategy.id, 'daily', today, fromToday, parseDay(addDays(today, 1)));
+          }
+          logOnce(`[codes] catch-up booked today's empty slots for ${today}`);
         }
       }
       const openMonday = weekMonday(clock);
