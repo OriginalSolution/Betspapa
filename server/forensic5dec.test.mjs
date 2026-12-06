@@ -203,3 +203,27 @@ test('catch-up: after a boot, or when today has no code, empty daily slots are r
   assert.equal(catchUpDue({ clock: later, bootAt: boot, lastAt: 0, todayCodes: 20 }), false, 'a healthy board is left alone');
   assert.equal(catchUpDue({ clock: later, bootAt: boot, lastAt: 0, todayCodes: 0 }), true, 'an empty board is retried');
 });
+
+import { fetchUpcoming } from './bankerFeed.mjs';
+
+test('upcoming board: one complete read is shared; a thin rate-limited read falls back to it', async () => {
+  let calls = 0;
+  let limited = false;
+  const event = (n) => ({ eventId: `sr:match:${n}`, homeTeamName: 'H', awayTeamName: 'A', estimateStartTime: Date.now() + 3600_000, sport: { category: { tournament: { id: 't1' } } } });
+  const request = async () => {
+    calls += 1;
+    if (limited) return null;
+    return { bizCode: 10000, data: { totalNum: 3, tournaments: [{ events: [event(1), event(2), event(3)] }] } };
+  };
+  let clock = 1_000_000;
+  const first = await fetchUpcoming(request, { now: () => clock });
+  assert.equal(first.events.length, 3);
+  const callsAfterFirst = calls;
+  const second = await fetchUpcoming(request, { now: () => clock + 60_000 });
+  assert.equal(calls, callsAfterFirst, 'the second slot reuses the read');
+  assert.equal(second.events.length, first.events.length);
+  limited = true;
+  clock += 11 * 60_000;
+  const thin = await fetchUpcoming(request, { now: () => clock });
+  assert.equal(thin.events.length, first.events.length, 'a rate-limited read keeps the last complete board');
+});

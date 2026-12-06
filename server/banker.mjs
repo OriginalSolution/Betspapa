@@ -42,7 +42,7 @@ import {
   weekDays,
   weekMonday,
 } from './bankerConfig.mjs';
-import { collectCandidates, collectUnder45, coverageFromEvents, mapPool } from './bankerFeed.mjs';
+import { boardIsThin, collectCandidates, collectUnder45, coverageFromEvents, mapPool } from './bankerFeed.mjs';
 import { collectOutsideBox } from './outsideBoxFeed.mjs';
 import { OUTSIDE_PART } from './outsideBox.mjs';
 import { AGREE_STRATEGY, agreeBookableLegs, agreeLegKey, freshAgreeLegs, packAgreeParts } from './agreeCodes.mjs';
@@ -1216,6 +1216,10 @@ export function createBanker(options = {}) {
       return;
     }
     const built = assemble(strategy, candidates, { slot, counts: eventCounts(strategy, weekId) });
+    if (!(built.legs || []).length && boardIsThin(request)) {
+      logOnce(`[codes] ${strategy} ${slot} ${id}: the SportyBet board read was rate limited, not publishing an empty slot`);
+      return;
+    }
     await commitPacked({
       strategy,
       slot,
