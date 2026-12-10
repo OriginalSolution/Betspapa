@@ -9,6 +9,14 @@ describe('Play store build', () => {
     expect(isPlayStoreBuild('sideload')).toBe(false);
   });
 
+  it('treats the App Store build as store-safe too', async () => {
+    const { isIosStoreBuild } = await import('./storeBuild');
+    expect(isPlayStoreBuild('ios')).toBe(true);
+    expect(isIosStoreBuild('ios')).toBe(true);
+    expect(isIosStoreBuild('play')).toBe(false);
+    expect(isIosStoreBuild(undefined)).toBe(false);
+  });
+
   it('strips bookmaker links from share text and leaves the code', () => {
     const text = withoutBookmakerUrls('SportyBet ABC123 https://www.sportybet.com/gh/?shareCode=ABC123\nBetika https://betika.com/en-gh/share/BK1 and https://www.betpawa.com.gh/share-betslip/P1');
     expect(text).not.toMatch(/sportybet\.com|football\.com|msport\.com|betika\.com|betpawa/);

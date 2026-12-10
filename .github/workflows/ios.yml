@@ -1,0 +1,234 @@
+name: iOS
+# Unsigned iOS build + simulator smoke test and screenshots against api.betspapa.com.
+# The TestFlight job is OFF until the App Store Connect secrets exist AND the repo variable
+# IOS_TESTFLIGHT_ENABLED is "true" AND it is started by hand with testflight = true.
+# Nothing here submits the app for App Review. See HANDOFF §3a and docs/ios-app-store.md.
+on:
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: Also archive, sign (automatic, API key) and upload to TestFlight
+        type: boolean
+        default: false
+      signing_check:
+        description: Archive and export with automatic signing (API key) but do NOT upload anywhere
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - .github/workflows/ios.yml
+      - ios/**
+      - capacitor.config.ts
+      - scripts/ios-sim-qc.py
+      - scripts/ios-assets.mjs
+      - src/lib/platform.ts
+      - src/lib/storeBuild.ts
+      - src/lib/proFlag.ts
+      - src/components/AlertSetup.tsx
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  VITE_STORE_BUILD: ios
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Newest Xcode on the runner
+        run: |
+          set -euo pipefail
+          XC=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+      - name: Confirm the iOS version matches the app version
+        run: |
+          set -euo pipefail
+          NAME=$(grep -m1 -o 'MARKETING_VERSION = [0-9.]*' ios/App/App.xcodeproj/project.pbxproj | awk '{print $3}')
+          grep -q "APP_VERSION = '$NAME'" src/lib/appVersion.ts || { echo "MARKETING_VERSION $NAME does not match src/lib/appVersion.ts"; exit 1; }
+          echo "iOS build version $NAME"
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync ios
+      - name: Check store-review basics in the project
+        run: |
+          set -euo pipefail
+          plutil -lint ios/App/App/Info.plist ios/App/App/PrivacyInfo.xcprivacy ios/App/App/App.entitlements
+          # NSPrivacyTracking false needs an empty tracking-domains list (ITMS-91064).
+          python3 -c "import plistlib,sys; p=plistlib.load(open('ios/App/App/PrivacyInfo.xcprivacy','rb')); sys.exit(0 if p['NSPrivacyTracking'] is False and p['NSPrivacyTrackingDomains']==[] else 1)"
+          # App Store icon must have no alpha channel (ITMS-90717).
+          sips -g hasAlpha ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png | grep -q 'hasAlpha: no'
+          # Pro is gated off in the iOS bundle; Apple in-app purchase is not wired yet.
+          grep -q "VITE_STORE_BUILD" src/lib/proFlag.ts
+      - name: Build for simulator (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO build | tail -n 60
+          ls build/ios/Build/Products/Release-iphonesimulator/
+      - name: Compile for device (unsigned, catches device-only errors)
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build/ios-device CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build | tail -n 30
+      - name: Production API is up
+        run: curl -fsS --max-time 30 https://api.betspapa.com/api/health | head -c 400
+      - name: Simulator smoke test and screenshots
+        run: |
+          set -euo pipefail
+          python3 -m venv .qc && . .qc/bin/activate && pip install -q pillow
+          python scripts/ios-sim-qc.py build/ios/Build/Products/Release-iphonesimulator/App.app ios-qc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-simulator-qc
+          path: ios-qc/
+          retention-days: 30
+
+  testflight:
+    needs: simulator
+    if: github.event_name == 'workflow_dispatch' && inputs.testflight && vars.IOS_TESTFLIGHT_ENABLED == 'true'
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+      APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+    steps:
+      - name: Secrets are present
+        run: |
+          set -euo pipefail
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8_BASE64 APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then echo "$name is missing; TestFlight upload stays off."; exit 1; fi
+          done
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Newest Xcode on the runner
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync ios
+      - name: API key file (never printed)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/asc"
+          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
+      - name: Archive (automatic signing through the App Store Connect API key)
+        run: |
+          set -euo pipefail
+          BUILD_NUMBER=$((1000 + GITHUB_RUN_NUMBER))
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Betspapa.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            archive | tail -n 40
+      - name: Export and upload to App Store Connect (TestFlight only; no review submission)
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Betspapa.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -n 40
+      - name: Remove the key file
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"
+
+  signing-check:
+    # Proves the Apple signing setup (API key, team, bundle id, push entitlement) without uploading.
+    # No TestFlight, no App Store Connect upload, no review submission. Needs no IOS_TESTFLIGHT_ENABLED.
+    if: github.event_name == 'workflow_dispatch' && inputs.signing_check
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+      APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Newest Xcode on the runner
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync ios
+      - name: API key file (never printed)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/asc"
+          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
+      - name: Archive (unsigned; the signing happens at export through the API key)
+        # A brand-new team has no registered devices, so a signed archive fails with "no devices from which
+        # to generate a provisioning profile". The export step signs for distribution through the API key.
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Betspapa.xcarchive" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION=1 \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            archive | tail -n 20
+      - name: Export an App Store signed .ipa to disk (destination export, no upload)
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Betspapa.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -n 40
+          ls -la "$RUNNER_TEMP/export"
+          # Show which identity and entitlements signed the app (no secrets in this output).
+          unzip -q -o "$RUNNER_TEMP/export/App.ipa" -d "$RUNNER_TEMP/ipa"
+          codesign -dvv "$RUNNER_TEMP/ipa/Payload/App.app" 2>&1 | grep -E "Identifier|Authority|TeamIdentifier" || true
+          codesign -d --entitlements :- "$RUNNER_TEMP/ipa/Payload/App.app" 2>/dev/null | grep -E "aps-environment|application-identifier" -A1 || true
+      - name: Remove the key file
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"

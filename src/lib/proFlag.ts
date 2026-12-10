@@ -6,7 +6,14 @@ import { isPlayStoreBuild } from './storeBuild';
  * Pro only exists in the Google Play build. The website and the sideload APK cannot buy from Play,
  * so there the Pro link, the paywall and every limit stay off and nothing is locked.
  */
-export const PRO_UI_ENABLED = true;
+const PRO_SWITCH = true;
+
+/**
+ * iOS: Pro must be sold through Apple in-app purchase (Guideline 3.1.1), never Google Play Billing.
+ * Until the StoreKit plugin and the App Store products exist (HANDOFF §3a), the App Store build keeps Pro off
+ * even though PRO_SWITCH is on for Android.
+ */
+export const PRO_UI_ENABLED = PRO_SWITCH && import.meta.env.VITE_STORE_BUILD !== 'ios';
 
 /** True when this build sells Pro and applies the free-tier limits. */
 export function proUiOn(play: boolean = isPlayStoreBuild()): boolean {

@@ -12,6 +12,7 @@ import { Mark } from '../components/Icons';
 import { useLineupList } from '../components/Lineups';
 import { playCodeLabel } from '../lib/pickCodes';
 import { isPlayStoreBuild } from '../lib/storeBuild';
+import { isIosApp } from '../lib/platform';
 import { useStore } from '../state/store';
 
 const toggles: Array<{ key: 'kickoff' | 'goal' | 'red' | 'penalty' | 'ht' | 'ft' | 'var' | 'browser' | 'promos'; label: string; detail: string }> = [
@@ -375,6 +376,8 @@ function AndroidWatchStatus() {
   const allowed = status.notifications === 'granted';
   const unrestricted = status.batteryUnrestricted;
   const exact = status.exactAlarms;
+  // iOS has no battery whitelist, exact alarms, Autostart or on-phone watcher. Alerts come from the server (APNs).
+  const ios = isIosApp();
   return (
     <div className="watch-status">
       <div className="stat">
@@ -403,6 +406,7 @@ function AndroidWatchStatus() {
           This phone has no Google Play services, so Betspapa cannot receive server push. Alerts come only from the watcher on this phone while it is allowed to run. Allow background activity and App launch for Betspapa below.
         </p>
       )}
+      {!ios && (<>
       <div className="stat">
         <span>Battery optimization</span>
         <strong className={unrestricted ? 'is-good' : 'is-bad'}>{unrestricted ? 'Unrestricted' : 'Optimized'}</strong>
@@ -443,6 +447,7 @@ function AndroidWatchStatus() {
         <span>Alert health</span>
         <strong className={pollIsStale(status.lastPollAt) ? 'is-bad' : status.lastPollAt ? 'is-good' : undefined}>{pollLabel(status.lastPollAt)}</strong>
       </div>
+      </>)}
       <div className="stat">
         <span>Notification sound</span>
         <strong className={status.notificationSound === 'on' ? 'is-good' : 'is-bad'}>{status.notificationSound === 'on' ? 'On' : 'Off'}</strong>
@@ -463,7 +468,7 @@ function AndroidWatchStatus() {
           </button>
         </>
       )}
-      {pollIsStale(status.lastPollAt) && (
+      {!ios && pollIsStale(status.lastPollAt) && (
         <button type="button" className="btn" onClick={startAgain}>
           Alerts look stuck. Set up again
         </button>

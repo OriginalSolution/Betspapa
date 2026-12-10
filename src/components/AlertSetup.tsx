@@ -38,6 +38,7 @@ import {
   type WatchDeviceStatus,
 } from '../lib/deviceWatch';
 import { isNativeApp } from '../lib/nativeHttp';
+import { isIosApp } from '../lib/platform';
 import { useProduct } from '../state/product';
 import { useStore } from '../state/store';
 import { SetupHint } from './SetupHint';
@@ -341,8 +342,19 @@ export function AlertSetupProvider({ children }: { children: ReactNode }) {
   );
 
   const step = steps[index];
-  const copy = step ? stepCopy(step, status?.oem ?? null, phase) : null;
-  const hint = step && !celebrating ? stepHint(step, status?.oem ?? null, phase) : null;
+  // iOS: no mock of the system permission alert and no "Allow" pre-prompt button (App Review 5.1.1(iv), HIG).
+  const iosAsk = step === 'notifications' && isIosApp();
+  const baseCopy = step ? stepCopy(step, status?.oem ?? null, phase) : null;
+  const copy =
+    iosAsk && baseCopy
+      ? {
+          ...baseCopy,
+          title: 'Goal alerts',
+          body: 'Betspapa can tell you about goals, kick-off and full-time for the matches you follow. You can change this any time in Settings.',
+          action: 'Continue',
+        }
+      : baseCopy;
+  const hint = step && !celebrating && !iosAsk ? stepHint(step, status?.oem ?? null, phase) : null;
   const previewing = import.meta.env.DEV && new URLSearchParams(window.location.search).has('setupPreview');
   const showOverlay = (isNativeApp() || previewing) && (booting || (open && Boolean(copy)));
 

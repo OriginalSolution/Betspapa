@@ -41,6 +41,7 @@ import { codesFromView } from './agreeCodes.mjs';
 import { handleUltimateApi } from './ultimateHttp.mjs';
 import { handleSureHistoryApi } from './sureHistory.mjs';
 import { readEntitlements, rememberEntitlement, verifyPlayPurchase, writeEntitlements } from './proBilling.mjs';
+import { verifyAppleTransaction } from './appleIap.mjs';
 installDiskGuard();
 
 /** When Sportradar refuses match facts, build Last 10 from the saved past fixtures (finished games with FT and HT scores). */
@@ -817,6 +818,33 @@ async function handleApi(req, res, url) {
       pollMs: 120000,
       reason: null,
     });
+    return;
+  }
+  if (url.pathname === '/api/pro/verify-apple') {
+    // iOS Pro (App Store in-app purchase). Dormant until the APPSTORE_* env is set; see server/appleIap.mjs.
+    if (req.method !== 'POST') {
+      send(req, res, 405, { error: 'Method not allowed' });
+      return;
+    }
+    const limit = takeRequest(clientIp(req), url.pathname);
+    if (limit.limited) {
+      send(req, res, 429, { error: 'Slow down.' }, 'private, no-store', { 'Retry-After': String(limit.retryAfter) });
+      return;
+    }
+    try {
+      const body = await readJson(req);
+      const result = await verifyAppleTransaction({
+        productId: String(body?.productId || ''),
+        transactionId: String(body?.transactionId || ''),
+      });
+      if (result.store) {
+        const file = join(dataDir, 'pro-entitlements.json');
+        writeEntitlements(file, rememberEntitlement(readEntitlements(file), result.store));
+      }
+      send(req, res, result.status, result.body, 'private, no-store');
+    } catch (error) {
+      send(req, res, 400, { entitled: false, error: error instanceof Error ? error.message : 'Purchase could not be checked.' });
+    }
     return;
   }
   if (url.pathname === '/api/match-insight') {

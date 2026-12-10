@@ -3,6 +3,7 @@ import type { Follows, Settings } from '../types';
 import { APP_VERSION } from './appVersion';
 import { readPushToken, type PushState } from './deviceWatch';
 import { isNativeApp, nativeRequestOptions } from './nativeHttp';
+import { isIosApp } from './platform';
 
 /** Same host as the slips feed. The phone posts its token here when FCM is compiled in. */
 export const DEVICES_URL = 'https://api.betspapa.com/api/devices';
@@ -10,6 +11,8 @@ export const DEVICES_URL = 'https://api.betspapa.com/api/devices';
 export type DeviceRegistration = {
   token: string;
   appVersion: string;
+  /** 'ios' makes the server send visible APNs alerts to this token (server/apns.mjs). Absent means Android FCM. */
+  platform?: 'ios';
   follows: Follows;
   trends: string[];
   bookings: Array<{ id: string; odds: number; marketLabel?: string; fixture?: string; code?: string; tier?: string }>;
@@ -109,7 +112,7 @@ export async function syncPushDevice(body: Omit<DeviceRegistration, 'token' | 'a
   if (!isNativeApp()) return false;
   const push = await waitForPushToken();
   if (!push.enabled || !push.token || pushDeletionHeld(push.token)) return false;
-  const payload: DeviceRegistration = { ...body, token: push.token, appVersion: APP_VERSION };
+  const payload: DeviceRegistration = { ...body, token: push.token, appVersion: APP_VERSION, ...(isIosApp() ? { platform: 'ios' as const } : {}) };
   const signature = JSON.stringify(payload);
   if (!shouldResend(signature, Date.now())) return true;
   void stashForTokenRefresh(signature);

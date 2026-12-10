@@ -15,6 +15,13 @@ const config: CapacitorConfig = {
   android: {
     allowMixedContent: false,
   },
+  ios: {
+    // Web view runs under the notch / Dynamic Island; the CSS pads with env(safe-area-inset-*).
+    contentInset: 'never',
+    backgroundColor: '#07080c',
+    scrollEnabled: true,
+    limitsNavigationsToAppBoundDomains: false,
+  },
   server: {
     androidScheme: 'https',
   },
