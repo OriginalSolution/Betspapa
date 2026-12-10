@@ -37,6 +37,7 @@ import { installDiskGuard } from './safeWrite.mjs';
 import { cachedMatchInsight, sideFromRows, stampAgreement } from './matchInsight.mjs';
 import { cachedBothAgree, competitorUid, peekAgreeBoard, savedTeamSide } from './bothAgree.mjs';
 import { codesFromView } from './agreeCodes.mjs';
+import { handleUltimateApi } from './ultimateHttp.mjs';
 import { readEntitlements, rememberEntitlement, verifyPlayPurchase, writeEntitlements } from './proBilling.mjs';
 installDiskGuard();
 
@@ -652,6 +653,10 @@ async function handleApi(req, res, url) {
       send(req, res, 500, { error: error.message || 'Engine cycle failed' });
     }
     return;
+  }
+  // Ultimate pool (admin): POST / DELETE / GET, so it sits above the GET-only guard.
+  if (url.pathname.startsWith('/api/ultimate/')) {
+    if (await handleUltimateApi(req, res, url, { banker })) return;
   }
   // Codes read back with POST, so the route sits above the GET-only guard.
   if (url.pathname === '/api/codes') {

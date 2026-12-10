@@ -123,6 +123,7 @@ function screenTitle(pathname: string, search: string): string {
       nerdydesc: isPlayStoreBuild() ? 'Expert Descending' : 'NerdyTips Descending',
       nerdyconf: isPlayStoreBuild() ? 'Expert Confidence' : 'NerdyTips Confidence',
       nerdycombo: isPlayStoreBuild() ? 'Expert Combos' : 'NerdyTips Combos',
+      ultimate: 'Ultimate',
     };
     return names[pathname.split('/')[2] || ''] || 'Codes';
   }

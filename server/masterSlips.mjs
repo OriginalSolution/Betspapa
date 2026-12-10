@@ -201,6 +201,8 @@ export function collectSourceLegs(rows, { day, now } = {}) {
   for (const row of rows || []) {
     if (!row?.readOk || row.superseded || row.seed) continue;
     if (isMasterStrategy(row.strategy)) continue;
+    // Ultimate is Ra Strategies' own vetted pool; its legs stay on its own codes.
+    if (row.strategy === 'ultimate') continue;
     for (const leg of row.legs || []) {
       const kick = kickMsOf(leg);
       if (!(kick > clock)) continue;
