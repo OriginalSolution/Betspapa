@@ -1,5 +1,6 @@
 import { registerPlugin } from '@capacitor/core';
 import { isNativeApp } from './nativeHttp';
+import { isAndroidNative } from './platform';
 
 /**
  * Google's public test units. Real AdMob unit ids are not in this build.
@@ -15,8 +16,9 @@ interface AdsPlugin {
 
 const Ads = registerPlugin<AdsPlugin>('Ads');
 
+/** AdMob lives in the Android shell only. The iOS build has no ad SDK (and so no ATT prompt). */
 export function adsOnAndroid(): boolean {
-  return isNativeApp();
+  return isNativeApp() && isAndroidNative();
 }
 
 export async function placeTestBanner(box: { x: number; y: number; width: number; height: number }) {

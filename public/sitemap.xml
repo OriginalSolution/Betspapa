@@ -4,5 +4,6 @@
   <url><loc>https://betspapa.com/about/</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
   <url><loc>https://betspapa.com/data-deletion/</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
   <url><loc>https://betspapa.com/privacy/</loc><changefreq>yearly</changefreq><priority>0.4</priority></url>
+  <url><loc>https://betspapa.com/support/</loc><changefreq>yearly</changefreq><priority>0.4</priority></url>
   <url><loc>https://betspapa.com/download/</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
 </urlset>
