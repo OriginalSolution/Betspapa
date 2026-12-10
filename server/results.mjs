@@ -223,6 +223,18 @@ function slipList(state) {
   return [state?.master, ...(state?.tiers || []), ...(state?.trends || [])].filter(Boolean);
 }
 
+/** Football.com fields of a booked code, as stored on the results record. */
+export function footballOf(code) {
+  const footballCode = String(code?.footballCode || '');
+  if (!footballCode) return { footballCode: '', footballLink: null, footballLegs: null, footballMissing: [] };
+  return {
+    footballCode,
+    footballLink: code.footballLink || `https://www.football.com/gh/?shareCode=${footballCode}`,
+    footballLegs: Number(code.footballLegs) > 0 ? Number(code.footballLegs) : null,
+    footballMissing: Array.isArray(code.footballMissing) ? code.footballMissing : [],
+  };
+}
+
 export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, now = () => Date.now(), log = console, resolver: givenResolver, onGraded, onStall } = {}) {
   const resolver = givenResolver || createScoreResolver({ fetchImpl, now, log });
   const bootAt = now();
@@ -504,9 +516,16 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
             rung: Number(code.rung) || null,
             part: Number(code.part) || null,
             slot: code.slot || '',
+            ...footballOf(code),
           };
           dirty = true;
         } else if (prior.status === 'open') {
+          // The Football.com code is stored beside the SportyBet one (10 Dec 2026) and follows the live booking.
+          const fb = footballOf(code);
+          if ((fb.footballCode || '') !== (prior.footballCode || '') && (fb.footballCode || !prior.footballCode)) {
+            Object.assign(prior, { footballCode: fb.footballCode || '', footballLink: fb.footballLink || null, footballLegs: fb.footballLegs ?? null, footballMissing: fb.footballMissing || [] });
+            dirty = true;
+          }
           // Leg membership is per code (and per ladder rung): the code's own legs, as read back.
           const next = [...new Set(keys)];
           if (next.join(',') !== (prior.legs || []).join(',')) {
@@ -664,9 +683,18 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
   function settleHealth(clock = now()) {
     health.graded = health.graded.filter(([at]) => clock - at <= 86_400_000);
     const overdue = Object.values(record.picks).filter((pick) => pick.status === 'open' && Date.parse(pick.kickoff) + OVERDUE_MS <= clock);
-    const dueNow = Object.values(record.picks).some((pick) => pick.status === 'open' && Date.parse(pick.kickoff) + STILL_PLAYING_MS <= clock);
     const last = Date.parse(health.lastGradedAt || '') || bootAt;
-    const stalled = dueNow && clock - last >= STALL_MS;
+    // Stalled = several matches finished since the last settle and none of them settled. Old picks that no
+    // source lists (small leagues) are always "due", so counting them flagged every quiet night as a stall
+    // (10 Dec 05:34 GMT: nothing kicks off overnight, 3,443 old open picks).
+    const freshDue = new Set(Object.values(record.picks)
+      .filter((pick) => {
+        if (pick.status !== 'open') return false;
+        const doneAt = Date.parse(pick.kickoff) + STILL_PLAYING_MS;
+        return doneAt <= clock && doneAt > last && clock - doneAt <= 12 * 3600_000;
+      })
+      .map((pick) => pick.eventId)).size;
+    const stalled = freshDue >= 3 && clock - last >= STALL_MS;
     return {
       lastRunAt: health.lastRunAt,
       lastSettledAt: health.lastGradedAt,

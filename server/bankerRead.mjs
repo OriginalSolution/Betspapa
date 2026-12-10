@@ -3,6 +3,15 @@ import { guardPublishedLegs } from './slipValidator.mjs';
 import { BOOK_MARKETS, FOOTBALL_SHARE, SPORTY_SHARE } from './bankerConfig.mjs';
 import { gradeKey, isOpenStatus, marketLabel, sideOf } from './bankerMarkets.mjs';
 import { bookResult } from './bankerGrade.mjs';
+import { SELECTIONS } from './selection.mjs';
+
+/**
+ * Markets a booked code may hold on read-back: the Banker list plus every market the Codes strategies book
+ * through toSelection (BTTS, DC, team totals, ...). Before 10 Dec a NerdyTips code with a BTTS or DC leg read
+ * back as "market not in the Banker list": the refresh then hid the code (the empty S28–S33 slots at 08:23),
+ * the next pass booked a new one (churn), and Football.com was never read (blank Football.com codes).
+ */
+const READ_MARKETS = new Set([...BOOK_MARKETS, ...Object.values(SELECTIONS).map((row) => String(row.marketId))]);
 
 export function crestUrl(id) {
   const found = String(id || '').match(/(\d+)$/);
@@ -65,14 +74,14 @@ export function parseShare(code, body) {
       }
     }
   }
-  const allowed = legs.length > 0 && legs.every((leg) => BOOK_MARKETS.has(leg.marketId) && leg.grade);
+  const allowed = legs.length > 0 && legs.every((leg) => (BOOK_MARKETS.has(leg.marketId) && leg.grade) || READ_MARKETS.has(leg.marketId));
   const matched = share.toUpperCase() === String(code || '').toUpperCase();
   return {
     ok: body?.bizCode === 10000 && matched && allowed,
     bizCode: body?.bizCode ?? null,
     code: matched ? share : '',
     legs,
-    reason: body?.bizCode !== 10000 ? 'readback refused' : !matched ? 'code mismatch' : !legs.length ? 'no legs' : !allowed ? 'market not in the Banker list' : '',
+    reason: body?.bizCode !== 10000 ? 'readback refused' : !matched ? 'code mismatch' : !legs.length ? 'no legs' : !allowed ? 'market not in the Codes list' : '',
   };
 }
 
