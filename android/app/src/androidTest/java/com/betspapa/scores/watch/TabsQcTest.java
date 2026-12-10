@@ -93,12 +93,22 @@ public class TabsQcTest {
             }
             if ("picks".equals(tab[0])) {
                 // The first tier tab is 100% (labelled 10/10 in the Play build). A free user sees the lock on it in the Play build and the real picks in the sideload build.
-                jsText(activity, "(function(){var all=document.querySelectorAll('.pick-tier'); var b=all[0]; if(b) b.click(); return b?'clicked':'missing';})()");
+                // The tier tabs can arrive a moment after the page reads as ready, so click until they exist.
+                String clicked = "missing";
+                for (int attempt = 0; attempt < 20 && !"clicked".equals(clicked); attempt++) {
+                    clicked = jsText(activity, "(function(){var all=document.querySelectorAll('.pick-tier'); var b=all[0]; if(b) b.click(); return b?'clicked':'missing';})()");
+                    if (!"clicked".equals(clicked)) Thread.sleep(500);
+                }
                 Thread.sleep(1200);
                 dismissAnr(device);
                 shot(device, name + "-picks-100");
-                String lock = jsText(activity, "(function(){return document.querySelector('.pro-lock')?'locked':'open';})()");
-                System.out.println("qc " + name + " picks 100% tier " + lock);
+                String lock = "open";
+                for (int attempt = 0; attempt < 10 && !"locked".equals(lock); attempt++) {
+                    lock = jsText(activity, "(function(){return document.querySelector('.pro-lock')?'locked':'open';})()");
+                    if (!"locked".equals(lock) && BuildConfig.PLAY_STORE) Thread.sleep(500);
+                    else if (!BuildConfig.PLAY_STORE) break;
+                }
+                System.out.println("qc " + name + " picks 100% tier " + lock + " (tier tab " + clicked + ")");
                 if (!lock.equals(BuildConfig.PLAY_STORE ? "locked" : "open")) problems.append("100% tier is ").append(lock).append("; ");
                 jsText(activity, "(function(){var all=document.querySelectorAll('.pick-tier'); var b=all[all.length-1]; if(b) b.click(); return 'ok';})()");
                 Thread.sleep(500);
