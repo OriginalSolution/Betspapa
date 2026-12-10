@@ -287,10 +287,16 @@ function stampAgreement(home, away) {
 }
 
 export async function loadTeamLast10(teamUid, fetchImpl = fetch, fallbackName = '') {
+  return (await fetchTeamLast10(teamUid, fetchImpl, fallbackName)).side;
+}
+
+/** Like loadTeamLast10, but says whether the stats feed failed, so a refused call is not mistaken for a team with no games. */
+export async function fetchTeamLast10(teamUid, fetchImpl = fetch, fallbackName = '') {
   const uid = numericId(teamUid);
-  if (!uid) return null;
+  if (!uid) return { side: null, failed: false };
   const payload = await gismo(`stats_team_lastx/${uid}/10`, fetchImpl);
-  return last10Side(payload, uid, fallbackName);
+  if (payload == null) return { side: null, failed: true };
+  return { side: last10Side(payload, uid, fallbackName), failed: false };
 }
 
 async function gismo(path, fetchImpl) {
