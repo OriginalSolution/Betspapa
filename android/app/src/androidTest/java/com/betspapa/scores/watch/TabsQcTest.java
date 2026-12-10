@@ -92,15 +92,15 @@ public class TabsQcTest {
                 if (!paywall.contains("\"ok\":true")) problems.append("paywall ").append(paywall).append("; ");
             }
             if ("picks".equals(tab[0])) {
-                // A free user sees the lock on the 100% tier in the Play build and the real picks in the sideload build.
-                jsText(activity, "(function(){var b=[].slice.call(document.querySelectorAll('.pick-tier')).filter(function(n){return /100/.test(n.textContent||'');})[0]; if(b) b.click(); return b?'clicked':'missing';})()");
+                // The first tier tab is 100% (labelled 10/10 in the Play build). A free user sees the lock on it in the Play build and the real picks in the sideload build.
+                jsText(activity, "(function(){var all=document.querySelectorAll('.pick-tier'); var b=all[0]; if(b) b.click(); return b?'clicked':'missing';})()");
                 Thread.sleep(1200);
                 dismissAnr(device);
                 shot(device, name + "-picks-100");
                 String lock = jsText(activity, "(function(){return document.querySelector('.pro-lock')?'locked':'open';})()");
                 System.out.println("qc " + name + " picks 100% tier " + lock);
                 if (!lock.equals(BuildConfig.PLAY_STORE ? "locked" : "open")) problems.append("100% tier is ").append(lock).append("; ");
-                jsText(activity, "(function(){var b=[].slice.call(document.querySelectorAll('.pick-tier')).filter(function(n){return /80/.test(n.textContent||'');})[0]; if(b) b.click(); return 'ok';})()");
+                jsText(activity, "(function(){var all=document.querySelectorAll('.pick-tier'); var b=all[all.length-1]; if(b) b.click(); return 'ok';})()");
                 Thread.sleep(500);
             }
             // Scroll to the bottom, then measure the last content row against the tab bar.
