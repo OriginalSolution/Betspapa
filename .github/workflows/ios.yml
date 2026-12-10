@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       testflight:
-        description: Also archive, sign (automatic, API key) and upload to TestFlight
+        description: Also archive, sign (manual, certificate + profile secrets) and upload to TestFlight
         type: boolean
         default: false
       signing_check:
-        description: Archive and export with automatic signing (API key) but do NOT upload anywhere
+        description: Archive and export a signed .ipa (manual signing) but do NOT upload anywhere
         type: boolean
         default: false
   pull_request:
@@ -124,57 +124,26 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx cap sync ios
-      - name: API key file (never printed)
+      - name: Manual signing, archive, export and upload to App Store Connect (TestFlight only; no review submission)
+        env:
+          IOS_DIST_P12_BASE64: ${{ secrets.IOS_DIST_P12_BASE64 }}
+          IOS_DIST_P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+          IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/asc"
-          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
-          chmod 600 "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
-      - name: Archive (automatic signing through the App Store Connect API key)
-        run: |
-          set -euo pipefail
-          BUILD_NUMBER=$((1000 + GITHUB_RUN_NUMBER))
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Betspapa.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            archive | tail -n 40
-      - name: Export and upload to App Store Connect (TestFlight only; no review submission)
-        run: |
-          set -euo pipefail
-          cat > "$RUNNER_TEMP/export.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
-            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
-            <key>signingStyle</key><string>automatic</string>
-            <key>uploadSymbols</key><true/>
-            <key>manageAppVersionAndBuildNumber</key><false/>
-          </dict></plist>
-          PLIST
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Betspapa.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -n 40
-      - name: Remove the key file
+          export BUILD_NUMBER=$((1000 + BUILD_NUMBER))
+          scripts/ios-sign.sh upload
+      - name: Remove the keychain
         if: always()
-        run: rm -rf "$RUNNER_TEMP/asc"
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
   signing-check:
-    # Proves the Apple signing setup (API key, team, bundle id, push entitlement) without uploading.
+    # Proves the Apple signing setup (certificate, App Store profile, team, bundle id, push entitlement) without uploading.
     # No TestFlight, no App Store Connect upload, no review submission. Needs no IOS_TESTFLIGHT_ENABLED.
     if: github.event_name == 'workflow_dispatch' && inputs.signing_check
     runs-on: macos-15
     timeout-minutes: 45
     env:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v4
@@ -190,45 +159,12 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx cap sync ios
-      - name: API key file (never printed)
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/asc"
-          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
-          chmod 600 "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
-      - name: Archive (unsigned; the signing happens at export through the API key)
-        # A brand-new team has no registered devices, so a signed archive fails with "no devices from which
-        # to generate a provisioning profile". The export step signs for distribution through the API key.
-        run: |
-          set -euo pipefail
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Betspapa.xcarchive" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION=1 \
-            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
-            archive | tail -n 20
-      - name: Export an App Store signed .ipa to disk (destination export, no upload)
-        run: |
-          set -euo pipefail
-          cat > "$RUNNER_TEMP/export.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>export</string>
-            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
-            <key>signingStyle</key><string>automatic</string>
-          </dict></plist>
-          PLIST
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Betspapa.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -n 40
-          ls -la "$RUNNER_TEMP/export"
-          # Show which identity and entitlements signed the app (no secrets in this output).
-          unzip -q -o "$RUNNER_TEMP/export/App.ipa" -d "$RUNNER_TEMP/ipa"
-          codesign -dvv "$RUNNER_TEMP/ipa/Payload/App.app" 2>&1 | grep -E "Identifier|Authority|TeamIdentifier" || true
-          codesign -d --entitlements :- "$RUNNER_TEMP/ipa/Payload/App.app" 2>/dev/null | grep -E "aps-environment|application-identifier" -A1 || true
-      - name: Remove the key file
+      - name: Manual signing, archive and export a signed .ipa (no upload)
+        env:
+          IOS_DIST_P12_BASE64: ${{ secrets.IOS_DIST_P12_BASE64 }}
+          IOS_DIST_P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+          IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
+        run: scripts/ios-sign.sh export
+      - name: Remove the keychain
         if: always()
-        run: rm -rf "$RUNNER_TEMP/asc"
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
