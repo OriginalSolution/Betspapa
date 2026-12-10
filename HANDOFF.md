@@ -15,6 +15,7 @@ Last updated **10 Dec 2026, about 09:45 GMT (Africa/Accra)**. Read this file fir
 | Latest GitHub release | **v0.4.58** (2 Dec 2026, 19:57 GMT), asset `betspapa-0.4.58.apk` (about 30 MB). 0.4.59 and 0.4.60 have no GitHub tag or sideload release. |
 | Play | **0.4.60** (versionCode 83) is **live** on Google Play (per the owner's brief, 10 Dec 2026), Console account **MEDIT USA LTD**. The daily review check has ended. **0.4.61** (vc84) is built and waiting for an upload (needs the owner's Console sign-in). See §11. |
 | Open PRs | None open. 10 Dec merged: #288, #290, #291, #292, #289 (0.4.61), #293, #294 — see §8. |
+| Ultimate (ULT) | Live from #297 (merge `fd30ed1eeb2d72bc3518394d9a0e511b5d1f7c02`, 10 Dec 2026 12:08 GMT). Production dry-run of the sample pool passed at about 12:10 GMT (34 usable of 47, 13 dropped with the right reasons; Slip 1 34 legs + Top 10 + Top 20; an 18-leg pool plans `Slip 1 · SHORT` + Top 10). Nothing was stored or booked; `/api/codes` shows no Ultimate code. First real pool: Fri 11 Dec, push at 09:20 GMT (§5.5). |
 | Tonight | Do not push to `main` after **20:45 GMT** on a day that needs the 21:00 GMT NerdyTips pull: a redeploy wipes the fixture cache and SportyBet then rate-limits the server. |
 
 What landed on 5 Dec (PRs #272–#282): the NerdyTips family (S28–S34) is live, the subscriber login is on the server, booking bugs from the first morning are fixed, and selection for those codes now follows the league-index research, with only the top-5 / bottom-3 matchup rule kept. Details in §5.1–§5.4 and §8.
