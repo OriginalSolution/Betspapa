@@ -4,6 +4,7 @@ import { adsOnAndroid, showTestRewarded } from '../lib/ads';
 import { fallbackPlans, buyPlan, loadPlayPrices, restorePlans, type PlanPrice } from '../lib/playBilling';
 import { FREE_FOLLOW_LIMIT, hasPro, saveReward, type ProProductId } from '../lib/proAccess';
 import { ADS_ENABLED, proUiOn } from '../lib/proFlag';
+import { playTierPhrase } from '../lib/pickCodes';
 
 export function ProPage() {
   const [plans, setPlans] = useState<PlanPrice[]>(fallbackPlans);
@@ -101,11 +102,11 @@ export function ProPage() {
       <div className="pro-limits">
         <section>
           <h2>Free</h2>
-          <p>Scores, alerts, and today’s 80%+ picks. Up to {FREE_FOLLOW_LIMIT} follows.</p>
+          <p>{playTierPhrase('Scores, alerts, and today’s 80%+ picks.')} Up to {FREE_FOLLOW_LIMIT} follows.</p>
         </section>
         <section>
           <h2>Pro</h2>
-          <p>100% and 90% tiers, early codes, unlimited follows, saved filters, lineup alerts, and no ads.</p>
+          <p>{playTierPhrase('100% and 90%+ tiers')}, early codes, unlimited follows, saved filters, lineup alerts, and no ads.</p>
         </section>
       </div>
       {ADS_ENABLED && android && !pro && (
