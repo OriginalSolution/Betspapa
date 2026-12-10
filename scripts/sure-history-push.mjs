@@ -33,7 +33,10 @@ const SECRETS = process.env.BETSPAPA_ADMIN_SECRETS || '/home/box/secrets/betspap
 const hours = Number(value('--hours', 40)) || 40;
 const out = (obj) => console.log(JSON.stringify(obj));
 
+const step = (text) => console.error(`[sure-history ${new Date().toISOString().slice(11, 19)}] ${text}`);
+step('reading fixtures');
 const events = await loadUpcomingEvents();
+step(`${events.length} fixtures read`);
 const from = Date.now();
 const to = from + hours * 3600_000;
 const wanted = events.filter((event) => {
@@ -47,6 +50,7 @@ if (!ids.length) {
   process.exit(2);
 }
 const started = Date.now();
+step(`reading history for ${ids.length} teams`);
 const loaded = await loadHistories(ids, { scoresOnly: true, log: () => {} });
 const teams = {};
 let rows = 0;
@@ -92,6 +96,7 @@ async function authHeaders() {
   return cookies.length ? { Cookie: cookies.join('; ') } : null;
 }
 
+step(`history built (${summary.teamsWithHistory} teams, ${rows} rows); pushing`);
 const headers = await authHeaders();
 if (!headers) {
   out({ ok: false, error: 'admin login failed or no credentials', ...summary });
