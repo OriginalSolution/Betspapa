@@ -57,6 +57,8 @@ export function pushDiagnostics(ctx, { now = Date.now() } = {}) {
       fallbackOkAt: stats.fallbackOkAt || null,
       fallbackRows: stats.fallbackRows || 0,
       fallbackError: stats.fallbackError || null,
+      via: stats.feedVia || null,
+      relay: { on: Boolean(stats.relayOn), reads: stats.relayReads || 0, failed: stats.relayFailed || 0, lastOkAt: stats.relayOkAt || null, lastError: stats.relayError || null },
     },
     sends: { ok: stats.sentOk || 0, error: stats.sentError || 0, lastOkAt: stats.lastSendOkAt || null },
     deliveries24h: summary,

@@ -1533,7 +1533,39 @@ function readLiveCurl() {
   });
 }
 
-async function readLiveFeed(fetchImpl, { timeoutMs = 45_000, allowCurl = false } = {}) {
+/**
+ * Optional relay: a tiny free Render service in another region (relay/server.mjs) that makes the same
+ * SportyBet read from its own IP. On when LIVE_RELAY_URL and LIVE_RELAY_KEY are both set; off otherwise.
+ */
+export function relayConfig(env = process.env) {
+  const url = String(env.LIVE_RELAY_URL || '').trim().replace(/\/+$/, '');
+  const key = String(env.LIVE_RELAY_KEY || '').trim();
+  if (!url || !key || !/^https:\/\//.test(url)) return null;
+  return { url, key };
+}
+
+/** One relayed GET. Resolves the parsed JSON, or throws (with rateLimited set when SportyBet throttled the relay too). */
+async function readViaRelay(relay, path, fetchImpl, timeoutMs) {
+  const response = await fetchImpl(`${relay.url}${path}`, {
+    headers: { 'x-relay-key': relay.key },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!response.ok) throw new Error(`Relay returned ${response.status}`);
+  return response.json();
+}
+
+async function readLiveFeed(fetchImpl, { timeoutMs = 45_000, allowCurl = false, relay = null, relayTimeoutMs = 20_000, onRelay = null } = {}) {
+  if (relay) {
+    try {
+      const payload = await readViaRelay(relay, '/live', fetchImpl, relayTimeoutMs);
+      if (!Array.isArray(payload?.data)) throw feedRefusal(payload);
+      onRelay?.(true, null);
+      return { payload, fallback: false, via: 'relay' };
+    } catch (error) {
+      onRelay?.(false, error instanceof Error ? error.message : String(error));
+      // fall through to the direct read
+    }
+  }
   try {
     const response = await fetchImpl(LIVE, {
       headers: LIVE_HEADERS,
@@ -1542,11 +1574,11 @@ async function readLiveFeed(fetchImpl, { timeoutMs = 45_000, allowCurl = false }
     if (!response.ok) throw new Error(`In-play scores returned ${response.status}`);
     const payload = await response.json();
     if (!Array.isArray(payload?.data)) throw feedRefusal(payload);
-    return { payload, fallback: false };
+    return { payload, fallback: false, via: 'direct' };
   } catch (error) {
     if (!allowCurl || error?.rateLimited) throw error;
     try {
-      return { payload: await readLiveCurl(), fallback: true };
+      return { payload: await readLiveCurl(), fallback: true, via: 'direct' };
     } catch {
       throw error;
     }
@@ -1576,7 +1608,15 @@ export function watchedMatchIds(devices, matches) {
 
 const EVENT_DETAIL = 'https://www.sportybet.com/api/gh/factsCenter/event?eventId=';
 
-async function readEventDetail(fetchImpl, eventId) {
+async function readEventDetail(fetchImpl, eventId, relay = null) {
+  if (relay) {
+    try {
+      const viaRelay = await readViaRelay(relay, `/event?eventId=${encodeURIComponent(eventId)}`, fetchImpl, 15_000);
+      if (viaRelay && typeof viaRelay.data === 'object' && viaRelay.data) return viaRelay.data;
+    } catch {
+      // fall through to the direct read
+    }
+  }
   const response = await fetchImpl(`${EVENT_DETAIL}${encodeURIComponent(eventId)}`, {
     headers: LIVE_HEADERS,
     signal: AbortSignal.timeout(15_000),
@@ -1645,7 +1685,8 @@ export function startPushWatch(options = {}) {
   let baseline = readScoreBaseline(dir, { now: clock() });
   let baselineAt = baseline ? Math.min(clock(), baselineWrittenAt(dir) || clock()) : clock();
   let pending = [];
-  const detailFetch = options.detailImpl || ((id) => readEventDetail(options.fetchImpl || fetch, id));
+  const relay = options.relay === undefined ? relayConfig(env) : options.relay;
+  const detailFetch = options.detailImpl || ((id) => readEventDetail(options.fetchImpl || fetch, id, relay));
   const checkedGone = new Map();
   const livescore = options.livescore || createLivescoreReader({ fetchImpl: options.lsFetchImpl || options.fetchImpl || fetch, now: clock });
 
@@ -1714,6 +1755,12 @@ export function startPushWatch(options = {}) {
     fallbackOkAt: null,
     fallbackRows: 0,
     fallbackError: null,
+    relayOn: Boolean(relay),
+    relayReads: 0,
+    relayFailed: 0,
+    relayOkAt: null,
+    relayError: null,
+    feedVia: null,
   };
   /** Recent feed reads, newest last: [time, ok]. Lets health report a failure rate instead of only the last read. */
   const feedHistory = [];
@@ -1752,7 +1799,19 @@ export function startPushWatch(options = {}) {
       const loaded = await readLiveFeed(options.fetchImpl || fetch, {
         timeoutMs: options.timeoutMs ?? 45_000,
         allowCurl: !options.fetchImpl,
+        relay,
+        onRelay: (ok, message) => {
+          stats.relayReads += 1;
+          if (ok) {
+            stats.relayOkAt = new Date(clock()).toISOString();
+            stats.relayError = null;
+          } else {
+            stats.relayFailed += 1;
+            stats.relayError = message;
+          }
+        },
       });
+      stats.feedVia = loaded.via || 'direct';
       payload = loaded.payload;
       if (loaded.fallback && !curlAnnounced) {
         curlAnnounced = true;
