@@ -548,9 +548,12 @@ export function createBanker(options = {}) {
         // A booked code whose games have started keeps its last good read: it is graded from the
         // record, and hiding it showed "0 qualified" on the Codes tab after kick-off (5 Dec forensic).
         if (keepAfterFailedRead(row, now())) return;
+        if (keepThroughFailedRead(row, read.sporty)) return;
         row.readOk = false;
         return;
       }
+      delete row.failCount;
+      delete row.failSince;
       const before = codeStatus(row.legs || []);
       applyRead(row, read);
       try {
@@ -563,8 +566,25 @@ export function createBanker(options = {}) {
       else if ((after === 'lost' || after === 'won') && !state.sent[`code:${row.code}:settled`]) rememberNotice(row, 'settled');
     } catch (error) {
       row.fail = error instanceof Error ? error.message : 'readback failed';
-      if (!keepAfterFailedRead(row, now())) row.readOk = false;
+      if (!keepAfterFailedRead(row, now()) && !keepThroughFailedRead(row, null)) row.readOk = false;
     }
+  }
+
+  /**
+   * An unstarted booked code survives a failed read-back (timeout, rate limit, a SportyBet hiccup) so the Codes
+   * tab never flips to "0 qualified" while the code exists. It is hidden only when SportyBet answers that the
+   * code is gone (a refusal with a bizCode) three times in a row over at least 30 minutes.
+   */
+  function keepThroughFailedRead(row, sporty) {
+    if (!row?.readOk || !(row.legs || []).length) return false;
+    const clock = now();
+    row.failCount = (Number(row.failCount) || 0) + 1;
+    if (!row.failSince) row.failSince = clock;
+    const answered = sporty && sporty.bizCode != null && sporty.bizCode !== 19411;
+    if (!answered) return true;
+    if (row.failCount < 3 || clock - Number(row.failSince) < 30 * 60 * 1000) return true;
+    logOnce(`[codes] ${row.strategy} ${row.code}: SportyBet refused the read-back ${row.failCount} times since ${new Date(Number(row.failSince)).toISOString()} (${row.fail}); hiding it`);
+    return false;
   }
 
   function faceOf(row) {
@@ -860,6 +880,10 @@ export function createBanker(options = {}) {
           rung: Number(row.rung) || null,
           part: Number(row.part) || null,
           slot: row.slot || '',
+          footballCode: row.football ? (row.footballCode || row.code) : '',
+          footballLink: row.football ? footballLink(row.footballCode || row.code) : '',
+          footballLegs: row.football && row.footballCode && row.footballCode !== row.code ? Number(row.footballLegs) || null : null,
+          footballMissing: row.football && row.footballCode && row.footballCode !== row.code ? row.footballMissing || [] : [],
         },
         picks: row.legs.map((leg) => ({
           key: isNested(row.strategy) ? ladderPickKey(row, leg) : `banker:${row.code}:${leg.eventId}|${leg.grade || leg.marketId}`,
@@ -933,6 +957,24 @@ export function createBanker(options = {}) {
     return packCleanParts(legs, width);
   }
 
+  /**
+   * NerdyTips codes are stable once booked for the day (owner, 10 Dec 2026: S28–S34 re-booked 12–35 times a day).
+   * A booked code is replaced only when one of its unstarted legs became unavailable on the read-back (suspended,
+   * closed or withdrawn). New tips, re-ranking or price moves do not re-book it. A code whose first game has started
+   * is locked as before, and no new code is added beside a day's booked codes.
+   */
+  const NT_STABLE = new Set([...NT_FAMILY, LADDER_STRATEGY, TREBLE_STRATEGY, NT_COMBO_STRATEGY]);
+  function hasUnavailableLeg(row, clock) {
+    return (row?.legs || []).some((leg) => {
+      const kick = Number(leg?.kickMs) || 0;
+      return leg?.open === false && !(kick > 0 && kick <= clock);
+    });
+  }
+  function stableDay(strategy, live, clock, force) {
+    if (force || !NT_STABLE.has(strategy) || !live.length) return false;
+    return !live.some((row) => !row.seed && !slipHasStarted(row, clock) && hasUnavailableLeg(row, clock));
+  }
+
   function liveRowsForKey(key) {
     return uniqueCodes(state.order[key] || []).map((code) => state.codes[code]).filter((row) => row && row.readOk && !row.superseded);
   }
@@ -971,6 +1013,7 @@ export function createBanker(options = {}) {
     const key = slotKey(strategy, slot, id);
     const clock = now();
     const live = liveRowsForKey(key);
+    if (stableDay(strategy, live, clock, force)) return [];
     const catalogue = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
     const minFloor = isUnder45Strategy(strategy) ? undefined : (strategy === 'classic' || strategy === 'gold' || strategy === 'shield' || strategy === 'ladder' || strategy === 'capped' ? MIN_LEG : undefined);
     const maxCap = isUnder45Strategy(strategy) ? U45_LEG_MAX : (strategy === 'capped' ? (cap || CAPPED_CAP) : cap);
@@ -1100,6 +1143,8 @@ export function createBanker(options = {}) {
     const clock = now();
     const weekId = weekMonday(parseDay(id));
     const live = liveRowsForKey(key);
+    if (stableDay(strategy, live, clock, force)) return [];
+    const stable = NT_STABLE.has(strategy) && !force && live.length > 0;
     const catalogue = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
     const histories = await ensureFormHistories(clock);
     const tableRows = await attachMissingTables([...(catalogue || []), ...(ranked || []), ...live.flatMap((row) => row.legs || [])]);
@@ -1133,6 +1178,8 @@ export function createBanker(options = {}) {
     const dropped = [];
     for (const row of openRows) {
       const rung = Number(row.rung) || (row.legs || []).length;
+      // Stable day: only a code with an unavailable unstarted leg is replaced; every other booked code stays.
+      if (stable) { if (hasUnavailableLeg(row, clock)) dropped.push(row); else keep.set(rung, row); continue; }
       const target = wanted.get(rung);
       // A pool that has shrunk since this code was booked (a thin board) must not replace live legs with fewer choices.
       const shrunk = poolSize < (Number(row.poolSize) || 0);
@@ -1148,6 +1195,8 @@ export function createBanker(options = {}) {
     const thin = poolSize < bookedPool;
     for (const group of groups) {
       if (keep.has(group.rung)) continue;
+      // Stable day: no new rung beside the booked ones; only a dropped (unavailable) rung is re-booked.
+      if (stable && !dropped.some((row) => (Number(row.rung) || (row.legs || []).length) === group.rung)) continue;
       // On a thin pass no new smaller code is added beside the live ones; only a code that went bad is replaced.
       if (thin && live.length && !dropped.some((row) => (Number(row.rung) || (row.legs || []).length) === group.rung)) continue;
       if (group.rung <= lockedMax) {
@@ -1887,8 +1936,10 @@ export function createBanker(options = {}) {
       if (!readLeg) return 'not on the SportyBet read-back (unavailable)';
       if (!readLeg.open) return `closed or suspended on the read-back (${readLeg.status || 'no status'}${readLeg.odds > 1 ? '' : ', no price'})`;
       const flags = sent?.free === true ? { free: true, freeCap: sent.freeCap } : {};
-      if (!priceStillOk(undefined, { ...readLeg, ...flags, market: readLeg.market || readLeg.grade || '' })) {
-        return `read-back price ${readLeg.odds} left the band (${rangeReason(readLeg.grade || readLeg.market || '', readLeg.odds, flags)})`;
+      // The sent leg names the market (the read-back grade is blank for BTTS, DC and other non-Banker markets).
+      const market = sent?.market || readLeg.market || readLeg.grade || '';
+      if (!priceStillOk(undefined, { ...readLeg, ...flags, market })) {
+        return `read-back price ${readLeg.odds} left the band (${rangeReason(market, readLeg.odds, flags)})`;
       }
       return '';
     };

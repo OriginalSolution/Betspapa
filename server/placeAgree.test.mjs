@@ -36,7 +36,7 @@ function fixture(i) {
 // reads on Football.com). `absent` events are not listed on Football.com: a Football.com POST that
 // holds one is refused, and a Football.com read leaves them out (or refuses the whole read with
 // `footballRead: 'refuse'`).
-function desk({ drift = new Set(), absent = new Set(), footballRead = 'partial' } = {}) {
+function desk({ drift = new Set(), absent = new Set(), footballRead = 'partial', ctl = {} } = {}) {
   const slips = new Map();
   const bySig = new Map();
   let counter = 0;
@@ -59,6 +59,7 @@ function desk({ drift = new Set(), absent = new Set(), footballRead = 'partial' 
       }
       return { bizCode: 10000, data: { shareCode: code, outcomes: selections.map(() => ({ matchStatus: 'Not start' })) } };
     }
+    if (ctl.failReads) return ctl.failReads;
     const code = String(url).split('/').pop().split('?')[0];
     let selections = slips.get(code);
     if (!selections) return { bizCode: 19000, message: 'unknown code' };
@@ -90,10 +91,10 @@ function desk({ drift = new Set(), absent = new Set(), footballRead = 'partial' 
 }
 
 function nerdyFeed(events) {
-  const tips = new Map(events.map((event) => [event.eventId, {
+  const tipsOf = () => new Map(events.map((event) => [event.eventId, {
     id: event.eventId, home: event.home, away: event.away, tip: 'Home team wins', market: 'home', confidence: 9, tipOdds: 1.4, gate: null,
   }]));
-  return { prepare: async () => ({ ready: true, tips, note: '', rows: tips.size, tipped: tips.size }), status: () => ({}) };
+  return { prepare: async () => { const tips = tipsOf(); return { ready: true, tips, note: '', rows: tips.size, tipped: tips.size }; }, status: () => ({}) };
 }
 
 async function runNerdyTips(events, deskOptions, strategy = 'nerdytips') {
@@ -254,4 +255,50 @@ test('a separate Football.com code survives the next read of the SportyBet code'
   const part = engine.view().strategies.find((entry) => entry.id === 'nerdytips')?.today?.parts?.[0];
   assert.equal(part.football, true);
   assert.equal(part.footballLegs, 5);
+});
+
+test('a booked NerdyTips code stays the day\'s code when new tips arrive; only an unavailable leg re-books it', async () => {
+  const events = [0, 1, 2, 3, 4, 5].map(fixture);
+  const drift = new Set();
+  const board = events.slice(0, 5);
+  const { parts, sim, engine } = await runNerdyTips(board, { drift });
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].legs.length, 5);
+  const first = parts[0].code;
+  const posts = sim.calls.filter((call) => call.method === 'POST').length;
+  // A later pull with one more qualifying tip: no re-book.
+  board.push(events[5]);
+  await engine.ensureExtraStrategies('2026-11-29', { force: false });
+  const again = engine.view().strategies.find((entry) => entry.id === 'nerdytips').today.parts;
+  assert.equal(again[0].code, first);
+  assert.equal(sim.calls.filter((call) => call.method === 'POST').length, posts, 'nothing was booked again');
+  // A leg is suspended on the read-back: the code is replaced.
+  drift.add(events[1].eventId);
+  await engine.refresh();
+  await engine.ensureExtraStrategies('2026-11-29', { force: false });
+  const after = engine.view().strategies.find((entry) => entry.id === 'nerdytips').today.parts;
+  assert.equal(after.length, 1);
+  assert.notEqual(after[0].code, first);
+  assert.equal(after[0].legs.some((leg) => leg.eventId === events[1].eventId), false);
+});
+
+test('a failed or rate-limited read-back never hides an unstarted booked code', async () => {
+  const events = [0, 1, 2, 3, 4, 5].map(fixture);
+  const ctl = {};
+  const { parts, engine } = await runNerdyTips(events, { ctl });
+  assert.equal(parts.length, 1);
+  for (const answer of [{}, { bizCode: 19411, message: 'Rate Limit' }, { bizCode: 19000, message: 'unknown code' }]) {
+    ctl.failReads = answer;
+    engine.state.readAt = '';
+    await engine.refresh();
+    const shown = engine.view().strategies.find((entry) => entry.id === 'nerdytips').today.parts;
+    assert.equal(shown.length, 1, `still shown after ${JSON.stringify(answer)}`);
+    assert.equal(shown[0].code, parts[0].code);
+  }
+});
+
+test('a code with a BTTS leg reads back (it used to fail as "market not in the Banker list")', async () => {
+  const { parseShare } = await import('./bankerRead.mjs');
+  const body = { bizCode: 10000, data: { shareCode: 'ABC123', outcomes: [{ eventId: 'sr:match:1', matchStatus: 'Not start', markets: [{ id: '29', outcomes: [{ id: '74', odds: '1.40', isActive: 1, desc: 'Yes' }] }] }] } };
+  assert.equal(parseShare('ABC123', body).ok, true);
 });

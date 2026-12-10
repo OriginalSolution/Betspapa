@@ -9,6 +9,10 @@
  *   2. Sportradar match_info, one match at a time, keyed by match id.
  *   3. Livescore day list (Tr1OR/Tr2OR = regular-time score), matched by team names and kick-off.
  *   4. ESPN scoreboard (only STATUS_FULL_TIME, which is a 90-minute result), matched the same way.
+ *   5. SportyBet event detail (factsCenter/event), keyed by the same sr:match id, only when 1–4 have
+ *      nothing 2.5 h after kick-off. The 90-minute score is the sum of the two half scores in
+ *      `gameScore`; extra time is never added. Added 10 Dec 2026: Welsh and other small-league legs
+ *      from 5–9 Dec stayed open because no other source lists them.
  * Two sources that disagree leave the match open and flag it. Each source has a
  * circuit breaker with backoff, so one failing source or match never starves the queue.
  */
@@ -18,7 +22,11 @@ const SR_INFO = (id) => `https://stats.fn.sportradar.com/common/en/Europe:Berlin
 const LS_DAY = (ymd) => `https://prod-cdn-public-api.livescore.com/v1/api/app/date/soccer/${ymd}/0?locale=en&MD=1`;
 const ESPN_DAY = (ymd) => `https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=${ymd}&limit=1000`;
 
-export const SOURCES = ['sportradar-day', 'sportradar-match', 'livescore', 'espn'];
+export const SOURCES = ['sportradar-day', 'sportradar-match', 'livescore', 'espn', 'sportybet'];
+const SB_EVENT = (id) => `https://www.sportybet.com/api/gh/factsCenter/event?eventId=${encodeURIComponent(`sr:match:${id}`)}&productId=3`;
+/** SportyBet lookups are a fallback: kept small per pass so the shared SportyBet rate limit is not touched. */
+export const SPORTYBET_LOOKUPS = 25;
+const SB_AFTER_MS = 150 * 60 * 1000;
 const FINAL_IDS = new Set([100, 110, 120]);
 const VOID_IDS = new Map([[60, 'Postponed'], [61, 'Postponed'], [70, 'Cancelled'], [90, 'Abandoned'], [91, 'Walkover'], [95, 'Walkover']]);
 /** A match still "not started" this long after its kick-off was not played that day: void, as a bookmaker settles it. */
@@ -143,6 +151,31 @@ export function espnOutcome(row) {
 }
 
 const STOP = new Set(['fc', 'cf', 'sc', 'ac', 'afc', 'cd', 'club', 'de', 'the', 'sk', 'fk', 'if', 'bk', 'ik', 'as', 'ud', 'sd', 'cs', 'ca', 'rc', 'ii', 'ks', 'nk', 'hnk', 'sv', 'tsv', 'vfb', 'vfl', 'fsv', 'sg', 'bsc', 'london', 'w', 'women', 'u19', 'u21', 'u23', 'reserves']);
+function textPair(value) {
+  const found = String(value ?? '').trim().match(/^(\d+)\s*[:\-]\s*(\d+)$/);
+  return found ? pair({ home: Number(found[1]), away: Number(found[2]) }) : null;
+}
+
+/** SportyBet event detail -> verdict. Only the two halves count; AET/penalties never change the 90-minute score. */
+export function sportybetOutcome(detail, kickMs, clock) {
+  const source = 'sportybet';
+  if (!detail || typeof detail !== 'object') return null;
+  const status = String(detail.matchStatus || '').trim().toUpperCase();
+  if (/^(PST|POSTPONED)$/.test(status)) return { kind: 'void', reason: 'Postponed', source };
+  if (/^(CANCELLED|CANCELED)$/.test(status)) return { kind: 'void', reason: 'Cancelled', source };
+  if (/^(ABD|ABANDONED|INTERRUPTED)$/.test(status)) return { kind: 'void', reason: 'Abandoned', source };
+  const finished = ['ENDED', 'FT', 'FINISHED', 'AET', 'AP', 'CLOSED'].includes(status) || Number(detail.status) === 3 || Number(detail.status) === 4;
+  if (!finished) return { kind: 'pending', source };
+  const halves = Array.isArray(detail.gameScore) ? detail.gameScore.map(textPair).filter(Boolean) : [];
+  if (halves.length >= 2) {
+    const ft = { home: halves[0].home + halves[1].home, away: halves[0].away + halves[1].away };
+    return { kind: 'final', ft, ht: halves[0], source, extra: halves.length > 2 || status === 'AET' || status === 'AP' };
+  }
+  if (status === 'AET' || status === 'AP') return { kind: 'pending', source };
+  const ft = textPair(detail.setScore);
+  return ft ? { kind: 'final', ft, ht: halves[0] || null, source, extra: false } : { kind: 'pending', source };
+}
+
 export function nameTokens(name) {
   const text = String(name || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ');
   const all = text.split(/\s+/).filter(Boolean);
@@ -254,7 +287,7 @@ export function combineOutcomes(outcomes) {
   return { kind: 'pending' };
 }
 
-export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(), breaker = createBreaker({ now }), log = console, matchLookups = 40 } = {}) {
+export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(), breaker = createBreaker({ now }), log = console, matchLookups = 40, sportybetLookups = SPORTYBET_LOOKUPS } = {}) {
   const cache = new Map();
 
   async function getJson(source, url) {
@@ -310,6 +343,7 @@ export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(),
       lsDays.set(d, await day('livescore', d, LS_DAY(ymd(kick)), parseLivescoreDay));
     }
     let lookups = 0;
+    let sbLookups = 0;
     const espnDays = new Map();
     for (const match of matches) {
       const d = new Date(match.kickMs).toISOString().slice(0, 10);
@@ -334,6 +368,17 @@ export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(),
         if (!espnDays.has(d)) espnDays.set(d, await day('espn', d, ESPN_DAY(ymd(Date.parse(`${d}T12:00:00Z`))), parseEspnDay));
         const es = matchByNames(espnDays.get(d) || [], match);
         if (es) outcomes.push(espnOutcome(es));
+      }
+      const settledSoFar = outcomes.some((row) => row.kind === 'final' || row.kind === 'void');
+      if (!settledSoFar && clock - match.kickMs > SB_AFTER_MS && sbLookups < sportybetLookups && breaker.allowed('sportybet')) {
+        sbLookups += 1;
+        try {
+          const body = await getJson('sportybet', SB_EVENT(match.id));
+          const one = sportybetOutcome(body && typeof body.data === 'object' ? body.data : null, match.kickMs, clock);
+          if (one) outcomes.push(one);
+        } catch {
+          /* counted by the breaker */
+        }
       }
       verdicts.set(Number(match.id), combineOutcomes(outcomes));
     }

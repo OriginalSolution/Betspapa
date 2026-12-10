@@ -145,7 +145,7 @@ test('stall detection: nothing settled for 3 h while matches are due raises atte
   const clock = { value: KICK };
   const alerts = [];
   const rec = results(fixed({}), clock, { onStall: (row) => alerts.push(row) });
-  rec.recordBanker({ code: { id: 'banker:a:S', strategy: 'a', code: 'S' }, picks: [pick(5, 'over15')] });
+  rec.recordBanker({ code: { id: 'banker:a:S', strategy: 'a', code: 'S' }, picks: [pick(5, 'over15'), pick(6, 'over15'), pick(7, 'over15')] });
   clock.value = KICK + 3.5 * 3600_000;
   await rec.settle();
   assert.equal(rec.health().stalled, true);
@@ -226,4 +226,53 @@ test('upcoming board: one complete read is shared; a thin rate-limited read fall
   clock += 11 * 60_000;
   const thin = await fetchUpcoming(request, { now: () => clock });
   assert.equal(thin.events.length, first.events.length, 'a rate-limited read keeps the last complete board');
+});
+
+test('a quiet night with only old unlisted picks open is not a stall', async () => {
+  const clock = { value: KICK };
+  const alerts = [];
+  const rec = results(fixed({}), clock, { onStall: (row) => alerts.push(row) });
+  rec.recordBanker({ code: { id: 'banker:a:Q', strategy: 'a', code: 'Q' }, picks: [pick(5, 'over15'), pick(6, 'over15'), pick(7, 'over15')] });
+  clock.value = KICK + 3.5 * 3600_000;
+  await rec.settle();
+  assert.equal(rec.health().stalled, true, 'matches that just finished and did not settle are a stall');
+  // Two days later nothing new has kicked off: the same old open picks must not keep the alarm on.
+  clock.value = KICK + 50 * 3600_000;
+  const before = alerts.length;
+  await rec.settle();
+  assert.equal(rec.health().stalled, false);
+  assert.equal(alerts.length, before);
+  assert.ok(rec.health().openOverdue >= 3, 'old open picks are still reported as overdue');
+});
+
+test('a small-league match no other source lists settles from SportyBet event detail (90-minute score only)', async () => {
+  const clock = { value: KICK + 4 * 3600_000 };
+  const fetchImpl = async (url) => {
+    if (String(url).includes('sportybet.com/api/gh/factsCenter/event')) {
+      assert.match(String(url), /eventId=sr%3Amatch%3A88/);
+      return { ok: true, status: 200, json: async () => ({ bizCode: 10000, data: { matchStatus: 'AET', setScore: '3:2', gameScore: ['1:0', '1:2', '1:0'] } }) };
+    }
+    return { ok: false, status: 500, json: async () => ({}) };
+  };
+  const resolver = createScoreResolver({ fetchImpl, now: () => clock.value, log: { error() {} } });
+  const rec = results(resolver, clock);
+  rec.recordBanker({ code: { id: 'banker:dnb:W1', strategy: 'dnb', code: 'W1' }, picks: [pick(88, 'over25', { home: 'Ynyshir Albions', away: 'Afan Lido' })] });
+  await rec.settle();
+  const row = Object.values(rec.record.picks)[0];
+  assert.equal(row.status, 'won');
+  assert.equal(row.ft, '2-2', 'extra time is not added');
+  assert.equal(row.source, 'sportybet');
+});
+
+test('the results store keeps the Football.com code beside the SportyBet code, and picks up a later one', () => {
+  const clock = { value: KICK - 3600_000 };
+  const rec = results(fixed({}), clock);
+  rec.recordBanker({ code: { id: 'banker:nerdytips:EAVL5Q', strategy: 'nerdytips', code: 'EAVL5Q' }, picks: [pick(11, 'over15')] });
+  assert.equal(rec.record.codes['banker:nerdytips:EAVL5Q'].footballCode, '');
+  rec.recordBanker({ code: { id: 'banker:nerdytips:EAVL5Q', strategy: 'nerdytips', code: 'EAVL5Q', footballCode: 'FB1234', footballLegs: 27, footballMissing: ['Mudhar vs Al Taraji'] }, picks: [pick(11, 'over15')] });
+  const row = rec.record.codes['banker:nerdytips:EAVL5Q'];
+  assert.equal(row.footballCode, 'FB1234');
+  assert.equal(row.footballLink, 'https://www.football.com/gh/?shareCode=FB1234');
+  assert.equal(row.footballLegs, 27);
+  assert.deepEqual(row.footballMissing, ['Mudhar vs Al Taraji']);
 });
