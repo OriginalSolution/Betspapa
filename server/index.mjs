@@ -39,6 +39,7 @@ import { cachedMatchInsight, sideFromRows, stampAgreement } from './matchInsight
 import { cachedBothAgree, competitorUid, peekAgreeBoard, savedTeamSide } from './bothAgree.mjs';
 import { codesFromView } from './agreeCodes.mjs';
 import { handleUltimateApi } from './ultimateHttp.mjs';
+import { handleSureHistoryApi } from './sureHistory.mjs';
 import { readEntitlements, rememberEntitlement, verifyPlayPurchase, writeEntitlements } from './proBilling.mjs';
 installDiskGuard();
 
@@ -658,6 +659,10 @@ async function handleApi(req, res, url) {
   // Ultimate pool (admin): POST / DELETE / GET, so it sits above the GET-only guard.
   if (url.pathname.startsWith('/api/ultimate/')) {
     if (await handleUltimateApi(req, res, url, { banker })) return;
+  }
+  // Team history for 80% Sure / 100-odds Sure, pushed by the build box (admin). POST, so above the GET-only guard.
+  if (url.pathname === '/api/sure/history') {
+    if (await handleSureHistoryApi(req, res, url, { banker })) return;
   }
   // Codes read back with POST, so the route sits above the GET-only guard.
   if (url.pathname === '/api/codes') {
