@@ -359,7 +359,13 @@ function watchHarness({ detail } = {}) {
   const state = { events: [], now: 1_000_000, failNext: 0 };
   const sent = [];
   const env = { FCM_SERVICE_ACCOUNT_JSON: '{"project_id":"betspapa-app","client_email":"push@betspapa-app.iam.gserviceaccount.com","private_key":"test-key"}' };
-  const fetchImpl = async () => ({ ok: true, json: async () => ({ data: [{ name: 'League', categoryName: 'Ghana', events: state.events }] }) });
+  let reads = 0;
+  state.reads = () => reads;
+  const fetchImpl = async () => {
+    reads += 1;
+    if (state.limited) return { ok: true, json: async () => ({ bizCode: 19411, innerMsg: 'Rate Limit Exceeded', message: 'Rate limit exceeded.' }) };
+    return { ok: true, json: async () => ({ data: [{ name: 'League', categoryName: 'Ghana', events: state.events }] }) };
+  };
   const send = async (_account, message) => {
     if (state.failNext > 0) {
       state.failNext -= 1;
@@ -416,6 +422,41 @@ test('after a long feed outage the next poll does not replay old goals', async (
   state.events = [EVENT('4:0')];
   await watch.tick();
   assert.deepEqual(sent.map((data) => data.id), ['sr:match:1:goal:home:4']);
+});
+
+test('a 15 minute feed gap still sends the goal, marked with the last good read time', async () => {
+  const { watch, state, sent } = watchHarness();
+  state.events = [EVENT('0:0')];
+  await watch.tick();
+  const lastGood = state.now;
+  state.now += 15 * 60_000;
+  state.events = [EVENT('1:0')];
+  await watch.tick();
+  assert.deepEqual(sent.map((data) => data.id), ['sr:match:1:goal:home:1']);
+  assert.equal(sent[0].sentAt, String(lastGood));
+  assert.equal(watch.ledger.list()[0].result, 'accepted');
+});
+
+test('SportyBet rate limit pauses polling instead of hammering, then recovers', async () => {
+  const { watch, state, sent } = watchHarness();
+  state.events = [EVENT('0:0')];
+  await watch.tick();
+  state.limited = true;
+  state.now += 25_000;
+  await watch.tick();
+  assert.equal(watch.stats().rateLimited, true);
+  assert.match(watch.stats().feedError, /19411/);
+  const before = state.reads();
+  state.now += 25_000;
+  await watch.tick();
+  assert.equal(state.reads(), before, 'no request while paused');
+  state.limited = false;
+  state.events = [EVENT('1:0')];
+  state.now += 40_000;
+  await watch.tick();
+  assert.equal(watch.stats().rateLimited, false);
+  assert.equal(watch.stats().consecutiveFeedFailures, 0);
+  assert.deepEqual(sent.map((data) => data.id), ['sr:match:1:goal:home:1']);
 });
 
 test('a tracked slip alerts once, only after every leg has a final score', () => {

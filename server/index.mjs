@@ -560,7 +560,7 @@ async function handleApi(req, res, url) {
     return;
   }
   if (url.pathname.startsWith('/api/admin/')) {
-    await handleAdminApi(req, res, url, { book: pushBook, alerts: pushAlerts, fcm: fcmConfigured, crests });
+    await handleAdminApi(req, res, url, { book: pushBook, alerts: pushAlerts, fcm: fcmConfigured, crests, watch: pushWatch });
     return;
   }
   if (url.pathname === '/api/devices/test') {

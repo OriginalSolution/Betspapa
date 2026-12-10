@@ -302,6 +302,21 @@ export function evaluateChecks(input = {}) {
     const why = input.feedError ? ` ${input.feedError}` : '';
     pushMessage = `The last live-feed read failed.${why}`;
   }
+  const feed = input.pushFeed || null;
+  if (feed && feedOk != null) {
+    const lastOk = Date.parse(feed.lastFeedOkAt || '');
+    const up = Date.parse(feed.startedAt || '');
+    const blindMin = Number.isFinite(lastOk) ? Math.round((now - lastOk) / 60000) : Number.isFinite(up) ? Math.round((now - up) / 60000) : 0;
+    const failRate = feed.reads1h >= 10 ? feed.failed1h / feed.reads1h : 0;
+    pushMessage += ` Live reads last hour: ${feed.reads1h - feed.failed1h} of ${feed.reads1h} ok.`;
+    if (blindMin >= 10) {
+      pushOk = false;
+      pushMessage = `Alerts are blind: no good live-feed read for ${blindMin} min.${feed.rateLimited ? ' SportyBet is rate-limiting the server (19411).' : ''} ${pushMessage}`;
+    } else if (failRate > 0.5) {
+      pushOk = false;
+      pushMessage = `Live feed is unreliable: ${feed.failed1h} of ${feed.reads1h} reads failed in the last hour.${feed.rateLimited ? ' SportyBet is rate-limiting the server (19411).' : ''} ${pushMessage}`;
+    }
+  }
   checks.push(check('push', pushOk, pushLevel, pushMessage));
 
   const payloadBytes = Number(input.payloadBytes) || 0;

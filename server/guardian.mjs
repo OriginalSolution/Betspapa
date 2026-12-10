@@ -245,6 +245,15 @@ export function createGuardian(options = {}) {
       sentOk: push.sentOk,
       sentError: push.sentError,
       pruned: Number(push.pruned) || 0,
+      pushFeed: {
+        lastFeedOkAt: push.lastFeedOkAt || null,
+        startedAt: push.startedAt || null,
+        reads1h: Number(push.reads1h) || 0,
+        failed1h: Number(push.failed1h) || 0,
+        rateLimited: Boolean(push.rateLimited),
+        consecutiveFailures: Number(push.consecutiveFeedFailures) || 0,
+        lastSendOkAt: push.lastSendOkAt || null,
+      },
       crests: options.crests ? safeCall(options.crests) : null,
       payloadBytes: booking && heldVerdict ? 0 : (options.payloadBytes ? options.payloadBytes() : gzippedBytes(appEngineState(state))),
     });
