@@ -62,6 +62,18 @@ public class TabsQcTest {
             dismissAnr(device);
             shot(device, name + "-" + tab[0]);
             if (!"ready".equals(state)) problems.append(tab[0]).append(" not ready (").append(state).append("); ");
+            if ("codes".equals(tab[0])) {
+                // The Codes tab must load real strategy cards from the production API, not only a header or an error.
+                String cards = jsText(activity, CODE_CARDS);
+                System.out.println("qc " + name + " codes cards " + cards);
+                int count = 0;
+                try {
+                    count = Integer.parseInt(cards.trim());
+                } catch (NumberFormatException ignored) {
+                    count = 0;
+                }
+                if (count < 3) problems.append("codes tab shows ").append(count).append(" strategy cards; ");
+            }
             // Scroll to the bottom, then measure the last content row against the tab bar.
             String metrics = jsText(activity, METRICS);
             System.out.println("qc " + name + " " + tab[0] + " " + metrics);
@@ -74,6 +86,8 @@ public class TabsQcTest {
         }
         assertTrue("layout problems: " + problems, problems.length() == 0);
     }
+
+    private static final String CODE_CARDS = "(function(){return String(document.querySelectorAll('.code-card').length);})()";
 
     private static final String READY = "(function(){"
         + "var splash=document.getElementById('boot-splash');"

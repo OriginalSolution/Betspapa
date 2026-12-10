@@ -14,8 +14,8 @@ android {
         applicationId "com.betspapa.scores"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 83
-        versionName "0.4.60" // Play build without ads or billing
+        versionCode 84
+        versionName "0.4.61" // Play build with the billing library (Pro off) and no ads
         buildConfigField "boolean", "FCM_ENABLED", fcmEnabled ? "true" : "false"
         buildConfigField "boolean", "PLAY_STORE", System.getenv("STORE_BUILD") == "play" ? "true" : "false"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
@@ -60,8 +60,11 @@ android {
         main {
             java.srcDirs += fcmEnabled ? 'src/fcm/java' : 'src/nofcm/java'
             if (fcmEnabled) kotlin.srcDirs += 'src/fcm/kotlin'
-            // Play ships no-op stubs (src/play/java) and no ads/billing SDKs.
-            // Sideload keeps the real plugins in src/commercial/java, still behind PRO_UI_ENABLED.
+            // Play Billing (src/billing/java) ships in every build from 0.4.61 so the Pro subscriptions can be
+            // created in Play Console; nothing is sold while PRO_UI_ENABLED is false.
+            // Play ships a no-op AdMob stub (src/play/java) and no ads SDK. Sideload keeps the real
+            // AdMob plugin in src/commercial/java, still behind PRO_UI_ENABLED.
+            java.srcDirs += 'src/billing/java'
             java.srcDirs += (System.getenv("STORE_BUILD") == "play") ? 'src/play/java' : 'src/commercial/java'
         }
     }
@@ -95,8 +98,8 @@ dependencies {
     implementation project(':capacitor-android')
     implementation project(':watch-core')
     implementation 'androidx.work:work-runtime:2.9.1'
+    implementation 'com.android.billingclient:billing:8.0.0'
     if (!playStore) {
-        implementation 'com.android.billingclient:billing:8.0.0'
         implementation 'com.google.android.gms:play-services-ads:23.6.0'
     }
     implementation 'com.google.guava:guava:33.3.1-android'

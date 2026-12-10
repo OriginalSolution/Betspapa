@@ -64,6 +64,12 @@ profile font 412 915 1.3 420
 adb shell cmd overlay enable com.android.internal.display.cutout.emulation.waterfall || true
 profile safe 412 915 1.0 420
 adb shell cmd overlay disable com.android.internal.display.cutout.emulation.waterfall || true
+# Xiaomi HyperOS-style phone (Redmi Note 13 class, 393x873dp at 440dpi): punch-hole cutout and gesture navigation.
+adb shell cmd overlay enable com.android.internal.display.cutout.emulation.hole || true
+adb shell cmd overlay enable com.android.internal.systemui.navbar.gestural || true
+profile hyperos 393 873 1.0 440
+adb shell cmd overlay disable com.android.internal.display.cutout.emulation.hole || true
+adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton || true
 
 adb shell wm size reset || true
 adb shell wm density reset || true
