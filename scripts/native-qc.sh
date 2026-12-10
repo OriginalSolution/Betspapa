@@ -40,11 +40,14 @@ profile() {
     -e name "${FLAVOR}-${label}" \
     com.betspapa.scores.test/androidx.test.runner.AndroidJUnitRunner | tee "$OUT/${FLAVOR}-${label}-instrument.txt" || status=1
   grep -q "OK (" "$OUT/${FLAVOR}-${label}-instrument.txt" || status=1
-  # The both-teams section is data dependent, so its shots are best effort.
+  # Both teams agree (Picks section and Last 10) must pass too, with its screenshots.
+  local agree="$OUT/${FLAVOR}-${label}-agree-instrument.txt"
   adb shell am instrument -w \
     -e class com.betspapa.scores.watch.AgreeQcTest \
     -e name "${FLAVOR}-${label}" \
-    com.betspapa.scores.test/androidx.test.runner.AndroidJUnitRunner >> "$OUT/${FLAVOR}-${label}-instrument.txt" || true
+    com.betspapa.scores.test/androidx.test.runner.AndroidJUnitRunner | tee "$agree" >> "$OUT/${FLAVOR}-${label}-instrument.txt" || status=1
+  grep -q "OK (" "$agree" || status=1
+  if grep -q "OK (" "$agree"; then echo "BOTH-TEAMS QC PASSED for ${FLAVOR}-${label}"; else echo "BOTH-TEAMS QC FAILED for ${FLAVOR}-${label}"; fi
   adb shell ls /sdcard/Download/betspapa-qc | tr -d '\r' | while read -r file; do
     case "$file" in
       "${FLAVOR}-${label}-"*.png|"${FLAVOR}-${label}-metrics.txt") adb pull "/sdcard/Download/betspapa-qc/${file}" "$OUT/" ;;

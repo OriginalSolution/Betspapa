@@ -683,7 +683,18 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
   function settleHealth(clock = now()) {
     health.graded = health.graded.filter(([at]) => clock - at <= 86_400_000);
     const overdue = Object.values(record.picks).filter((pick) => pick.status === 'open' && Date.parse(pick.kickoff) + OVERDUE_MS <= clock);
-    const last = Date.parse(health.lastGradedAt || '') || bootAt;
+    // Count from the saved picks (settledAt), so a redeploy does not reset "settled in 24 h" to 0.
+    const dayAgo = clock - 86_400_000;
+    let settled24 = 0;
+    let latestSettled = 0;
+    for (const pick of Object.values(record.picks)) {
+      if (pick.status === 'open' || !pick.settledAt) continue;
+      const at = Date.parse(pick.settledAt);
+      if (!Number.isFinite(at)) continue;
+      if (at >= dayAgo && at <= clock + 60_000) settled24 += 1;
+      if (at > latestSettled) latestSettled = at;
+    }
+    const last = Math.max(Date.parse(health.lastGradedAt || '') || 0, latestSettled) || bootAt;
     // Stalled = several matches finished since the last settle and none of them settled. Old picks that no
     // source lists (small leagues) are always "due", so counting them flagged every quiet night as a stall
     // (10 Dec 05:34 GMT: nothing kicks off overnight, 3,443 old open picks).
@@ -697,8 +708,8 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
     const stalled = freshDue >= 3 && clock - last >= STALL_MS;
     return {
       lastRunAt: health.lastRunAt,
-      lastSettledAt: health.lastGradedAt,
-      settled24h: health.graded.reduce((n, [, count]) => n + count, 0),
+      lastSettledAt: latestSettled ? new Date(latestSettled).toISOString() : health.lastGradedAt,
+      settled24h: settled24,
       openOverdue: overdue.length,
       openOverdueMatches: new Set(overdue.map((pick) => pick.eventId)).size,
       conflicts: Object.values(record.picks).filter((pick) => pick.status === 'open' && pick.conflict).length,

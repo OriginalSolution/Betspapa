@@ -173,12 +173,11 @@ export function venueFormSide(payload, teamUid, venue) {
   return { venue, last5: formBlock(rows.slice(0, 5)), last10: formBlock(rows.slice(0, 10)) };
 }
 
-export function last10Side(payload, teamUid, fallbackName) {
-  const rows = finishedRows(payload, teamUid);
-  if (!rows.length) return null;
-  const named = teamName(payload?.doc?.[0]?.data?.team) || String(fallbackName || '').trim();
+/** A team's Last 10 side from finished-game rows ({scored, conceded, first, second}). */
+export function sideFromRows(rows, name) {
+  if (!rows?.length) return null;
   return {
-    name: named,
+    name: String(name || '').trim(),
     n: rows.length,
     markets: MARKETS.flatMap((market) => {
       const sample = market.half ? rows.filter((row) => row.first && row.second) : rows;
@@ -191,6 +190,12 @@ export function last10Side(payload, teamUid, fallbackName) {
       }];
     }),
   };
+}
+
+export function last10Side(payload, teamUid, fallbackName) {
+  const rows = finishedRows(payload, teamUid);
+  if (!rows.length) return null;
+  return sideFromRows(rows, teamName(payload?.doc?.[0]?.data?.team) || String(fallbackName || '').trim());
 }
 
 function iterTables(payload) {
@@ -273,7 +278,7 @@ export function parseLiveStats(payload, status) {
   };
 }
 
-function stampAgreement(home, away) {
+export function stampAgreement(home, away) {
   if (!home && !away) return null;
   const tiers = new Map((home && away ? agreedRows(home.markets, away.markets) : []).map((row) => [row.id, row.tier]));
   const apply = (side) => {

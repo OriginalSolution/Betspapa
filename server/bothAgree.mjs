@@ -10,6 +10,7 @@ import { attachTableSides } from './tableSides.mjs';
 import { excludeTableClashes, logStandingsMisses, standingsNotes } from './standingsFilter.mjs';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const HORIZON_MS = 36 * 60 * 60 * 1000;
 const FIXTURE_LIMIT = 80;
@@ -22,6 +23,60 @@ const FETCH_LIMIT = 8;
 
 const teamCache = new Map();
 const boardCache = { at: 0, body: null, pending: null };
+// Team last-10 form is saved to disk, so the match page's Last 10 can still be built when Sportradar refuses
+// stats calls from the server (403 on 10 Dec, 10:11 GMT).
+const teamsPath = () => process.env.AGREE_TEAMS_FILE || join(process.env.ENGINE_DATA_DIR || join(process.cwd(), 'data', 'engine'), 'agree-teams.json');
+let teamsLoaded = false;
+let teamsDirty = false;
+
+function loadTeams() {
+  if (teamsLoaded) return;
+  teamsLoaded = true;
+  try {
+    let saved = {};
+    try {
+      // Seed shipped with the server: team form (with half-time lines) captured while Sportradar answered the box.
+      saved = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'seed', 'agree-form-seed.json'), 'utf8'));
+    } catch {
+      saved = {};
+    }
+    try {
+      saved = { ...saved, ...JSON.parse(readFileSync(teamsPath(), 'utf8')) };
+    } catch {
+      /* none saved yet */
+    }
+    for (const [uid, row] of Object.entries(saved || {})) {
+      if (row?.good && !teamCache.has(uid)) teamCache.set(uid, { at: 0, side: row.good, failed: true, good: row.good, goodAt: row.goodAt || 0 });
+    }
+  } catch {
+    /* first run */
+  }
+}
+
+function saveTeams(now) {
+  if (!teamsDirty) return;
+  teamsDirty = false;
+  try {
+    const out = {};
+    for (const [uid, row] of teamCache) {
+      if (row.good) out[uid] = { good: row.good, goodAt: row.goodAt };
+    }
+    const file = teamsPath();
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(`${file}.tmp`, JSON.stringify(out));
+    renameSync(`${file}.tmp`, file);
+  } catch (error) {
+    console.error(`[agree] could not save team form: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
+/** Saved last-10 form of one team (by competitor uid), or null. */
+export function savedTeamSide(teamUid, now = Date.now()) {
+  loadTeams();
+  const row = teamCache.get(competitorUid(teamUid));
+  if (!row?.good || now - (row.goodAt || 0) > 3 * 86_400_000) return null;
+  return row.good;
+}
 
 export function competitorUid(value) {
   const text = String(value || '').trim();
@@ -92,6 +147,7 @@ async function mapLimit(items, limit, fn) {
 }
 
 async function cachedSide(uid, fetchImpl, now, failures) {
+  loadTeams();
   const hit = teamCache.get(uid);
   if (hit && now - hit.at < (hit.failed ? FAILED_TTL_MS : TEAM_TTL_MS)) {
     if (hit.failed) failures.count += 1;
@@ -104,7 +160,8 @@ async function cachedSide(uid, fetchImpl, now, failures) {
     teamCache.set(uid, { at: now, side: keep, failed: true, good: hit?.good || null, goodAt: hit?.goodAt || 0 });
     return keep;
   }
-  teamCache.set(uid, { at: now, side, failed: false, good: side, goodAt: now });
+  if (side) teamsDirty = true;
+  teamCache.set(uid, { at: now, side, failed: false, good: side || hit?.good || null, goodAt: side ? now : hit?.goodAt || 0 });
   return side;
 }
 
@@ -118,6 +175,7 @@ export async function loadBothAgree({ events, fetchImpl = fetch, now = Date.now(
     sides.set(uid, await cachedSide(uid, fetchImpl, now, failures));
   });
   const fixtures = buildAgreeBoard(events, sides, now);
+  saveTeams(Number(now instanceof Date ? now.getTime() : now));
   logStandingsMisses(fixtures.standings?.missing, (line) => console.log(line));
   if (fixtures.standings?.notes?.length) {
     for (const line of fixtures.standings.notes) console.log(`[standings] ${line}`);
@@ -203,5 +261,5 @@ export function clearAgreeCache() {
 }
 
 export function peekAgreeBoard() {
-  return boardCache.body;
+  return boardCache.body || readSaved();
 }

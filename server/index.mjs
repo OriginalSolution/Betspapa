@@ -34,11 +34,99 @@ import { SHIPPED_EXTRA_IDS } from './extraStrategies.mjs';
 import { loadHistories } from './history.mjs';
 import { loadMarketRules } from './marketRules.mjs';
 import { installDiskGuard } from './safeWrite.mjs';
-import { cachedMatchInsight } from './matchInsight.mjs';
-import { cachedBothAgree } from './bothAgree.mjs';
+import { cachedMatchInsight, sideFromRows, stampAgreement } from './matchInsight.mjs';
+import { cachedBothAgree, competitorUid, peekAgreeBoard, savedTeamSide } from './bothAgree.mjs';
 import { codesFromView } from './agreeCodes.mjs';
 import { readEntitlements, rememberEntitlement, verifyPlayPurchase, writeEntitlements } from './proBilling.mjs';
 installDiskGuard();
+
+/** When Sportradar refuses match facts, build Last 10 from the saved past fixtures (finished games with FT and HT scores). */
+const ARCHIVE_LOOKBACK_MS = 120 * 86_400_000;
+function archiveSide(teamId, teamName, beforeMs) {
+  const want = competitorUid(teamId);
+  if (!want) return null;
+  const events = pastFixtures.archivedInRange(beforeMs - ARCHIVE_LOOKBACK_MS, beforeMs - 1) || [];
+  const rows = [];
+  for (const event of events) {
+    if (!Number.isInteger(event.homeScore) || !Number.isInteger(event.awayScore)) continue;
+    if (!/finish|ended|ft|aet|ap/i.test(String(event.status || 'finished'))) continue;
+    const isHome = competitorUid(event.homeId) === want;
+    const isAway = competitorUid(event.awayId) === want;
+    if (!isHome && !isAway) continue;
+    const scored = isHome ? event.homeScore : event.awayScore;
+    const conceded = isHome ? event.awayScore : event.homeScore;
+    let first = null;
+    let second = null;
+    if (Number.isInteger(event.htHome) && Number.isInteger(event.htAway)) {
+      const fs = isHome ? event.htHome : event.htAway;
+      const fc = isHome ? event.htAway : event.htHome;
+      if (scored - fs >= 0 && conceded - fc >= 0) {
+        first = { scored: fs, conceded: fc };
+        second = { scored: scored - fs, conceded: conceded - fc };
+      }
+    }
+    rows.push({ uts: Math.floor(Date.parse(event.kickoff) / 1000) || 0, atHome: isHome, neutral: false, scored, conceded, first, second });
+  }
+  rows.sort((a, b) => b.uts - a.uts);
+  return sideFromRows(rows.slice(0, 10), teamName);
+}
+
+const HALF_LABELS = ['1st half', '2nd half', 'Scored in 1st half', 'Scored in both halves'];
+const hasHalfLines = (side) => (side?.markets || []).some((market) => HALF_LABELS.some((label) => String(market.label).startsWith(label)));
+
+/**
+ * Sportradar's team last-X feed stopped sending half-time scores, so a live Last 10 can miss the half lines.
+ * Fill them from the saved team form (seed file or disk) when that has them.
+ */
+function withHalfLines(id, body) {
+  const last = body?.last10;
+  if (!last || (hasHalfLines(last.home) && hasHalfLines(last.away))) return body;
+  const teams = teamsForMatch(id);
+  if (!teams) return body;
+  const fill = (side, teamId) => {
+    if (hasHalfLines(side)) return side;
+    const saved = savedTeamSide(teamId);
+    if (!hasHalfLines(saved)) return side;
+    const have = new Set((side?.markets || []).map((market) => market.id));
+    const extra = saved.markets.filter((market) => !have.has(market.id));
+    return { ...(side || {}), name: side?.name || saved.name, markets: [...(side?.markets || []), ...extra] };
+  };
+  const merged = stampAgreement(fill(last.home, teams.homeId), fill(last.away, teams.awayId));
+  return merged ? { ...body, last10: merged } : body;
+}
+
+function teamsForMatch(id) {
+  const num = String(id).replace(/^sr:match:/, '');
+  for (const pick of Object.values(results.record?.picks || {})) {
+    if (String(pick.eventId || '').replace(/^sr:match:/, '') === num && pick.homeId && pick.awayId) {
+      return { homeId: pick.homeId, awayId: pick.awayId, home: pick.home, away: pick.away, kickoff: pick.kickoff };
+    }
+  }
+  return (peekAgreeBoard()?.fixtures || []).find((fixture) => String(fixture.id || '').replace(/^sr:match:/, '') === num) || null;
+}
+
+function savedInsight(id, body) {
+  const num = String(id).replace(/^sr:match:/, '');
+  let row = null;
+  for (const pick of Object.values(results.record?.picks || {})) {
+    if (String(pick.eventId || '').replace(/^sr:match:/, '') === num && pick.homeId && pick.awayId) {
+      row = { homeId: pick.homeId, awayId: pick.awayId, home: pick.home, away: pick.away, kickoff: pick.kickoff };
+      break;
+    }
+  }
+  if (!row) {
+    const fixture = (peekAgreeBoard()?.fixtures || []).find((fixture) => String(fixture.id || '').replace(/^sr:match:/, '') === num);
+    if (fixture) row = fixture;
+  }
+  if (!row) return body;
+  const before = Math.min(Date.parse(row.kickoff) || Date.now(), Date.now());
+  const home = savedTeamSide(row.homeId) || archiveSide(row.homeId, row.home, before);
+  const away = savedTeamSide(row.awayId) || archiveSide(row.awayId, row.away, before);
+  const last10 = stampAgreement(home, away);
+  if (!last10) return body;
+  return { ...(body || {}), last10, saved: true };
+}
+
 loadMarketRules();
 
 const dataDir = process.env.ENGINE_DATA_DIR || join(process.cwd(), 'data', 'engine');
@@ -726,7 +814,8 @@ async function handleApi(req, res, url) {
       return;
     }
     try {
-      send(req, res, 200, await cachedMatchInsight(id), 'public, max-age=30');
+      const body = await cachedMatchInsight(id);
+      send(req, res, 200, withHalfLines(id, body?.last10 ? body : savedInsight(id, body)), 'public, max-age=30');
     } catch (error) {
       send(req, res, 502, { error: error.message || 'Match facts failed' });
     }
