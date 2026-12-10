@@ -1447,8 +1447,24 @@ export function readScoreBaseline(dir, { maxAgeMs = BASELINE_MAX_AGE_MS, now = D
   }
 }
 
-/** A restart or deploy within this window still sends the goals it missed. Older baselines are re-seeded silently. */
-export const BASELINE_MAX_AGE_MS = 8 * 60 * 1000;
+/**
+ * A restart, deploy, or feed outage shorter than this still sends the goals it missed (they go out with the
+ * time of the last good read as `sentAt`, so the phone files a late one in Alerts without ringing).
+ * It was 8 minutes, and SportyBet's rate limit on the Render IP made gaps longer than that routine, so goals
+ * were silently dropped. Older baselines are still re-seeded without alerts.
+ */
+export const BASELINE_MAX_AGE_MS = 30 * 60 * 1000;
+/** A gap between two good reads longer than this marks the caught-up alerts as late. */
+export const LATE_GAP_MS = 90 * 1000;
+
+/** When the stored baseline was last written, so a restart knows how long the watcher was blind. */
+export function baselineWrittenAt(dir) {
+  try {
+    return statSync(baselinePath(dir)).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
 
 export function writeScoreBaseline(dir, matches) {
   mkdirSync(dir, { recursive: true });
@@ -1474,6 +1490,17 @@ export function writeScoreBaseline(dir, matches) {
   } catch (error) {
     console.error(`[push] Could not store the score baseline: ${error instanceof Error ? error.message : error}`);
   }
+}
+
+/** SportyBet answers 200 with bizCode 19411 when the Render IP is throttled. Name it instead of "not a list". */
+export function feedRefusal(payload) {
+  const code = Number(payload?.bizCode);
+  const limited = code === 19411 || /rate limit/i.test(String(payload?.innerMsg || payload?.message || ''));
+  const error = new Error(limited
+    ? 'SportyBet rate-limited the server (bizCode 19411)'
+    : `In-play scores were not a list${Number.isFinite(code) ? ` (bizCode ${code})` : ''}`);
+  error.rateLimited = limited;
+  return error;
 }
 
 function readLiveCurl() {
@@ -1512,10 +1539,10 @@ async function readLiveFeed(fetchImpl, { timeoutMs = 45_000, allowCurl = false }
     });
     if (!response.ok) throw new Error(`In-play scores returned ${response.status}`);
     const payload = await response.json();
-    if (!Array.isArray(payload?.data)) throw new Error('In-play scores were not a list');
+    if (!Array.isArray(payload?.data)) throw feedRefusal(payload);
     return { payload, fallback: false };
   } catch (error) {
-    if (!allowCurl) throw error;
+    if (!allowCurl || error?.rateLimited) throw error;
     try {
       return { payload: await readLiveCurl(), fallback: true };
     } catch {
@@ -1557,17 +1584,64 @@ async function readEventDetail(fetchImpl, eventId) {
   return json && typeof json.data === 'object' ? json.data : null;
 }
 
+/**
+ * What happened to every push, kept on the data disk so a restart does not erase the evidence.
+ * One row per attempt: the phone (last 6 characters of its token), the alert, and what FCM said.
+ */
+export function createDeliveryLedger(dir, { max = 400 } = {}) {
+  const file = join(dir, 'push-ledger.json');
+  let rows = [];
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8'));
+    if (Array.isArray(parsed)) rows = parsed.slice(0, max);
+  } catch {
+    rows = [];
+  }
+  let dirty = false;
+  let timer = null;
+  function flush() {
+    if (!dirty) return;
+    dirty = false;
+    try {
+      mkdirSync(dir, { recursive: true });
+      safeWriteFile(file, JSON.stringify(rows));
+    } catch (error) {
+      console.error(`[push] Could not store the delivery ledger: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+  return {
+    list: () => rows.map((row) => ({ ...row })),
+    record(entry) {
+      rows = [{ at: new Date().toISOString(), ...entry }, ...rows].slice(0, max);
+      dirty = true;
+      if (!timer) {
+        timer = setTimeout(() => {
+          timer = null;
+          flush();
+        }, 2000);
+        timer.unref?.();
+      }
+    },
+    flush,
+  };
+}
+
+function tailOf(token) {
+  return String(token || '').slice(-6);
+}
+
 export function startPushWatch(options = {}) {
   const dir = options.dir || process.env.ENGINE_DATA_DIR || join(process.cwd(), 'data', 'engine');
   const env = options.env || process.env;
   const deliver = options.send || sendMessage;
   const book = options.book || createDeviceBook(dir);
   const alerts = options.alerts || createAlertLog(dir);
+  const ledger = options.ledger || createDeliveryLedger(dir);
   const log = options.log || ((message) => console.log(`[push] ${message}`));
   const intervalMs = options.intervalMs ?? 25_000;
   const clock = options.now || (() => Date.now());
   let baseline = readScoreBaseline(dir, { now: clock() });
-  let baselineAt = clock();
+  let baselineAt = baseline ? Math.min(clock(), baselineWrittenAt(dir) || clock()) : clock();
   let pending = [];
   const detailFetch = options.detailImpl || ((id) => readEventDetail(options.fetchImpl || fetch, id));
   const checkedGone = new Map();
@@ -1605,7 +1679,25 @@ export function startPushWatch(options = {}) {
   let ticking = false;
   let timer = null;
   let lastQuietLog = 0;
-  const stats = { feedOk: null, feedAt: null, feedError: null, sentOk: 0, sentError: 0, lastSendAt: null };
+  const stats = {
+    feedOk: null,
+    feedAt: null,
+    feedError: null,
+    sentOk: 0,
+    sentError: 0,
+    lastSendAt: null,
+    lastSendOkAt: null,
+    lastFeedOkAt: null,
+    startedAt: new Date(clock()).toISOString(),
+    consecutiveFeedFailures: 0,
+    rateLimited: false,
+    lastRateLimitAt: null,
+    backoffUntil: 0,
+  };
+  /** Recent feed reads, newest last: [time, ok]. Lets health report a failure rate instead of only the last read. */
+  const feedHistory = [];
+  let outageSince = null;
+  const RATE_BACKOFF_MS = [30_000, 60_000, 120_000, 180_000];
 
   async function tick() {
     if (ticking) return;
@@ -1618,6 +1710,7 @@ export function startPushWatch(options = {}) {
   }
 
   async function runTick() {
+    if (stats.backoffUntil && clock() < stats.backoffUntil) return;
     const account = serviceAccount(env);
     const configured = fcmConfigured(env);
     if (!configured && !warned) {
@@ -1641,15 +1734,39 @@ export function startPushWatch(options = {}) {
       }
       stats.feedOk = true;
       stats.feedAt = new Date().toISOString();
+      stats.lastFeedOkAt = stats.feedAt;
       stats.feedError = null;
+      stats.rateLimited = false;
+      stats.backoffUntil = 0;
+      feedHistory.push([clock(), true]);
+      if (outageSince) {
+        log(`Live feed is back after ${Math.round((clock() - outageSince) / 1000)}s and ${stats.consecutiveFeedFailures} failed reads.`);
+        outageSince = null;
+      }
+      stats.consecutiveFeedFailures = 0;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Live feed failed';
       stats.feedOk = false;
       stats.feedAt = new Date().toISOString();
       stats.feedError = message;
-      log(`Live feed failed: ${message}`);
+      stats.consecutiveFeedFailures += 1;
+      feedHistory.push([clock(), false]);
+      if (!outageSince) outageSince = clock();
+      if (error?.rateLimited) {
+        // Polling every 25 s while throttled makes SportyBet extend the ban ("constantly refreshing will result in a longer timeout").
+        stats.rateLimited = true;
+        stats.lastRateLimitAt = stats.feedAt;
+        const wait = RATE_BACKOFF_MS[Math.min(stats.consecutiveFeedFailures - 1, RATE_BACKOFF_MS.length - 1)];
+        stats.backoffUntil = clock() + wait;
+        if (stats.consecutiveFeedFailures === 1 || stats.consecutiveFeedFailures % 5 === 0) {
+          log(`Live feed failed: ${message}. Pausing ${wait / 1000}s (${stats.consecutiveFeedFailures} in a row).`);
+        }
+      } else {
+        log(`Live feed failed: ${message}`);
+      }
       return;
     }
+    while (feedHistory.length && clock() - feedHistory[0][0] > 60 * 60 * 1000) feedHistory.shift();
     const now = clock();
     const fresh = normalizeLive(payload);
     if (!baseline || now - baselineAt > BASELINE_MAX_AGE_MS) {
@@ -1664,6 +1781,8 @@ export function startPushWatch(options = {}) {
       }
       return;
     }
+    const gapMs = now - baselineAt;
+    const alertAt = gapMs > LATE_GAP_MS ? baselineAt : now;
     let matches = carryForward(baseline, fresh, now);
     matches = await settleVanished(matches, fresh);
     const notes = diffMatches(baseline, matches);
@@ -1694,7 +1813,7 @@ export function startPushWatch(options = {}) {
       if (slip?.changed || bell.changed) book.persist();
       const mine = [...notesForDevice(notes, device), ...trendNotes(previous, matches, device), ...slip.notes, ...bell.notes];
       if (mine.length) matched += 1;
-      for (const item of mine) queue.push({ device, item: { ...item, sentAt: now }, attempts: 0, at: now });
+      for (const item of mine) queue.push({ device, item: { ...item, sentAt: item.sentAt || alertAt }, attempts: 0, at: now });
     }
     const dropped = new Set();
     for (const { device, item, attempts, at } of queue) {
@@ -1710,9 +1829,11 @@ export function startPushWatch(options = {}) {
           sentError += 1;
           dropped.add(device.token);
           book.drop(device.token);
+          ledger.record({ phone: tailOf(device.token), id: item.id, kind: item.kind, matchId: item.matchId || item.match?.id || '', result: 'dead-token', http: result.status });
           log(`FCM dropped a dead token: ${result.status} ${JSON.stringify(fcm)}`);
         } else {
           sentOk += 1;
+          ledger.record({ phone: tailOf(device.token), id: item.id, kind: item.kind, matchId: item.matchId || item.match?.id || '', result: 'accepted', http: result.status, fcm: typeof fcm?.name === 'string' ? fcm.name.split('/').pop() : '' });
           book.remember(device.token, item.id);
           if (!logged.has(item.id)) {
             logged.add(item.id);
@@ -1723,6 +1844,7 @@ export function startPushWatch(options = {}) {
         sentError += 1;
         const fcm = error && error.fcm ? ` ${JSON.stringify(error.fcm)}` : '';
         const retry = !error || error.retryable !== false;
+        ledger.record({ phone: tailOf(device.token), id: item.id, kind: item.kind, matchId: item.matchId || item.match?.id || '', result: 'error', http: error?.status || 0, error: String(error instanceof Error ? error.message : error).slice(0, 120), retry });
         if (retry) pending.push({ token: device.token, item, attempts: attempts + 1, at });
         log(`Push failed${retry ? ' (will retry)' : ''}: ${error instanceof Error ? error.message : error}${fcm}`);
       }
@@ -1731,6 +1853,7 @@ export function startPushWatch(options = {}) {
       stats.sentOk += sentOk;
       stats.sentError += sentError;
       stats.lastSendAt = new Date().toISOString();
+      if (sentOk) stats.lastSendOkAt = stats.lastSendAt;
       log(`FCM sent success=${sentOk} error=${sentError}`);
     } else if ((notes.length || matches.length) && Date.now() - lastQuietLog > 15 * 60 * 1000) {
       lastQuietLog = Date.now();
@@ -1754,23 +1877,35 @@ export function startPushWatch(options = {}) {
       const result = await deliver(account, messageFor({ ...item, sentAt: Date.now() }, device));
       if (result.dropped) {
         book.drop(device.token);
+        ledger.record({ phone: tailOf(device.token), id: item.id, kind: item.kind, matchId: item.matchId || '', result: 'dead-token', http: result.status });
         return false;
       }
       book.remember(device.token, item.id);
       alerts.record(item);
+      ledger.record({ phone: tailOf(device.token), id: item.id, kind: item.kind, matchId: item.matchId || '', result: 'accepted', http: result.status });
+      stats.lastSendOkAt = new Date().toISOString();
       return true;
     } catch (error) {
+      ledger.record({ phone: tailOf(device.token), id: item.id, kind: item.kind, matchId: item.matchId || '', result: 'error', http: error?.status || 0, error: String(error instanceof Error ? error.message : error).slice(0, 120) });
       log(`Push failed: ${error instanceof Error ? error.message : error}`);
       return false;
     }
   }
 
+  function feedStats() {
+    const cutoff = clock() - 60 * 60 * 1000;
+    const recent = feedHistory.filter(([at]) => at >= cutoff);
+    const failed = recent.filter(([, ok]) => !ok).length;
+    return { reads1h: recent.length, failed1h: failed };
+  }
+
   return {
     book,
     alerts,
+    ledger,
     start,
     tick,
     post,
-    stats: () => ({ ...stats }),
+    stats: () => ({ ...stats, ...feedStats() }),
   };
 }
