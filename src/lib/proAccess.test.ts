@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canAddFollow, canSeeCode, canSeeTier, canUseLineupAlerts, canUseSavedFilters, isEarlyCode, isEntitled, FREE_FOLLOW_LIMIT } from './proAccess';
+import { hasPro, limitsApply, canAddFollow, canSeeCode, canSeeTier, canUseLineupAlerts, canUseSavedFilters, isEarlyCode, isEntitled, FREE_FOLLOW_LIMIT } from './proAccess';
 
 describe('Pro access while the flag is on', () => {
   const now = Date.parse('2026-11-26T12:00:00.000Z');
@@ -39,5 +39,13 @@ describe('Pro access while the flag is on', () => {
     expect(isEntitled({ productId: 'betspapa_pro_monthly', expiryMs: now + 1000, token: 't' }, now)).toBe(true);
     expect(isEntitled({ productId: 'betspapa_pro_monthly', expiryMs: now - 1, token: 't' }, now)).toBe(false);
     expect(isEntitled(null, now)).toBe(false);
+  });
+});
+
+describe('Pro access outside the Play build', () => {
+  it('applies no limit on the website or the sideload APK, where Play cannot sell anything', () => {
+    // Tests run without VITE_STORE_BUILD=play, like the website and the sideload APK.
+    expect(limitsApply()).toBe(false);
+    expect(hasPro()).toBe(true);
   });
 });

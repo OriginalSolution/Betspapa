@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { playTierPhrase } from '../lib/pickCodes';
-import { PRO_UI_ENABLED } from '../lib/proFlag';
+import { proUiOn } from '../lib/proFlag';
 import { isPlayStoreBuild } from '../lib/storeBuild';
 
 function moreDetail(detail: string): string {
@@ -29,7 +29,7 @@ export function MorePage() {
             <span>{link.detail}</span>
           </Link>
         ))}
-        {PRO_UI_ENABLED && (
+        {proUiOn() && (
           <Link to="/pro">
             <strong>Betspapa Pro</strong>
             <span>Subscribe in the Android app. No purchase on the website.</span>

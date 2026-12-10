@@ -2,7 +2,8 @@ import { registerPlugin } from '@capacitor/core';
 import { apiUrl } from './apiJson';
 import { isNativeApp, nativeRequestOptions, readJsonBody } from './nativeHttp';
 import { CapacitorHttp } from '@capacitor/core';
-import { PRO_PRODUCTS, saveEntitlement, type ProEntitlement, type ProProductId } from './proAccess';
+import { proUiOn } from './proFlag';
+import { PRO_PRODUCTS, isEntitled, loadEntitlement, saveEntitlement, type ProEntitlement, type ProProductId } from './proAccess';
 
 type NativeProduct = { id: string; price: string };
 type NativePurchase = { productId: string; purchaseToken: string };
@@ -86,4 +87,29 @@ export async function restorePlans(): Promise<ProEntitlement | null> {
     if (row && (!latest || row.expiryMs > latest.expiryMs)) latest = row;
   }
   return latest;
+}
+
+const REFRESH_EVERY_MS = 15 * 60 * 1000;
+const RENEW_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
+let lastRefresh = 0;
+
+/**
+ * Keeps Pro right without a button press: after a renewal, on a new phone, or when the first
+ * purchase check failed. It asks Play which subscriptions this account holds and has the server
+ * confirm each one. A cancelled or lapsed plan simply stops being returned and the saved expiry runs out.
+ * Runs at launch and when the app comes back to the front, at most every 15 minutes, and only when
+ * there is no Pro yet or the saved Pro ends within two days.
+ */
+export async function refreshEntitlement(now = Date.now(), force = false): Promise<boolean> {
+  if (!proUiOn() || !isAndroidApp()) return false;
+  if (!force && now - lastRefresh < REFRESH_EVERY_MS) return false;
+  const saved = loadEntitlement();
+  if (!force && saved && saved.expiryMs - now > RENEW_WINDOW_MS) return false;
+  lastRefresh = now;
+  try {
+    const row = await restorePlans();
+    return Boolean(row) && isEntitled(row, now);
+  } catch {
+    return false;
+  }
 }

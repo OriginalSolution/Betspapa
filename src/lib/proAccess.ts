@@ -1,4 +1,4 @@
-import { PRO_UI_ENABLED } from './proFlag';
+import { proUiOn } from './proFlag';
 import type { CodeTier } from './pickCodes';
 
 export const PRO_PRODUCTS = [
@@ -21,7 +21,7 @@ const REWARD_KEY = 'betspapa.proCode.v1';
 export type ProEntitlement = { productId: ProProductId; expiryMs: number; token: string };
 
 export function limitsApply(): boolean {
-  return PRO_UI_ENABLED;
+  return proUiOn();
 }
 
 export function loadEntitlement(): ProEntitlement | null {
@@ -35,13 +35,18 @@ export function loadEntitlement(): ProEntitlement | null {
   }
 }
 
+/** Fired when the saved Pro state changes, so screens that kept their old lock can redraw. */
+export const PRO_CHANGED_EVENT = 'betspapa:pro-changed';
+
 export function saveEntitlement(row: ProEntitlement | null) {
+  const before = hasPro();
   try {
     if (!row) localStorage.removeItem(ENTITLEMENT_KEY);
     else localStorage.setItem(ENTITLEMENT_KEY, JSON.stringify(row));
   } catch {
     /* a private store must not block the board */
   }
+  if (typeof window !== 'undefined' && hasPro() !== before) window.dispatchEvent(new Event(PRO_CHANGED_EVENT));
 }
 
 export function isEntitled(row: ProEntitlement | null, now = Date.now()): boolean {

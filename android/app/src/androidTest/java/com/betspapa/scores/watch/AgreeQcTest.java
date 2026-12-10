@@ -64,9 +64,18 @@ public class AgreeQcTest {
         dismissAnr(device);
         shot(device, name + "-picks");
 
-        js(activity, "(function(){var link=document.querySelector('.agree-link'); if(!link) return false; window.location.assign(link.getAttribute('href')); return true;})()");
-        String last = waitJs(activity, lastReady(BuildConfig.PLAY_STORE), 40000L);
-        assertTrue("Last 10 did not show the expanded markets. " + snippet(activity), "ready".equals(last));
+        // Some leagues have no half-time scores, so their Last 10 rightly has no half-time lines. Try the listed
+        // matches in turn (up to eight) until one has them; fail only if none does.
+        String hrefs = jsText(activity, "(function(){return [].slice.call(document.querySelectorAll('.agree-link')).map(function(a){return a.getAttribute('href');}).slice(0,8).join('|');})()");
+        String last = "no agree links";
+        for (String href : hrefs.split("\\|")) {
+            if (href.isEmpty()) continue;
+            js(activity, "window.location.assign('" + href.replace("'", "") + "')");
+            last = waitJs(activity, lastReady(BuildConfig.PLAY_STORE), 25000L);
+            if ("ready".equals(last)) break;
+            System.out.println("qc agree: " + href + " not ready (" + last + "), trying the next match");
+        }
+        assertTrue("Last 10 did not show the expanded markets on any of the first matches (" + last + "). " + snippet(activity), "ready".equals(last));
         js(activity, "(function(){var table=document.querySelector('[aria-label=\"Last 10\"]'); var scroller=document.querySelector('.main'); if(!table||!scroller) return false; var box=table.getBoundingClientRect(); var view=scroller.getBoundingClientRect(); scroller.scrollTop += box.top - view.top; return true;})()");
         Thread.sleep(400);
         dismissAnr(device);

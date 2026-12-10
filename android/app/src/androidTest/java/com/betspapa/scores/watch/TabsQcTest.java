@@ -19,14 +19,21 @@ import org.junit.runner.RunWith;
 /**
  * Photographs every tab against api.betspapa.com and checks the layout.
  * Debug only. Screenshots and one metrics line per tab land on the emulator sdcard.
+ * Pro (0.4.62): only the Play build sells it. The Play build must show the Pro link and the paywall with the
+ * three plans and Restore purchases, lock the 100% tier for a free user, and show no ad slot. The sideload build
+ * must show no Pro link, no purchase button and no lock anywhere.
  * Play build: no bookmaker name and no Load button anywhere. Every tab: the header and the
  * tab bar stay on screen and the last row of content can be scrolled clear of the tab bar.
  */
 @RunWith(AndroidJUnit4.class)
 public class TabsQcTest {
-    private static final String[][] TABS = {
+    private static final String[][] BASE_TABS = {
         {"today", "/"}, {"picks", "/picks"}, {"codes", "/codes"}, {"slips", "/slips"}, {"trends", "/trends"}, {"more", "/more"}, {"settings", "/settings"},
     };
+    /** The paywall exists only in the Play build. */
+    private static final String[][] TABS = BuildConfig.PLAY_STORE
+        ? new String[][] {BASE_TABS[0], BASE_TABS[1], BASE_TABS[2], BASE_TABS[3], BASE_TABS[4], BASE_TABS[5], {"pro", "/pro"}, BASE_TABS[6]}
+        : BASE_TABS;
 
     @Test
     public void everyTabOnProduction() throws Exception {
@@ -74,6 +81,38 @@ public class TabsQcTest {
                 }
                 if (count < 3) problems.append("codes tab shows ").append(count).append(" strategy cards; ");
             }
+            if ("more".equals(tab[0])) {
+                String pro = jsText(activity, MORE_PRO);
+                System.out.println("qc " + name + " more pro link " + pro);
+                if (!pro.equals(BuildConfig.PLAY_STORE ? "link" : "none")) problems.append("more tab Pro link is '").append(pro).append("'; ");
+            }
+            if ("pro".equals(tab[0])) {
+                String paywall = jsText(activity, PAYWALL);
+                System.out.println("qc " + name + " paywall " + paywall);
+                if (!paywall.contains("\"ok\":true")) problems.append("paywall ").append(paywall).append("; ");
+            }
+            if ("picks".equals(tab[0])) {
+                // The first tier tab is 100% (labelled 10/10 in the Play build). A free user sees the lock on it in the Play build and the real picks in the sideload build.
+                // The tier tabs can arrive a moment after the page reads as ready, so click until they exist.
+                String clicked = "missing";
+                for (int attempt = 0; attempt < 20 && !"clicked".equals(clicked); attempt++) {
+                    clicked = jsText(activity, "(function(){var all=document.querySelectorAll('.pick-tier'); var b=all[0]; if(b) b.click(); return b?'clicked':'missing';})()");
+                    if (!"clicked".equals(clicked)) Thread.sleep(500);
+                }
+                Thread.sleep(1200);
+                dismissAnr(device);
+                shot(device, name + "-picks-100");
+                String lock = "open";
+                for (int attempt = 0; attempt < 10 && !"locked".equals(lock); attempt++) {
+                    lock = jsText(activity, "(function(){return document.querySelector('.pro-lock')?'locked':'open';})()");
+                    if (!"locked".equals(lock) && BuildConfig.PLAY_STORE) Thread.sleep(500);
+                    else if (!BuildConfig.PLAY_STORE) break;
+                }
+                System.out.println("qc " + name + " picks 100% tier " + lock + " (tier tab " + clicked + ")");
+                if (!lock.equals(BuildConfig.PLAY_STORE ? "locked" : "open")) problems.append("100% tier is ").append(lock).append("; ");
+                jsText(activity, "(function(){var all=document.querySelectorAll('.pick-tier'); var b=all[all.length-1]; if(b) b.click(); return 'ok';})()");
+                Thread.sleep(500);
+            }
             // Scroll to the bottom, then measure the last content row against the tab bar.
             String metrics = jsText(activity, METRICS);
             System.out.println("qc " + name + " " + tab[0] + " " + metrics);
@@ -86,6 +125,19 @@ public class TabsQcTest {
         }
         assertTrue("layout problems: " + problems, problems.length() == 0);
     }
+
+    private static final String MORE_PRO = "(function(){var t=document.body.innerText||''; return /Betspapa Pro/.test(t)?'link':'none';})()";
+
+    /** Paywall on the Play build: three plans with a period each, a subscribe button per plan, Restore, and Play cancel text. */
+    private static final String PAYWALL = "(function(){"
+        + "var t=document.body.innerText||''; var main=document.querySelector('.main'); var mt=main?main.innerText:'';"
+        + "var plans=/week/.test(mt)&&/month/.test(mt)&&/year/.test(mt);"
+        + "var prices=(mt.match(/(GHS|GH\\u20b5|\\u20b5)\\s?[0-9]/g)||[]).length;"
+        + "var buy=[].slice.call(document.querySelectorAll('.pro-prices .btn')).filter(function(n){return /Subscribe with Play/i.test(n.textContent||'');}).length;"
+        + "var restore=/Restore purchases/.test(mt); var manage=/Manage subscription/.test(mt);"
+        + "var ads=document.querySelectorAll('.ad-slot').length;"
+        + "var ok=plans&&prices>=3&&buy===3&&restore&&manage&&ads===0;"
+        + "return JSON.stringify({ok:ok,plans:plans,prices:prices,buy:buy,restore:restore,manage:manage,ads:ads});})()";
 
     private static final String CODE_CARDS = "(function(){return String(document.querySelectorAll('.code-card').length);})()";
 
@@ -114,6 +166,8 @@ public class TabsQcTest {
         + "if(" + (BuildConfig.PLAY_STORE ? "true" : "false") + "){"
         + "if(/sportybet|football\\.com|msport|betika|betpawa|betway/i.test(text)) problem.push('bookmaker name in Play build');"
         + "var load=[].slice.call(document.querySelectorAll('button,a')).filter(function(n){return /^\\s*load\\s*$/i.test(n.textContent||'');}).length; if(load) problem.push('Load button in Play build x'+load);}"
+        + "if(document.querySelector('.ad-slot')) problem.push('ad slot on screen');"
+        + "if(" + (BuildConfig.PLAY_STORE ? "false" : "true") + "){if(/Betspapa Pro|Subscribe with Play|Restore purchases|Early code . Pro/.test(text)) problem.push('Pro text in a build that cannot sell Pro');}"
         + "out.problem=problem.join(' | ');"
         + "return JSON.stringify(out);})()";
 
