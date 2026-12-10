@@ -1,6 +1,6 @@
 # Betspapa hand-off
 
-Last updated **10 Dec 2026, about 09:45 GMT (Africa/Accra)**. Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
+Last updated **10 Dec 2026, about 12:20 GMT (Africa/Accra)**. Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
 
 **Owner:** Riddim Boss. Repo: [OriginalSolution/Betspapa](https://github.com/OriginalSolution/Betspapa), branch `main`. Ready pull requests are merged with a **merge commit**, without asking, once CI is green. Never squash. Keep this file updated in every change that alters behaviour, versions, workflows, or rules.
 
@@ -14,7 +14,7 @@ Last updated **10 Dec 2026, about 09:45 GMT (Africa/Accra)**. Read this file fir
 | Health (checked 10 Dec 2026, about 09:15 GMT) | `GET /api/health` → `ok`, `mode: live`, `push: true`, 115 devices, every check `ok`. `nerdytips`: configured, reachable, probe 200, **92 of 92 tips unlocked** (a thin weekday list). `settle`: not stalled, 757 settled in 24 h, `openOverdue` 2,677 picks / 372 matches and falling as the 5–9 Dec backfill runs (3,434 before #290/#291); all five sources (`sportradar-day`, `sportradar-match`, `livescore`, `espn`, `sportybet`) at 0 errors. Disk 76% used (232 MB free). `/api/both-agree` back to 47 fixtures after #292. The next day's NerdyTips list is pulled at **21:00 GMT**. |
 | Latest GitHub release | **v0.4.58** (2 Dec 2026, 19:57 GMT), asset `betspapa-0.4.58.apk` (about 30 MB). 0.4.59 and 0.4.60 have no GitHub tag or sideload release. |
 | Play | **0.4.60** (versionCode 83) is **live** on Google Play (per the owner's brief, 10 Dec 2026), Console account **MEDIT USA LTD**. The daily review check has ended. **0.4.61** (vc84) is built and waiting for an upload (needs the owner's Console sign-in). See §11. |
-| Open PRs | None open. 10 Dec merged: #288, #290, #291, #292, #289 (0.4.61), #293, #294 — see §8. |
+| Open PRs | 10 Dec merged: #288, #290, #291, #292, #289 (0.4.61), #293, #294, #298 (S35 80% Sure / S36 100-odds Sure, §5.6) — see §8. #297 (Ultimate, §5.5) merged at 12:08 GMT; #296 (OOM) was still open. |
 | Ultimate (ULT) | Live from #297 (merge `fd30ed1eeb2d72bc3518394d9a0e511b5d1f7c02`, 10 Dec 2026 12:08 GMT). Production dry-run of the sample pool passed at about 12:10 GMT (34 usable of 47, 13 dropped with the right reasons; Slip 1 34 legs + Top 10 + Top 20; an 18-leg pool plans `Slip 1 · SHORT` + Top 10). Nothing was stored or booked; `/api/codes` shows no Ultimate code. First real pool: Fri 11 Dec, push at 09:20 GMT (§5.5). |
 | Tonight | Do not push to `main` after **20:45 GMT** on a day that needs the 21:00 GMT NerdyTips pull: a redeploy wipes the fixture cache and SportyBet then rate-limits the server. |
 
@@ -252,6 +252,8 @@ The strategy-specific rules are in the table. Common to all: standing table rule
 | `nerdydesc` | S32 | NerdyTips Descending (Play: Expert Descending) | Same pool and 1.45 cap as S31, highest odds first, up to 50 legs. See §5.4. |
 | `nerdyconf` | S33 | NerdyTips Confidence (Play: Expert Confidence) | Same pool and 1.45 cap as S31, highest NerdyTips confidence first (tie: lower odds), up to 50 legs. See §5.4. |
 | `nerdycombo` | S34 | NerdyTips Combos (Play: Expert Combos) | Independent codes, each a NerdyTips All Matches filter (market × sort × order), every leg at 1.45 or lower, one tip per match, up to 50. Combinations with under 5 legs or the same legs as another code are skipped. Current set: Total Goals by trust (highest first), Total Goals lowest odds first, Total Goals highest odds first, BTTS by trust, 1X2 by trust, 1X2 lowest odds first, Double chance by trust. See §5.4. |
+| `sure80` | S35 | 80% Sure | Owner's rules (via his Ra Strategies agent, 10 Dec 2026). Legs 1.20–1.45: team to score (two-sided), Over 1.5, Over 2.5, win as 2UP. Last 10 of each team (≥6) + H2H (≥3 meetings): every source ≥70%, average >80%. League price fit ≤ 1.08 × league median (≥2 comparables), **no comparables = dropped**. Codes close at 25 total odds, ≤25 legs, as many as reach 25, no padding. See §5.6. |
+| `sure100` | S36 | 100-odds Sure | Same legs; one code, best first, until total odds reach ~100 (≥95), ≤25 legs. Short pool: no code (never extended into tomorrow). See §5.6. |
 
 **S26 Similar opponents** (`similar`, PR #243): books from how each side fared against opponents like today's opponent. See its `rules` in `/api/codes`.
 
@@ -423,9 +425,36 @@ The BTTS, 1X2 lowest-odds and Double-chance combo codes from the morning were no
 
 **App.** Codes tab: the `ULT` card uses the Ladder card (one line per code: `Top 10`, `Top 20`, `Slip 1`, `Slip 1 · SHORT`, `Slip 2` …). The strategy page lists every slip's legs with their reason and a `HIGH RISK` tag on Ra's flagged legs; the card's risk line names SHORT and the flagged-leg count. Alerts toggle "Ultimate" in Settings.
 
+### 5.6 80% Sure (S35) and 100-odds Sure (S36) — added 10 Dec 2026
+
+**Source.** The owner asked his Ra Strategies agent (NerdyTips strategies bot) to pass these two strategies to Betspapa on 10 Dec 2026. Ra's reference implementation lives on the build box, read-only: `/workspace/sure80/daily.py` (driver; log `/workspace/sure80/log.csv`, never edit) and `/workspace/p2u-sh/engine/vendor/sure80_reverse.py` (selection), `/workspace/sure100/` (`select100.py`, `booked3.json`). Ra's 10 Dec examples: `AEZDWK` (20 legs, 96.15), `9DCBQE` (21 legs, 116.35), `CTG5EJ` (12 legs, 17.01). Ra's record when handed over: 1 won, 23 lost.
+
+**Code.** `server/sureStrategies.mjs` (picker, packing, rules text), `ensureSureStrategies()` in `server/banker.mjs` (called at the end of `ensureExtraStrategies`), tests `server/sureStrategies.test.mjs` and `server/sureBook.test.mjs`. Registered in `server/bankerConfig.mjs` and `EXTRA_STRATEGIES` / `SHIPPED_EXTRA` in `server/extraStrategies.mjs`. The Codes tab shows S35 with the existing ladder card style (one row per code, `Code 1`, `Code 2`, …) and S36 with the normal card; leg reasons show under each leg on the detail page. No other UI change.
+
+**Standing rules for S35/S36 only** (owner; they do not apply to any other strategy):
+- Markets: home / away team to score (two-sided: the team scored in 7+ of 10 AND the opponent conceded in 7+ of 10), match Over 1.5, match Over 2.5, and "Win" booked as **2UP (60100)** (needs the backed side higher on the table and better goals for and against). **Never** NG, double chance, DNB / AH 0 / AH +0.5, market 60180, or Unders ("no Unders for now"). `SURE_BANNED_RE` guards this.
+- Leg price 1.20–1.45 on SportyBet Ghana. Legs carry `free: true, freeCap: 1.45`, so the general §4 odds table and the last-5 form rule are not applied at booking; the 1.45 cap and the top-5 / bottom-3 clash rule still are.
+- Data: each team's last 10 finished games (at least 6) from the server's match history (`buildIndexes`; 45-day archive plus Sportradar team histories where Render can still read them), and H2H when there are 3+ meetings. Every source ≥ 70% and the average > 80% (Ra's `estimate`).
+- **League price fit:** price ≤ 1.08 × the median price of the same market in the same league on the day's board, from at least 2 other priced fixtures. **Choice (10 Dec 2026): a league with fewer than 2 comparables is DROPPED, not capped at 1.35 as in Ra's script**, because Ra's 1-won / 23-lost record traced most misses to legs with no comparables.
+- Busy day (300+ senior fixtures that day): only known and capable leagues (`KNOWN` in `sureStrategies.mjs`, ported from Ra's `busy_day.json` known + capable top flights, with Wales removed).
+- Hard filter: youth, reserve / B teams (II, B, Jong, U-age, Castilla, Atlètic, academy), women's, SRL / virtual, and amateur / regional tiers (`AMATEUR_RE`: Cymru (all of Wales), Liga Alef / Bet, Tercera, Regionalliga / regional, Oberliga, Landesliga, Verbandsliga, Bezirksliga, Isthmian, Northern Premier, Southern League, National League North/South, state leagues, NPL). Top-5 v top-5 and bottom-3 v bottom-3 are dropped.
+- Not within 30 minutes of kick-off.
+- **HIGH RISK** legs: data < 85%, fewer than 8 recent games for a team, a source exactly 70%, price more than 3% above the league median, or only 2 comparables. The leg reason starts with "HIGH RISK ·" and lists why; the code's HIGH RISK line counts the borderline legs. Solid legs are ranked before HIGH RISK ones.
+- Each leg stores a short reason, for example: "Ferencvarosi Budapest to score @1.25: Ferencvarosi Budapest scored 9/10, KKS Lech Poznan conceded 9/10 (no usable H2H); data 90%; league typical 1.34 from 17 games."
+
+**Packing.**
+- S35: qualifiers best first; a code closes as soon as its total odds reach 25 (at most 25 legs); as many codes as reach 25; the remainder is not booked (no padding). A code that comes back from the share desk under 25 odds or over 25 legs is not published (`accept` in `commitLadder`).
+- S36: one code from the same ranked qualifiers, stopping once total odds reach 95 or more, at most 25 legs; published only if the read-back is ≥ 90. A short pool books nothing and is never extended into the next day.
+- A match sits on at most 2 of these codes: S35 codes never share a match and S36 is one code. **Not built:** Ra's ~116 variant (the ~100 code plus one leg) and the separate today-only short code. The ~116 code would put every leg of the ~100 code on a third code, which breaks the 2-codes rule, and the short code is redundant because S36 is already today-only.
+- S35/S36 legs are **not** pooled into the Master slips (`collectSourceLegs`), so the existing master boards are unchanged.
+
+**Stability and booking.** Both are in `NT_STABLE`: once booked, a code stays all day; it is replaced only when an unstarted leg becomes unavailable on the read-back. S35 uses `commitLadder({ addNew: true })`: a later pass may add a new code from qualifiers on no S35 code yet, but never touches booked codes (a thin pass adds nothing). Both are skipped by `repackOpenSlots`. Booking is the shared no-login path: `placeAgree` (SportyBet share + read-back), then `footballFor` for the Football.com code, including partial "N of M legs" codes. Share links: `https://www.sportybet.com/gh/?shareCode=CODE`. Dailies follow the other extras: today's day until 21:00 GMT, then the next day from 21:00 GMT. Grading and the running record are the shared record (`/api/results`, record cards), same as every other Codes strategy.
+
+**Known limits.** Sportradar refuses Render for many calls (lineups `squads 403` in the 10 Dec logs), so team history on the server can be thinner than Ra's (which read `stats_team_lastx` and `stats_team_versus` directly); H2H is often missing. On a thin board the pool is small: on the 10 Dec afternoon board (81 fixtures left) a box dry run found 10 qualifiers at about 9 combined odds, so neither strategy had a code that day.
+
 ## 6. Owner standing rules
 
-These rules apply to **picks, trends, slips, and every Codes strategy except the NerdyTips family (S28–S34)**. For S28–S34 the owner’s only standing rule is the top-5 v top-5 / bottom-3 v bottom-3 exclusion; everything else in that family comes from the league-index research in §5.4. He will say when to add other standing rules to those codes.
+These rules apply to **picks, trends, slips, and every Codes strategy except the NerdyTips family (S28–S34) and 80% Sure / 100-odds Sure (S35–S36, own rules in §5.6)**. For S28–S34 the owner’s only standing rule is the top-5 v top-5 / bottom-3 v bottom-3 exclusion; everything else in that family comes from the league-index research in §5.4. He will say when to add other standing rules to those codes.
 
 - **Odds.** Use the odds table in §4. Codes use each strategy's own rules. 1.50 hard cap on the non-NerdyTips strategies.
 - **Stronger team.** Team to score, DNB, and DC back the side higher on the current league table. No table, no leg.
@@ -477,6 +506,7 @@ The monitor workflow also looks for `GMAIL_APP_PASSWORD`. It is not required for
 | [#289](https://github.com/OriginalSolution/Betspapa/pull/289) | `27f11a4` | 0.4.61 (vc84): Play Billing library in the Play build with Pro OFF; QC fails if the Codes tab has fewer than 3 cards; HyperOS QC profile |
 | [#293](https://github.com/OriginalSolution/Betspapa/pull/293) | `0eca69f` | Sideload APK workflow: 5 attempts with 60 s backoff for the Robolectric download, like the Play bundle job |
 | [#294](https://github.com/OriginalSolution/Betspapa/pull/294) | `bd3b7ea` | Settled-in-24h counted from saved picks (survives redeploys and OOM restarts); native QC fails when Both teams agree fails; Last 10 falls back to saved team form with half-time lines; HANDOFF hashes |
+| [#298](https://github.com/OriginalSolution/Betspapa/pull/298) | merge commit of #298 (`git log --merges --grep '#298'`) | S35 80% Sure and S36 100-odds Sure: owner's rules via Ra Strategies, stable daily codes, leg reasons and HIGH RISK flags; no comparables = dropped (§5.6) |
 
 
 **5 Dec 2026, PRs #272–#282** (all merged to `main`, each one line):

@@ -201,6 +201,8 @@ export function collectSourceLegs(rows, { day, now } = {}) {
   for (const row of rows || []) {
     if (!row?.readOk || row.superseded || row.seed) continue;
     if (isMasterStrategy(row.strategy)) continue;
+    // 80% Sure / 100-odds Sure keep their own match-usage rule (a match on at most 2 of those codes), so they are not pooled here.
+    if (row.strategy === 'sure80' || row.strategy === 'sure100') continue;
     // Ultimate is Ra Strategies' own vetted pool; its legs stay on its own codes.
     if (row.strategy === 'ultimate') continue;
     for (const leg of row.legs || []) {

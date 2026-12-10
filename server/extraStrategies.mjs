@@ -14,6 +14,7 @@ import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
 import { STANDING_RULE, dcBacksLeader } from './standingsFilter.mjs';
 import { sideAllowed } from './strongerSide.mjs';
 import { LADDER_FIRST, LADDER_MAX, LADDER_STEP } from './nerdyLadder.mjs';
+import { SURE_STRATEGIES, sureRules } from './sureStrategies.mjs';
 import { NT_KICK_MARGIN_MS, NT_O25_MIN_ODDS, NT_O25_MAX_ODDS, NT_O25_MIN_SOT, NT_O25_MIN_BTTS, NT_MIN_VENUE_GAMES, NT_MAX_LEGS } from './nerdyTips.mjs';
 
 export const EXTRA_PART = 50;
@@ -46,6 +47,8 @@ export const EXTRA_STRATEGIES = [
   { id: 'nerdydesc', code: 'S32', name: 'NerdyTips Descending', week: false },
   { id: 'nerdyconf', code: 'S33', name: 'NerdyTips Confidence', week: false },
   { id: 'nerdycombo', code: 'S34', name: 'NerdyTips Combos', week: false },
+  { id: 'sure80', code: 'S35', name: '80% Sure', week: false },
+  { id: 'sure100', code: 'S36', name: '100-odds Sure', week: false },
 ];
 
 export const EXTRA_BY_ID = new Map(EXTRA_STRATEGIES.map((row) => [row.id, row]));
@@ -76,6 +79,8 @@ export const SHIPPED_EXTRA = [
   { id: 'nerdydesc', code: 'S32', name: 'NerdyTips Descending', week: false },
   { id: 'nerdyconf', code: 'S33', name: 'NerdyTips Confidence', week: false },
   { id: 'nerdycombo', code: 'S34', name: 'NerdyTips Combos', week: false },
+  { id: 'sure80', code: 'S35', name: '80% Sure', week: false },
+  { id: 'sure100', code: 'S36', name: '100-odds Sure', week: false },
 ];
 export const SHIPPED_EXTRA_IDS = SHIPPED_EXTRA.map((row) => row.id);
 export const SAFETY_PARENTS = ['fortress', 'lategoals', 'youth'];
@@ -2006,6 +2011,9 @@ export function pickStrategy(strategy, events, indexes, { now = 0, requireOdds =
   if (strategy === 'safety') {
     return { picks: [], skipped: [], dropped: [], missing: [], notes: ['Safety slip is built from the other strategies’ 90%+ legs.'] };
   }
+  if (SURE_STRATEGIES.includes(strategy)) {
+    return { picks: [], skipped: [], dropped: [], missing: [], notes: ['80% Sure and 100-odds Sure are picked by server/sureStrategies.mjs.'] };
+  }
   const board = attachTables((events || []).map(withEventId), indexes.tables);
   const clash = excludeTableClashes(board, { freeMissing: NT_FAMILY.includes(strategy) });
   const picks = [];
@@ -2138,6 +2146,7 @@ export function rulesForExtra(id) {
   const standing = STANDING_RULE;
   const form = LAST_FIVE_RULE;
   const minSlip = MIN_SLIP_RULE;
+  if (SURE_STRATEGIES.includes(id)) return sureRules(id);
   if (id === 'fortress') {
     return [
       standing,
