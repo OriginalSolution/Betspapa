@@ -20,6 +20,7 @@ import { safeWriteFile } from './safeWrite.mjs';
 import { join } from 'node:path';
 import { expandAlias, looseKey, teamSlug } from '../src/lib/crestMatch.mjs';
 import { loadCatalog } from './crestResolve.mjs';
+import { createLivescoreReader, reconcileAfterFallback, refreshFromLivescore } from './liveFallback.mjs';
 import { crestStore } from './crestStore.mjs';
 import { isDummyId, isSimulated } from './upcoming.mjs';
 import {
@@ -1484,6 +1485,7 @@ export function writeScoreBaseline(dir, matches) {
     varReview: match.varReview || null,
     revs: match.revs || undefined,
     missingSince: match.missingSince || undefined,
+    via: match.via || undefined,
   }));
   try {
     safeWriteFile(baselinePath(dir), JSON.stringify(slim));
@@ -1645,6 +1647,22 @@ export function startPushWatch(options = {}) {
   let pending = [];
   const detailFetch = options.detailImpl || ((id) => readEventDetail(options.fetchImpl || fetch, id));
   const checkedGone = new Map();
+  const livescore = options.livescore || createLivescoreReader({ fetchImpl: options.lsFetchImpl || options.fetchImpl || fetch, now: clock });
+
+  /** Tracked matches refreshed from Livescore while SportyBet is throttling the server. Null when it cannot help. */
+  async function readFallback() {
+    if (!baseline || !baseline.length) return null;
+    try {
+      const rows = refreshFromLivescore(baseline, await livescore.rows());
+      stats.fallbackOkAt = new Date(clock()).toISOString();
+      stats.fallbackRows = rows.length;
+      stats.fallbackError = null;
+      return rows;
+    } catch (error) {
+      stats.fallbackError = error instanceof Error ? error.message : String(error);
+      return null;
+    }
+  }
 
   /** Rows that left the live list late in the game: ask SportyBet once whether they ended. */
   async function settleVanished(matches, fresh) {
@@ -1693,6 +1711,9 @@ export function startPushWatch(options = {}) {
     rateLimited: false,
     lastRateLimitAt: null,
     backoffUntil: 0,
+    fallbackOkAt: null,
+    fallbackRows: 0,
+    fallbackError: null,
   };
   /** Recent feed reads, newest last: [time, ok]. Lets health report a failure rate instead of only the last read. */
   const feedHistory = [];
@@ -1710,7 +1731,6 @@ export function startPushWatch(options = {}) {
   }
 
   async function runTick() {
-    if (stats.backoffUntil && clock() < stats.backoffUntil) return;
     const account = serviceAccount(env);
     const configured = fcmConfigured(env);
     if (!configured && !warned) {
@@ -1722,7 +1742,13 @@ export function startPushWatch(options = {}) {
       log(`FCM HTTP v1 is on for project ${account.project_id}. Devices registered: ${book.list().length}. The list is stored with the engine data.`);
     }
     let payload;
-    try {
+    let fallbackFresh = null;
+    if (stats.backoffUntil && clock() < stats.backoffUntil) {
+      // Paused for SportyBet's rate limit: keep tracked matches moving from Livescore, send nothing to SportyBet.
+      fallbackFresh = await readFallback();
+      if (!fallbackFresh) return;
+      if (fallbackFresh.length) stats.lastFeedOkAt = stats.fallbackOkAt;
+    } else try {
       const loaded = await readLiveFeed(options.fetchImpl || fetch, {
         timeoutMs: options.timeoutMs ?? 45_000,
         allowCurl: !options.fetchImpl,
@@ -1764,11 +1790,16 @@ export function startPushWatch(options = {}) {
       } else {
         log(`Live feed failed: ${message}`);
       }
-      return;
+      fallbackFresh = await readFallback();
+      if (!fallbackFresh) return;
+      if (fallbackFresh.length) stats.lastFeedOkAt = stats.fallbackOkAt;
     }
     while (feedHistory.length && clock() - feedHistory[0][0] > 60 * 60 * 1000) feedHistory.shift();
     const now = clock();
-    const fresh = normalizeLive(payload);
+    const viaFallback = Boolean(fallbackFresh);
+    let fresh = viaFallback ? fallbackFresh : normalizeLive(payload);
+    if (!viaFallback) fresh = reconcileAfterFallback(baseline, fresh);
+    if (viaFallback && (!baseline || now - baselineAt > BASELINE_MAX_AGE_MS)) return; // never seed a baseline from the fallback
     if (!baseline || now - baselineAt > BASELINE_MAX_AGE_MS) {
       // First look, or the last good poll is too old: store scores without alerting on stale changes.
       baseline = fresh;

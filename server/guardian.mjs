@@ -253,6 +253,7 @@ export function createGuardian(options = {}) {
         rateLimited: Boolean(push.rateLimited),
         consecutiveFailures: Number(push.consecutiveFeedFailures) || 0,
         lastSendOkAt: push.lastSendOkAt || null,
+        fallbackOkAt: push.fallbackOkAt || null,
       },
       crests: options.crests ? safeCall(options.crests) : null,
       payloadBytes: booking && heldVerdict ? 0 : (options.payloadBytes ? options.payloadBytes() : gzippedBytes(appEngineState(state))),
