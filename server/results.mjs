@@ -6,12 +6,12 @@
  * No reconstruction: a day only shows what this engine published while this
  * record was running.
  */
-import { readFileSync } from 'node:fs';
-import { safeWriteFile } from './safeWrite.mjs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, unlinkSync } from 'node:fs';
+import { writeJsonFile, sizeLine } from './jsonFile.mjs';
+import { dirname, join } from 'node:path';
 import { priceInRange } from './oddsRange.mjs';
 import { bankerNeedsTimeline, gradeBanker, mismatchNote, timelineEvents } from './bankerGrade.mjs';
-import { homeAwaySummary } from './homeAway.mjs';
+import { addToTotals, mergeTotals, newTotals, summarizeTotals } from './homeAway.mjs';
 import { applyFormFavBackfill, regradeUpLegs } from './recordRepair.mjs';
 import { createScoreResolver } from './scoreSources.mjs';
 
@@ -32,6 +32,13 @@ const LATE_RECHECK_MS = 10 * 60 * 1000;
 const OVERDUE_MS = 6 * 60 * 60 * 1000;
 export const STALL_MS = 3 * 60 * 60 * 1000;
 const KEEP_DAYS = 120;
+/**
+ * A day older than this leaves the live record for results/archive/<day>.json. The live record
+ * stays small (it was 103 MB in memory and on every save, and Render killed the process at 2 GiB).
+ * The day list and the home/away totals keep counting archived days; a day opens from its file.
+ */
+export const ARCHIVE_AFTER_DAYS = 21;
+const MB = 1048576;
 
 export function matchNumber(eventId) {
   const found = String(eventId || '').match(/(\d+)$/);
@@ -178,14 +185,15 @@ export function voidReason(match) {
 }
 
 function emptyRecord(now) {
-  return { since: new Date(now).toISOString(), picks: {}, codes: {} };
+  return { since: new Date(now).toISOString(), picks: {}, codes: {}, archive: {} };
 }
 
 function readRecord(file, now) {
   try {
     const parsed = JSON.parse(readFileSync(file, 'utf8'));
     if (parsed && typeof parsed === 'object' && parsed.picks && parsed.since) {
-      return { since: parsed.since, picks: parsed.picks, codes: parsed.codes || {} };
+      const archive = parsed.archive && typeof parsed.archive === 'object' && !Array.isArray(parsed.archive) ? parsed.archive : {};
+      return { since: parsed.since, picks: parsed.picks, codes: parsed.codes || {}, archive };
     }
   } catch {
     /* first run */
@@ -194,7 +202,19 @@ function readRecord(file, now) {
 }
 
 function writeRecord(file, record) {
-  safeWriteFile(file, JSON.stringify(record));
+  return writeJsonFile(file, record);
+}
+
+function dayRow(day, picks) {
+  const row = { day, picks: 0, won: 0, lost: 0, open: 0, void: 0 };
+  for (const pick of picks) {
+    row.picks += 1;
+    if (pick.status === 'won') row.won += 1;
+    if (pick.status === 'lost') row.lost += 1;
+    if (pick.status === 'open') row.open += 1;
+    if (pick.status === 'void') row.void += 1;
+  }
+  return row;
 }
 
 /** Legs the app showed: the 80%+ tiers, every trend, and the master slip. */
@@ -240,23 +260,128 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
   const bootAt = now();
   const health = { lastRunAt: '', lastGradedAt: '', lastQueue: 0, conflicts: 0, graded: [], alertedAt: '' };
   const file = join(dir || join(process.cwd(), 'data', 'engine'), 'results', 'record.json');
+  const archiveDir = join(dirname(file), 'archive');
+  const archiveFile = (day) => join(archiveDir, `${day}.json`);
   let record = readRecord(file, now());
   let busy = false;
+  let sizeLoggedAt = 0;
+  let housekeptDay = '';
   {
     const filled = applyFormFavBackfill(record);
     const regraded = regradeUpLegs(record);
+    const tidied = housekeeping(now());
     if (filled || regraded) {
       log.log?.(`[results] Home/away repair: ${filled} form favourite(s) filled, ${regraded} 2UP/1UP leg(s) regraded.`);
-      save();
     }
+    if (filled || regraded || tidied) save();
   }
 
   function save() {
     try {
-      writeRecord(file, record);
+      const info = writeRecord(file, record);
+      const clock = now();
+      if (info && clock - sizeLoggedAt >= 3_600_000) {
+        sizeLoggedAt = clock;
+        log.log?.(`[mem] results record ${sizeLine(info)}; ${Object.keys(record.picks).length} live picks, ${Object.keys(record.codes).length} code rows, ${Object.keys(record.archive || {}).length} archived days.`);
+      }
     } catch (error) {
       log.error?.(`[results] Could not save the record: ${error instanceof Error ? error.message : error}`);
     }
+  }
+
+  function loadArchive(day) {
+    try {
+      const parsed = JSON.parse(readFileSync(archiveFile(day), 'utf8'));
+      return { picks: parsed?.picks || {}, codes: parsed?.codes || {} };
+    } catch (error) {
+      log.error?.(`[results] Could not read the archive for ${day}: ${error instanceof Error ? error.message : error}`);
+      return { picks: {}, codes: {} };
+    }
+  }
+
+  /**
+   * The engine books every slip each cycle, so a finished day holds hundreds of code rows per slip.
+   * The record only ever shows the last booking of a slip on a desk and counts the earlier ones, so
+   * on a finished day the earlier rows are replaced by that count (earlierBookings on the kept rows).
+   * Banker codes are one row per code and are never merged.
+   */
+  function compactBookings(today) {
+    const groups = new Map();
+    for (const code of Object.values(record.codes)) {
+      if (code.banker || !code.day || code.day >= today) continue;
+      const key = `${code.day}|${code.slipId}|${code.desk}`;
+      const list = groups.get(key);
+      if (list) list.push(code);
+      else groups.set(key, [code]);
+    }
+    let changed = false;
+    for (const rows of groups.values()) {
+      if (rows.length < 2) continue;
+      let last = '';
+      for (const code of rows) {
+        const at = String(code.bookedAt || '');
+        if (at > last) last = at;
+      }
+      let gone = 0;
+      for (const code of rows) {
+        if (String(code.bookedAt || '') === last) continue;
+        gone += 1 + (Number(code.earlierBookings) || 0);
+        delete record.codes[code.id];
+        changed = true;
+      }
+      if (!gone) continue;
+      for (const code of rows) {
+        if (String(code.bookedAt || '') === last) code.earlierBookings = (Number(code.earlierBookings) || 0) + gone;
+      }
+    }
+    return changed;
+  }
+
+  /** Move whole days older than ARCHIVE_AFTER_DAYS out of the live record. */
+  function archiveOldDays(clock) {
+    const edge = new Date(clock - ARCHIVE_AFTER_DAYS * 86400000).toISOString().slice(0, 10);
+    const old = new Map();
+    const bucket = (day) => {
+      let row = old.get(day);
+      if (!row) old.set(day, (row = { picks: {}, codes: {} }));
+      return row;
+    };
+    for (const [key, pick] of Object.entries(record.picks)) if (pick.day && pick.day < edge) bucket(pick.day).picks[key] = pick;
+    for (const [key, code] of Object.entries(record.codes)) if (code.day && code.day < edge) bucket(code.day).codes[key] = code;
+    let moved = false;
+    for (const [day, part] of old) {
+      let picks = part.picks;
+      let codes = part.codes;
+      if (record.archive[day]) {
+        const before = loadArchive(day);
+        picks = { ...before.picks, ...picks };
+        codes = { ...before.codes, ...codes };
+      }
+      try {
+        writeJsonFile(archiveFile(day), { day, picks, codes });
+      } catch (error) {
+        log.error?.(`[results] Could not archive ${day}: ${error instanceof Error ? error.message : error}`);
+        continue;
+      }
+      const list = Object.values(picks);
+      record.archive[day] = { row: dayRow(day, list), away: addToTotals(newTotals(), list) };
+      for (const key of Object.keys(part.picks)) delete record.picks[key];
+      for (const key of Object.keys(part.codes)) delete record.codes[key];
+      moved = true;
+      log.log?.(`[results] Archived ${day}: ${list.length} picks, ${Object.keys(codes).length} code rows.`);
+    }
+    return moved;
+  }
+
+  /** Once a day (and at boot): merge old re-bookings, archive old days, drop days past KEEP_DAYS. */
+  function housekeeping(clock) {
+    const today = dayKey(new Date(clock).toISOString());
+    if (housekeptDay === today) return false;
+    housekeptDay = today;
+    let changed = compactBookings(today);
+    if (archiveOldDays(clock)) changed = true;
+    if (changed) log.log?.(`[results] Housekeeping done: ${Object.keys(record.picks).length} live picks, ${Object.keys(record.codes).length} code rows, ${Object.keys(record.archive).length} archived days.`);
+    return changed;
   }
 
   function keysForPart(part, slipId) {
@@ -406,6 +531,7 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
       }
     }
     if (prune(clock)) dirty = true;
+    if (housekeeping(clock)) dirty = true;
     if (dirty) {
       if (added) log.log?.(`[results] Recorded ${added} new pick(s).`);
       save();
@@ -425,6 +551,17 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
     for (const [key, code] of Object.entries(record.codes)) {
       if (code.day < cutoff) {
         delete record.codes[key];
+        removed = true;
+      }
+    }
+    for (const day of Object.keys(record.archive || {})) {
+      if (day < cutoff) {
+        delete record.archive[day];
+        try {
+          if (existsSync(archiveFile(day))) unlinkSync(archiveFile(day));
+        } catch {
+          /* an archive file that cannot be removed is only disk space */
+        }
         removed = true;
       }
     }
@@ -738,6 +875,7 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
 
   function days() {
     const counts = new Map();
+    for (const { row } of Object.values(record.archive || {})) counts.set(row.day, { ...row });
     for (const pick of Object.values(record.picks)) {
       const row = counts.get(pick.day) || { day: pick.day, picks: 0, won: 0, lost: 0, open: 0, void: 0 };
       row.picks += 1;
@@ -750,12 +888,27 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
     return [...counts.values()].sort((a, b) => a.day.localeCompare(b.day));
   }
 
+  function homeAwayAll() {
+    const totals = newTotals();
+    for (const entry of Object.values(record.archive || {})) mergeTotals(totals, entry.away);
+    return summarizeTotals(addToTotals(totals, Object.values(record.picks)));
+  }
+
   /** One day of the record, shaped for the Record screens. */
   function view(day) {
     const list = days();
     const requested = /^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) ? String(day) : '';
     const chosen = requested || [...list].reverse().find((row) => row.won + row.lost > 0)?.day || list.at(-1)?.day || dayKey(new Date(now()).toISOString());
-    const picks = Object.values(record.picks)
+    const archived = record.archive?.[chosen] ? loadArchive(chosen) : null;
+    let pickMap = record.picks;
+    let codeRows = record.codes;
+    if (archived) {
+      pickMap = { ...archived.picks };
+      codeRows = { ...archived.codes };
+      for (const [key, pick] of Object.entries(record.picks)) if (pick.day === chosen) pickMap[key] = pick;
+      for (const [key, code] of Object.entries(record.codes)) if (code.day === chosen) codeRows[key] = code;
+    }
+    const picks = Object.values(pickMap)
       .filter((pick) => pick.day === chosen)
       .sort((a, b) => a.kickoff.localeCompare(b.kickoff) || a.home.localeCompare(b.home) || a.market.localeCompare(b.market));
     const won = picks.filter((pick) => pick.status === 'won').length;
@@ -773,10 +926,10 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
       }
       markets.set(pick.market, row);
     }
-    const codes = latestBookings(Object.values(record.codes).filter((code) => code.day === chosen))
+    const codes = latestBookings(Object.values(codeRows).filter((code) => code.day === chosen))
       .sort((a, b) => String(a.slipId).localeCompare(String(b.slipId)) || a.bookedAt.localeCompare(b.bookedAt) || a.desk.localeCompare(b.desk))
       .map((code) => {
-        const legs = (code.legs || []).map((key) => record.picks[key]).filter(Boolean);
+        const legs = (code.legs || []).map((key) => pickMap[key] || record.picks[key]).filter(Boolean);
         const lostLegs = legs.filter((leg) => leg.status === 'lost');
         return {
           ...code,
@@ -805,7 +958,7 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
         rate: won + lost ? won / (won + lost) : null,
       },
       markets: [...markets.values()].sort((a, b) => b.graded - a.graded || a.market.localeCompare(b.market)),
-      homeAway: homeAwaySummary(Object.values(record.picks)),
+      homeAway: homeAwayAll(),
       picks,
       codes,
     };
@@ -831,10 +984,11 @@ export function latestBookings(codes) {
   for (const code of codes) {
     const key = `${code.slipId}|${code.desk}`;
     if (String(code.bookedAt || '') === last.get(key)) kept.push(code);
-    else dropped.set(key, (dropped.get(key) || 0) + 1);
+    else dropped.set(key, (dropped.get(key) || 0) + 1 + (Number(code.earlierBookings) || 0));
   }
   return kept.map((code) => {
-    const earlier = dropped.get(`${code.slipId}|${code.desk}`) || 0;
+    // earlierBookings is already on a row whose older bookings were merged on a finished day.
+    const earlier = (dropped.get(`${code.slipId}|${code.desk}`) || 0) + (Number(code.earlierBookings) || 0);
     return earlier ? { ...code, earlierBookings: earlier } : code;
   });
 }

@@ -5,7 +5,7 @@
  */
 import { strategySplit } from './homeAway.mjs';
 import { readFileSync } from 'node:fs';
-import { safeWriteFile } from './safeWrite.mjs';
+import { sizeLine, writeJsonFile } from './jsonFile.mjs';
 import { join } from 'node:path';
 import {
   DAILY_ODDS_TARGET,
@@ -141,7 +141,8 @@ function readState(file, now) {
 }
 
 function writeState(file, state) {
-  safeWriteFile(file, JSON.stringify(state));
+  // Piece by piece: the store is ~80 MB, and one JSON.stringify plus a Buffer is two more copies of it.
+  return writeJsonFile(file, state);
 }
 
 function sportyLink(code) {
@@ -461,9 +462,15 @@ export function createBanker(options = {}) {
     }
   }
 
+  let sizeLoggedAt = 0;
   function save() {
     try {
-      writeState(file, state);
+      const info = writeState(file, state);
+      const stamp = Date.now();
+      if (info && stamp - sizeLoggedAt >= 3_600_000) {
+        sizeLoggedAt = stamp;
+        log.log?.(`[mem] banker store ${sizeLine(info)}; ${Object.keys(state.codes || {}).length} codes.`);
+      }
     } catch (error) {
       log.error?.(`[codes] Could not save: ${error instanceof Error ? error.message : error}`);
     }

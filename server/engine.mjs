@@ -1,6 +1,6 @@
 /** Unattended fixture, occurrence, book, and repair cycle. It does not call Predict2u. */
 import { mkdirSync, readFileSync } from 'node:fs';
-import { safeWriteFile } from './safeWrite.mjs';
+import { copyFileAtomic, sizeLine, writeJsonFile } from './jsonFile.mjs';
 import { join } from 'node:path';
 import { bookAll } from './bookers.mjs';
 import { loadHistories } from './history.mjs';
@@ -9,7 +9,7 @@ import { buildOccurrenceBoard, isOpenToday, isRealFixture, masterPick, teamUid }
 import { attachTableSides } from './tableSides.mjs';
 import { loadSettled, rememberSettled, saveSettled } from './research.mjs';
 import { inspectBooks, repairSettlement } from './quality.mjs';
-import { SLIP_CONCURRENCY, bookSlips, bookableLegs, bookingGroups, slipView, tierSlips, trendGroups } from './slips.mjs';
+import { SLIP_CONCURRENCY, bookSlips, bookableLegs, bookingGroups, pruneSlipCache, slipView, tierSlips, trendGroups } from './slips.mjs';
 import { loadExtraPrices, loadUpcomingEvents, mergePrices } from './upcoming.mjs';
 import { loadEngineSnapshot, publishEngineSnapshot } from './engineSnapshot.mjs';
 import { collapsedLegs, shapeSample } from './guardianOps.mjs';
@@ -290,6 +290,7 @@ export function createEngine(options = {}) {
   let diskError = '';
   let diskLogged = false;
   let lastDiskWrite = 0;
+  let sizeLoggedAt = 0;
   let snapshotMode = 'disk';
   let snapshotError = '';
   let snapshotLogged = '';
@@ -324,9 +325,14 @@ export function createEngine(options = {}) {
   }
 
   function load() {
-    const parsed = readBoardFile(file) || readBoardFile(`${file}.bak`);
+    // One parse of a 100 MB file at a time: read the board once, and the backup only when it is missing.
+    const main = readBoardFile(file);
+    const parsed = main || readBoardFile(`${file}.bak`);
     if (!parsed) return emptyState();
-    if (!readBoardFile(file) && boardHasCodes(parsed)) log('log', 'Restored the booked board from the last good copy.');
+    if (!main && boardHasCodes(parsed)) log('log', 'Restored the booked board from the last good copy.');
+    // A saved board from before the booking cache was trimmed can carry days of old selections.
+    const trimmed = pruneSlipCache(parsed.slipCache, (options.now ? options.now() : new Date()).getTime(), 36 * 60 * 60 * 1000);
+    if (trimmed) log('log', `[mem] Dropped ${trimmed} old booking-cache entries from the saved board.`);
     return { ...emptyState(), ...parsed, events: Array.isArray(parsed.events) ? parsed.events : [], legs: Array.isArray(parsed.legs) ? parsed.legs : [] };
   }
 
@@ -337,10 +343,14 @@ export function createEngine(options = {}) {
     if (!boardHasCodes(next)) return;
     try {
       mkdirSync(dir, { recursive: true });
-      const body = JSON.stringify(next);
-      safeWriteFile(file, body);
-      safeWriteFile(`${file}.bak`, body);
+      // Written piece by piece (no 100 MB string plus a 100 MB buffer), and the backup is a file copy.
+      const info = writeJsonFile(file, next);
+      copyFileAtomic(file, `${file}.bak`);
       lastDiskWrite = Date.now();
+      if (lastDiskWrite - sizeLoggedAt >= 3_600_000) {
+        sizeLoggedAt = lastDiskWrite;
+        log('log', `[mem] engine-state.json ${sizeLine(info, 5)}.`);
+      }
       diskOk = true;
       diskError = '';
       diskLogged = false;
@@ -538,7 +548,7 @@ export function createEngine(options = {}) {
       trends,
       tiers,
       occurrenceByEvent: board.byEvent,
-      researchDrops: board.researchDrops || [],
+      researchDrops: (board.researchDrops || []).slice(0, 40),
       settlement: settled.status,
       cycleNotes: issues,
       issues: issues.slice(0, 40),
@@ -585,7 +595,7 @@ export function createEngine(options = {}) {
           tiers: tiers.map(viewOf),
           slipCache: progress.cache,
           occurrenceByEvent: board.byEvent,
-      researchDrops: board.researchDrops || [],
+      researchDrops: (board.researchDrops || []).slice(0, 40),
           settlement: settled.status,
           cycleNotes: [...issues, ...progress.issues],
           issues: [...issues, ...progress.issues].slice(0, 40),
@@ -623,7 +633,7 @@ export function createEngine(options = {}) {
       tiers: tierViews,
       slipCache: booking.cache,
       occurrenceByEvent: board.byEvent,
-      researchDrops: board.researchDrops || [],
+      researchDrops: (board.researchDrops || []).slice(0, 40),
       settlement: settled.status,
       cycleNotes: issues,
       issues: issues.slice(0, 40),

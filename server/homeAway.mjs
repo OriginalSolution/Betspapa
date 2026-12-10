@@ -118,30 +118,57 @@ function finishTable(cells) {
  * confidence band (100, 90+, 80+). Banker legs are left to the codes split.
  */
 export function homeAwaySummary(picks) {
-  const overall = table();
-  const markets = new Map();
-  const bands = { 100: table(), 90: table(), 80: table() };
-  let picksSeen = 0;
+  return summarizeTotals(addToTotals(newTotals(), picks));
+}
+
+function addCell(into, from) {
+  for (const key of Object.keys(into)) into[key] += Number(from?.[key]) || 0;
+}
+
+/** Raw counts behind homeAwaySummary. They add up, so old days can be kept as counts only. */
+export function newTotals() {
+  return { picksSeen: 0, overall: table(), markets: {}, bands: { 100: table(), 90: table(), 80: table() } };
+}
+
+export function addToTotals(totals, picks) {
   for (const pick of picks || []) {
     if (!pick || pick.banker) continue;
     if (pick.status !== 'won' && pick.status !== 'lost' && pick.status !== 'void') continue;
-    picksSeen += 1;
+    totals.picksSeen += 1;
     const group = groupOf(pick);
-    add(overall[group], pick);
-    if (!markets.has(pick.market)) markets.set(pick.market, table());
-    add(markets.get(pick.market)[group], pick);
+    add(totals.overall[group], pick);
+    if (!Object.prototype.hasOwnProperty.call(totals.markets, pick.market)) totals.markets[pick.market] = table();
+    add(totals.markets[pick.market][group], pick);
     const band = confidenceBand(pick.rate);
-    if (band) add(bands[band][group], pick);
+    if (band) add(totals.bands[band][group], pick);
   }
+  return totals;
+}
+
+export function mergeTotals(into, other) {
+  if (!other) return into;
+  into.picksSeen += Number(other.picksSeen) || 0;
+  for (const group of GROUPS) addCell(into.overall[group], other.overall?.[group]);
+  for (const [market, cells] of Object.entries(other.markets || {})) {
+    if (!Object.prototype.hasOwnProperty.call(into.markets, market)) into.markets[market] = table();
+    for (const group of GROUPS) addCell(into.markets[market][group], cells?.[group]);
+  }
+  for (const band of Object.keys(into.bands)) {
+    for (const group of GROUPS) addCell(into.bands[band][group], other.bands?.[band]?.[group]);
+  }
+  return into;
+}
+
+export function summarizeTotals(totals) {
   return {
-    picks: picksSeen,
+    picks: totals.picksSeen,
     rule: 'Side markets use the side they back. Goal lines and other match markets use the stronger side on venue form before kick-off (home team at home against the away team away, last 10, 0.25 points a game or more).',
-    overall: finishTable(overall),
-    markets: [...markets.entries()]
+    overall: finishTable(totals.overall),
+    markets: Object.entries(totals.markets)
       .map(([market, cells]) => ({ market, side: sideOf(market), ...finishTable(cells) }))
       .map((row) => ({ ...row, graded: GROUPS.reduce((sum, key) => sum + row[key].graded, 0) }))
       .sort((a, b) => b.graded - a.graded || a.market.localeCompare(b.market)),
-    bands: Object.fromEntries(Object.entries(bands).map(([band, cells]) => [band, finishTable(cells)])),
+    bands: Object.fromEntries(Object.entries(totals.bands).map(([band, cells]) => [band, finishTable(cells)])),
   };
 }
 

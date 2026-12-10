@@ -31,6 +31,30 @@ export function bookableLegs(legs, now = new Date()) {
   );
 }
 
+/** A booked selection nobody asked for in this long is gone: its matches have kicked off. */
+export const CACHE_KEEP_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * The booking cache gained one entry per distinct selection and was never trimmed, so it grew with every
+ * cycle and was saved and reloaded with the engine state (that file reached 105 MB and Render killed the
+ * process at 2 GiB). A selection only holds today's open matches, so an entry that was not booked, tried
+ * or asked for within keepMs cannot be asked for again.
+ */
+export function pruneSlipCache(cache, now = Date.now(), keepMs = CACHE_KEEP_MS) {
+  if (!cache || typeof cache !== 'object') return 0;
+  const cutoff = now - keepMs;
+  let removed = 0;
+  for (const key of Object.keys(cache)) {
+    const entry = cache[key];
+    const seen = Math.max(Number(entry?.usedAt) || 0, Number(entry?.lastAttemptAt) || 0, Date.parse(entry?.bookedAt || '') || 0);
+    if (seen < cutoff) {
+      delete cache[key];
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
 function cacheFresh(entry, legs) {
   const ids = new Set(legs.map((leg) => leg.eventId));
   for (const book of Object.values(entry?.books || {})) {
@@ -295,6 +319,8 @@ export async function bookSlips({ slips, cache = {}, book, now = Date.now(), gap
       entry = { ...entry, books: checked.books, mapVersion: BOOKING_MAP_VERSION };
       nextCache[key] = entry;
     }
+    // Stamp the use, so a selection that keeps being asked for is not trimmed with the stale ones.
+    if (nextCache[key]) nextCache[key] = { ...nextCache[key], usedAt: clock };
     return entry;
   }
 
@@ -355,6 +381,7 @@ export async function bookSlips({ slips, cache = {}, book, now = Date.now(), gap
   }
 
   await pool(list.map((slip, index) => () => bookOne(slip, index)), Math.max(1, concurrency));
+  pruneSlipCache(nextCache, clockOf());
   return { results, cache: nextCache, issues };
 }
 
