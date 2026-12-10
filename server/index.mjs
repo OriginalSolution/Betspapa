@@ -27,6 +27,7 @@ import { crestStore, scheduleNightly } from './crestStore.mjs';
 import { createResults } from './results.mjs';
 import { createLineups, lineupNote, lineupWanted } from './lineups.mjs';
 import { bankerNote, bankerWanted, createBanker } from './banker.mjs';
+import { startMemWatch } from './memWatch.mjs';
 import { flattenPrematch, loadHandicapPrices, loadUpcomingEvents, mergePrices } from './upcoming.mjs';
 import { createPastFixtures, fixturesCacheControl, isPastRange } from './pastFixtures.mjs';
 import { maybeSaveOddsSnapshot } from './oddsSnapshots.mjs';
@@ -1123,6 +1124,7 @@ if (invoked) {
   } catch (error) {
     console.error(`[results] Could not record the board already in memory: ${error instanceof Error ? error.message : error}`);
   }
+  startMemWatch();
   void results.settle();
   const settleTimer = setInterval(() => {
     void results.settle().then(() => banker.lateReads?.()).catch((error) => console.error(`[results] settle tick: ${error instanceof Error ? error.message : error}`));
