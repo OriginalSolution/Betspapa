@@ -376,7 +376,13 @@ function watchHarness({ detail } = {}) {
     sent.push(message.message.data);
     return { dropped: false, ok: true, status: 200, body: { name: 'projects/betspapa-app/messages/1' } };
   };
-  const watch = startPushWatch({ dir, book, env, fetchImpl, send, log() {}, now: () => state.now, detailImpl: detail });
+  const livescore = {
+    rows: async () => {
+      if (state.lsFail) throw new Error('Livescore returned 500');
+      return state.ls || [];
+    },
+  };
+  const watch = startPushWatch({ dir, book, env, fetchImpl, send, log() {}, now: () => state.now, detailImpl: detail, livescore });
   return { watch, state, sent };
 }
 
@@ -457,6 +463,67 @@ test('SportyBet rate limit pauses polling instead of hammering, then recovers', 
   assert.equal(watch.stats().rateLimited, false);
   assert.equal(watch.stats().consecutiveFeedFailures, 0);
   assert.deepEqual(sent.map((data) => data.id), ['sr:match:1:goal:home:1']);
+});
+
+const LS = (score, eps, extra = {}) => {
+  const [h, a] = score.split(':');
+  return { id: '1', home: 'Hearts', away: 'Kotoko', homeTokens: new Set(['hearts']), awayTokens: new Set(['kotoko']), kickMs: NaN, raw: { Eps: eps, Tr1: h, Tr2: a, ...extra } };
+};
+
+test('while SportyBet is throttling, a tracked match still alerts from Livescore, once, and a lagging SportyBet is not a disallowed goal', async () => {
+  const { watch, state, sent } = watchHarness();
+  state.events = [EVENT('0:0')];
+  await watch.tick();
+  state.limited = true;
+  state.now += 25_000;
+  state.ls = [LS('1:0', "85'")];
+  await watch.tick();
+  assert.deepEqual(sent.map((data) => data.id), ['sr:match:1:goal:home:1']);
+  assert.equal(watch.stats().rateLimited, true);
+  assert.ok(watch.stats().fallbackOkAt);
+  state.now += 25_000;
+  await watch.tick(); // paused: Livescore only, same score, nothing new
+  assert.equal(sent.length, 1);
+  // SportyBet comes back still showing 0:0 for a few seconds
+  state.limited = false;
+  state.now += 200_000;
+  state.events = [EVENT('0:0')];
+  await watch.tick();
+  assert.deepEqual(sent.map((data) => data.id), ['sr:match:1:goal:home:1'], 'no disallowed card for a lagging feed');
+  state.now += 25_000;
+  state.events = [EVENT('1:0')];
+  await watch.tick();
+  assert.equal(sent.length, 1);
+});
+
+test('Livescore never lowers a score and never starts tracking a match it was not given', async () => {
+  const { watch, state, sent } = watchHarness();
+  state.events = [EVENT('2:0')];
+  await watch.tick();
+  state.limited = true;
+  state.now += 25_000;
+  state.ls = [LS('1:0', "70'")];
+  await watch.tick();
+  assert.equal(sent.length, 0);
+  state.ls = [{ ...LS('3:0', "10'"), home: 'Other', away: 'Side', homeTokens: new Set(['other']), awayTokens: new Set(['side']) }];
+  state.now += 25_000;
+  await watch.tick();
+  assert.equal(sent.length, 0);
+  state.lsFail = true;
+  state.now += 25_000;
+  await watch.tick();
+  assert.match(watch.stats().fallbackError, /Livescore/);
+});
+
+test('Livescore full time ends a tracked match', async () => {
+  const { watch, state, sent } = watchHarness();
+  state.events = [EVENT('2:0')];
+  await watch.tick();
+  state.limited = true;
+  state.now += 25_000;
+  state.ls = [LS('2:0', 'FT', { Tr1OR: '2', Tr2OR: '0' })];
+  await watch.tick();
+  assert.ok(sent.some((data) => data.kind === 'ft'));
 });
 
 test('a tracked slip alerts once, only after every leg has a final score', () => {
