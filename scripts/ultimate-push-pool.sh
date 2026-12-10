@@ -63,7 +63,7 @@ login() {
 
 summary() {
   jq '{ok: (.ok // true), day, dryRun: (.dryRun // false), stored: (.stored // null), state: (.state // .booking.state // null),
-       reason: (.reason // .error // null), usable: (.plan.usable // .booking.usable // null), short: (.plan.short // .booking.short // null),
+       reason: (.reason // .error // null), usable: (.plan.usable // .booking.usable // null), short: (if .plan then .plan.short elif .booking then .booking.short else null end),
        dropped: (.plan.dropped // null | if . == null then null else length end),
        codes: ((.codes // []) | map({label, code, link, legs, totalOdds, short, highRiskLegs, footballCode, footballLink, footballLegs})),
        planned: (.plan.codes // null | if . == null then null else map({label, legs, totalOdds, highRiskLegs}) end),
