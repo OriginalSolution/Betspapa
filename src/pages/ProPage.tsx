@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { adsOnAndroid, showTestRewarded } from '../lib/ads';
 import { fallbackPlans, buyPlan, loadPlayPrices, restorePlans, type PlanPrice } from '../lib/playBilling';
 import { FREE_FOLLOW_LIMIT, hasPro, saveReward, type ProProductId } from '../lib/proAccess';
-import { PRO_UI_ENABLED } from '../lib/proFlag';
+import { ADS_ENABLED, proUiOn } from '../lib/proFlag';
 
 export function ProPage() {
   const [plans, setPlans] = useState<PlanPrice[]>(fallbackPlans);
@@ -12,10 +12,10 @@ export function ProPage() {
   const [busy, setBusy] = useState(false);
   const android = adsOnAndroid();
   useEffect(() => {
-    if (!PRO_UI_ENABLED) return;
+    if (!proUiOn()) return;
     void loadPlayPrices().then(setPlans);
   }, []);
-  if (!PRO_UI_ENABLED) {
+  if (!proUiOn()) {
     return (
       <div className="empty">
         <h2>Pro is not on</h2>
@@ -32,7 +32,7 @@ export function ProPage() {
     setNote('');
     try {
       const row = await buyPlan(id);
-      if (!row) setNote('Play did not confirm that purchase.');
+      if (!row) setNote('Play did not confirm that purchase. If you were charged, open this screen again in a minute and tap Restore purchases.');
       else {
         setPro(true);
         setNote('Pro is on for this Google account.');
@@ -50,6 +50,8 @@ export function ProPage() {
       const row = await restorePlans();
       setPro(Boolean(row) || hasPro());
       setNote(row ? 'Purchases restored.' : 'No active Pro purchase was found.');
+    } catch {
+      setNote('Google Play could not be reached. Try again in a moment.');
     } finally {
       setBusy(false);
     }
@@ -106,7 +108,7 @@ export function ProPage() {
           <p>100% and 90% tiers, early codes, unlimited follows, saved filters, lineup alerts, and no ads.</p>
         </section>
       </div>
-      {android && !pro && (
+      {ADS_ENABLED && android && !pro && (
         <button type="button" className="ad-slot ad-opt" onClick={() => void watch()}>
           Watch a short video for one extra Pro code today
         </button>

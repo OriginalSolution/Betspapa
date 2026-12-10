@@ -7,6 +7,8 @@ import { Rail, SideNav, TabBar, Toasts, TopBar } from './components/Chrome';
 import { TeamMarkProvider } from './components/TeamMark';
 import { TodayPage } from './pages/TodayPage';
 import { isNativeApp } from './lib/nativeHttp';
+import { refreshEntitlement } from './lib/playBilling';
+import { PRO_CHANGED_EVENT } from './lib/proAccess';
 import { playCodeLabel } from './lib/pickCodes';
 import { isPlayStoreBuild } from './lib/storeBuild';
 import { longDay } from './lib/format';
@@ -151,6 +153,21 @@ export function App() {
   useSlipBellAlerts();
   const kept = ['/', '/picks', '/trends', '/slips', '/following'];
   const [seen, setSeen] = useState<string[]>(() => [location.pathname]);
+  // A purchase, a restore or a renewal changes what is locked. Remount the screens so none keeps its old lock.
+  const [proEpoch, setProEpoch] = useState(0);
+  useEffect(() => {
+    const redraw = () => setProEpoch((value) => value + 1);
+    window.addEventListener(PRO_CHANGED_EVENT, redraw);
+    void refreshEntitlement();
+    const resume = () => {
+      if (document.visibilityState === 'visible') void refreshEntitlement();
+    };
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      window.removeEventListener(PRO_CHANGED_EVENT, redraw);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, []);
   useEffect(() => {
     setSeen((current) => (current.includes(location.pathname) ? current : [...current, location.pathname]));
   }, [location.pathname]);
@@ -226,7 +243,7 @@ export function App() {
         <SideNav />
         <div className="center">
           <TopBar title={title} />
-          <main className="main">
+          <main className="main" key={proEpoch}>
             {seen.includes('/') && (
               <div hidden={location.pathname !== '/'}>
                 <TodayPage />

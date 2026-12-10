@@ -664,6 +664,34 @@ async function handleApi(req, res, url) {
   if (url.pathname === '/api/sure/history') {
     if (await handleSureHistoryApi(req, res, url, { banker })) return;
   }
+  // Purchase checks are POST, so this route sits above the GET-only guard too (it sat below it and answered 405).
+  if (url.pathname === '/api/pro/verify') {
+    if (req.method !== 'POST') {
+      send(req, res, 405, { error: 'Method not allowed' });
+      return;
+    }
+    const limit = takeRequest(clientIp(req), url.pathname);
+    if (limit.limited) {
+      send(req, res, 429, { error: 'Slow down.' }, 'private, no-store', { 'Retry-After': String(limit.retryAfter) });
+      return;
+    }
+    try {
+      const body = await readJson(req);
+      const result = await verifyPlayPurchase({
+        productId: String(body?.productId || ''),
+        purchaseToken: String(body?.purchaseToken || ''),
+      });
+      if (result.store) {
+        const file = join(dataDir, 'pro-entitlements.json');
+        const book = rememberEntitlement(readEntitlements(file), result.store);
+        writeEntitlements(file, book);
+      }
+      send(req, res, result.status, result.body, 'private, no-store');
+    } catch (error) {
+      send(req, res, 400, { entitled: false, error: error instanceof Error ? error.message : 'Purchase could not be checked.' });
+    }
+    return;
+  }
   // Codes read back with POST, so the route sits above the GET-only guard.
   if (url.pathname === '/api/codes') {
     if (req.method === 'GET') {
@@ -789,33 +817,6 @@ async function handleApi(req, res, url) {
       pollMs: 120000,
       reason: null,
     });
-    return;
-  }
-  if (url.pathname === '/api/pro/verify') {
-    if (req.method !== 'POST') {
-      send(req, res, 405, { error: 'Method not allowed' });
-      return;
-    }
-    const limit = takeRequest(clientIp(req), url.pathname);
-    if (limit.limited) {
-      send(req, res, 429, { error: 'Slow down.' }, 'private, no-store', { 'Retry-After': String(limit.retryAfter) });
-      return;
-    }
-    try {
-      const body = await readJson(req);
-      const result = await verifyPlayPurchase({
-        productId: String(body?.productId || ''),
-        purchaseToken: String(body?.purchaseToken || ''),
-      });
-      if (result.store) {
-        const file = join(dataDir, 'pro-entitlements.json');
-        const book = rememberEntitlement(readEntitlements(file), result.store);
-        writeEntitlements(file, book);
-      }
-      send(req, res, result.status, result.body, 'private, no-store');
-    } catch (error) {
-      send(req, res, 400, { entitled: false, error: error instanceof Error ? error.message : 'Purchase could not be checked.' });
-    }
     return;
   }
   if (url.pathname === '/api/match-insight') {

@@ -68,3 +68,40 @@ test('verify stores an entitlement and keeps a backup of the previous file', asy
   assert.equal(restored.items.old.productId, 'betspapa_pro_weekly');
   assert.equal(playJwt(key).split('.').length, 3);
 });
+
+test('a cancelled plan keeps Pro until the paid period ends, and a grace period keeps it too', () => {
+  const now = Date.parse('2026-12-10T00:00:00.000Z');
+  const line = (expiryTime) => [{ productId: 'betspapa_pro_monthly', expiryTime }];
+  const cancelled = readSubscription({ subscriptionState: 'SUBSCRIPTION_STATE_CANCELED', lineItems: line('2026-12-20T00:00:00.000Z') }, 'betspapa_pro_monthly', now);
+  assert.equal(cancelled.entitled, true);
+  assert.equal(cancelled.expiryMs, Date.parse('2026-12-20T00:00:00.000Z'));
+  assert.equal(readSubscription({ subscriptionState: 'SUBSCRIPTION_STATE_CANCELED', lineItems: line('2026-12-01T00:00:00.000Z') }, 'betspapa_pro_monthly', now).entitled, false);
+  const grace = readSubscription({ subscriptionState: 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD', lineItems: line('2026-12-09T00:00:00.000Z') }, 'betspapa_pro_monthly', now);
+  assert.equal(grace.entitled, true);
+  assert.ok(grace.expiryMs > now, 'grace access must not carry an end date that has already passed');
+  for (const state of ['SUBSCRIPTION_STATE_ON_HOLD', 'SUBSCRIPTION_STATE_PAUSED', 'SUBSCRIPTION_STATE_PENDING', 'SUBSCRIPTION_STATE_EXPIRED']) {
+    assert.equal(readSubscription({ subscriptionState: state, lineItems: line('2027-01-01T00:00:00.000Z') }, 'betspapa_pro_monthly', now).entitled, false, state);
+  }
+});
+
+test('Google refusing the service account is not reported as an invalid purchase', async () => {
+  const env = { [SERVICE_ACCOUNT_ENV]: JSON.stringify(account()) };
+  const answer = (status) => async (url) => {
+    if (String(url).includes('oauth2.googleapis.com')) return { ok: true, status: 200, json: async () => ({ access_token: 'ya29.test' }) };
+    return { ok: status < 300, status, json: async () => ({}) };
+  };
+  const call = (status) => verifyPlayPurchase({ productId: 'betspapa_pro_weekly', purchaseToken: 'token-12345678', env, fetchImpl: answer(status) });
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    assert.equal((await call(401)).status, 502);
+    assert.equal((await call(403)).status, 502);
+    assert.equal((await call(503)).status, 502);
+  } finally {
+    console.warn = warn;
+  }
+  const invalid = await call(400);
+  assert.equal(invalid.status, 402);
+  assert.match(invalid.body.error, /invalid purchase/i);
+  assert.equal((await call(410)).status, 402);
+});
