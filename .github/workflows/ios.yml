@@ -20,6 +20,7 @@ on:
       - src/lib/platform.ts
       - src/lib/storeBuild.ts
       - src/lib/proFlag.ts
+      - src/components/AlertSetup.tsx
 permissions:
   contents: read
 concurrency:

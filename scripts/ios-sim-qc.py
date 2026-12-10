@@ -99,13 +99,22 @@ def main():
             run(["xcrun", "simctl", "status_bar", udid, "override", "--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--cellularBars", "4", "--wifiBars", "3"], check=False)
             run(["xcrun", "simctl", "install", udid, app])
             # Notifications stay at "not determined"; nothing is pre-granted.
+            # First launch shows the alert walkthrough; capture it, then open each screen with a cold
+            # relaunch. `simctl openurl` raises an "Open in Betspapa?" confirmation on current iOS, so
+            # screens are opened with launch arguments (-openRoute) and the walkthrough is marked done
+            # through the argument domain (-betspapa.alertSetupVersion / -betspapa.alertSetupFinished).
             run(["xcrun", "simctl", "launch", udid, BUNDLE])
             time.sleep(35)  # first launch: production fixtures and codes are several MB
             hashes = []
-            for name, route in SCREENS:
-                if route:
-                    run(["xcrun", "simctl", "openurl", udid, f"betspapa://open?route={route}"], check=False)
-                    time.sleep(10)
+            for name, route in [("0-alerts", "-")] + SCREENS:
+                if route != "-":
+                    run(["xcrun", "simctl", "terminate", udid, BUNDLE], check=False)
+                    time.sleep(1)
+                    args = ["-betspapa.alertSetupVersion", "99", "-betspapa.alertSetupFinished", "YES"]
+                    if route:
+                        args += ["-openRoute", route]
+                    run(["xcrun", "simctl", "launch", udid, BUNDLE] + args)
+                    time.sleep(14)
                 shot = os.path.join(out, f"{label}-{name}.png")
                 run(["xcrun", "simctl", "io", udid, "screenshot", shot])
                 alive = app_alive(udid)
@@ -113,7 +122,8 @@ def main():
                 entry = {"screen": name, "file": os.path.basename(shot), "alive": alive}
                 if stats:
                     entry["stddev"] = round(stats["stddev"], 1)
-                    hashes.append(stats["hash"])
+                    if route != "-":
+                        hashes.append(stats["hash"])
                     if stats["stddev"] < 6:
                         row["ok"] = False
                         failures.append(f"{label} {name}: screen looks blank (stddev {stats['stddev']:.1f})")

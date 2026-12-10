@@ -40,6 +40,11 @@ public class WatchPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerProtoc
         NotificationCenter.default.addObserver(self, selector: #selector(willResignActive), name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(openedUrl(_:)), name: .capacitorOpenURL, object: nil)
         registerIfAllowed()
+        // Simulator QC launches with `-openRoute /picks` (launch arguments only; not reachable by links or users).
+        let args = ProcessInfo.processInfo.arguments
+        if let at = args.firstIndex(of: "-openRoute"), at + 1 < args.count, args[at + 1].hasPrefix("/") {
+            pendingTarget = ["route": args[at + 1]]
+        }
     }
 
     /// betspapa://open?route=/codes (or route=codes&matchId=...) opens that screen. Used by links and simulator QC.
