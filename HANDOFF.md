@@ -1,6 +1,6 @@
 # Betspapa hand-off
 
-Last updated **10 Dec 2026, about 09:00 GMT (Africa/Accra)**. Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
+Last updated **10 Dec 2026, about 09:45 GMT (Africa/Accra)**. Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
 
 **Owner:** Riddim Boss. Repo: [OriginalSolution/Betspapa](https://github.com/OriginalSolution/Betspapa), branch `main`. Ready pull requests are merged with a **merge commit**, without asking, once CI is green. Never squash. Keep this file updated in every change that alters behaviour, versions, workflows, or rules.
 
@@ -8,13 +8,13 @@ Last updated **10 Dec 2026, about 09:00 GMT (Africa/Accra)**. Read this file fir
 
 | Thing | State |
 | --- | --- |
-| `main` | Source version **0.4.61**, versionCode **84** (from #289, 10 Dec: Play build carries the Play Billing library with Pro still OFF; no ads). Play production is **0.4.60** (vc83, live on Google Play since 10 Dec). 0.4.61 is built but **not uploaded** (needs a Play Console sign-in). Earlier: 0.4.60 vc83 (Play build without ads or billing). See `android/app/build.gradle` and `src/lib/appVersion.ts`. Tip of `main` at the start of this update: `57a261929b681b5ffa333fd69b312e29a5910f3b` (merge of #282, 5 Dec 2026, 07:23 GMT). |
+| `main` | Source version **0.4.61**, versionCode **84** (from #289, 10 Dec: Play build carries the Play Billing library with Pro still OFF; no ads). Play production is **0.4.60** (vc83, live on Google Play since 10 Dec). 0.4.61 is built (signed AAB, §11) but **not uploaded** (needs a Play Console sign-in). Earlier: 0.4.60 vc83 (Play build without ads or billing). See `android/app/build.gradle` and `src/lib/appVersion.ts`. Release merge: `27f11a419b23c787101026e71571eeb0cf0443a3` (#289, 10 Dec 2026, 09:23 GMT). |
 | Live web | [betspapa.com](https://betspapa.com) on GitHub Pages, built from `main` by `pages.yml`. |
-| Live API | [api.betspapa.com](https://api.betspapa.com) (Render service `srv-dbr5crdckfvc73d8i51g`, auto-deploys `main`). Live deploy at the start of this update: `dep-dc9ro20ae00c73dav43g` on `57a2619`, status **live** (finished 07:24 GMT). Paid Starter, Virginia, does not sleep. After a deploy the fixture catalogue is empty for about 5–10 minutes (SportyBet rate-limits the fresh cache); the first `/api/codes` can also be slow (payload is several MB). |
-| Health (checked 5 Dec 2026, 18:22 GMT) | `GET /api/health` → `ok`, `mode: live`, `push: true`, 109 devices. `nerdytips`: `configured: true`, `reachable: true`, probe 200, **644 of 644 tips unlocked**, `lastPull` 17:48:17 GMT. Guardian is `attention` because some non-NerdyTips slips still list kicked-off legs. Disk 77% used (228 MB free of 973 MB). Next Codes read was 19:00 GMT; the next day's NerdyTips list is pulled at **21:00 GMT**. |
+| Live API | [api.betspapa.com](https://api.betspapa.com) (Render service `srv-dbr5crdckfvc73d8i51g`, auto-deploys `main`). Live deploy: `dep-dcd6v1mc6qcc73eh36ug` on `27f11a4`, status **live** (finished 09:23 GMT, 10 Dec). Paid Starter, Virginia, does not sleep. After a deploy the fixture catalogue is empty for about 5–10 minutes (SportyBet rate-limits the fresh cache); the first `/api/codes` can also be slow (payload is several MB). |
+| Health (checked 10 Dec 2026, about 09:15 GMT) | `GET /api/health` → `ok`, `mode: live`, `push: true`, 115 devices, every check `ok`. `nerdytips`: configured, reachable, probe 200, **92 of 92 tips unlocked** (a thin weekday list). `settle`: not stalled, 757 settled in 24 h, `openOverdue` 2,677 picks / 372 matches and falling as the 5–9 Dec backfill runs (3,434 before #290/#291); all five sources (`sportradar-day`, `sportradar-match`, `livescore`, `espn`, `sportybet`) at 0 errors. Disk 76% used (232 MB free). `/api/both-agree` back to 47 fixtures after #292. The next day's NerdyTips list is pulled at **21:00 GMT**. |
 | Latest GitHub release | **v0.4.58** (2 Dec 2026, 19:57 GMT), asset `betspapa-0.4.58.apk` (about 30 MB). 0.4.59 and 0.4.60 have no GitHub tag or sideload release. |
-| Play | **0.4.60** (versionCode 83) submitted for production review on 3 Dec 2026 at about 12:18 GMT, Console account **MEDIT USA LTD**. Internal testing is also on 0.4.60. A daily check of the Medit inbox and Play Console around 08:00 GMT was agreed on 3–4 Dec; message the owner only if Google approves, rejects or flags the app; stop once it is live, or on **17 Dec 2026** if there is still no decision. The 5 Dec morning check (about 08:09 GMT, recorded in the handover brief; this update did not re-open the Console) still had the production release in review with no decision. See §11. |
-| Open PRs | 10 Dec: #288 (Football.com codes), #290 (stable NerdyTips codes, read-back, settling) and #289 (0.4.61 release) — see §8. |
+| Play | **0.4.60** (versionCode 83) is **live** on Google Play (per the owner's brief, 10 Dec 2026), Console account **MEDIT USA LTD**. The daily review check has ended. **0.4.61** (vc84) is built and waiting for an upload (needs the owner's Console sign-in). See §11. |
+| Open PRs | None from 10 Dec after #293 merges. 10 Dec merged: #288, #290, #291, #292, #289 (0.4.61), #293 — see §8. |
 | Tonight | Do not push to `main` after **20:45 GMT** on a day that needs the 21:00 GMT NerdyTips pull: a redeploy wipes the fixture cache and SportyBet then rate-limits the server. |
 
 What landed on 5 Dec (PRs #272–#282): the NerdyTips family (S28–S34) is live, the subscriber login is on the server, booking bugs from the first morning are fixed, and selection for those codes now follows the league-index research, with only the top-5 / bottom-3 matchup rule kept. Details in §5.1–§5.4 and §8.
@@ -438,7 +438,10 @@ The monitor workflow also looks for `GMAIL_APP_PASSWORD`. It is not required for
 | --- | --- | --- |
 | [#288](https://github.com/OriginalSolution/Betspapa/pull/288) | `139c366` | Football.com codes: book the legs Football.com lists instead of blanking the slip; keep and backfill them on refresh (§5.4) |
 | [#290](https://github.com/OriginalSolution/Betspapa/pull/290) | `7d9c2b5` | One stable NerdyTips code per day; read-back accepts every Codes market (root cause of empty slots/churn); failed reads keep codes; SportyBet results source; real stall alarm; Football.com codes in the results store (§5.4) |
-| [#289](https://github.com/OriginalSolution/Betspapa/pull/289) | see §11 | 0.4.61 (vc84): Play Billing library in the Play build with Pro OFF; QC fails if the Codes tab has fewer than 3 cards; HyperOS QC profile |
+| [#291](https://github.com/OriginalSolution/Betspapa/pull/291) | `8e6656b` | Settling: SportyBet result lookups rotate through the backlog (40 per pass, each match retried after 60 min) |
+| [#292](https://github.com/OriginalSolution/Betspapa/pull/292) | `f8a0d83` | Both-teams board: a Sportradar-refused team call no longer blanks the board; last good board kept and saved across redeploys (§5.4) |
+| [#289](https://github.com/OriginalSolution/Betspapa/pull/289) | `27f11a4` | 0.4.61 (vc84): Play Billing library in the Play build with Pro OFF; QC fails if the Codes tab has fewer than 3 cards; HyperOS QC profile |
+| [#293](https://github.com/OriginalSolution/Betspapa/pull/293) | (this PR) | Sideload APK workflow: 5 attempts with 60 s backoff for the Robolectric download, like the Play bundle job |
 
 
 **5 Dec 2026, PRs #272–#282** (all merged to `main`, each one line):
@@ -504,7 +507,7 @@ Do not start items marked "owner" or "queued" without the owner's yes. Do not st
 1. **Tonight's 21:00 GMT NerdyTips pull.** Confirm tomorrow's S28–S34 codes book from the full fixture list. Do not push to `main` after 20:45 GMT on a day that pull matters: a Render redeploy wipes the fixture cache, SportyBet rate-limits the Render IP (bizCode `19411`), and the board can shrink for 5–10 minutes. Batch pushes. Booked codes are meant to be kept on thin passes (#278–#280).
 2. **BetMines Premium access.** Account email `riddimbossy@gmail.com`, username `Riddim`, Premium until 5 Jan 2027. The shared-box browser session at https://betmines.com/vip/football-trends expired. The owner approved a password reset to that inbox on 5 Dec. A reset email arrived, but every link goes through BetMines' tracker `url4212.betmines.com`, which was returning HTTP 500, and the link expired at 06:03 GMT before the tracker recovered. **Retry a fresh reset only when that tracker is healthy.** Never sign out of BetMines afterwards. Never lift or copy cookies. Never log in to NerdyTips from the box (the server holds that device slot). Skill: `/home/box/agent-data/workflows/betmines-trend-picks/SKILL.md`. There is no vault login for BetMines.
 3. **Football.com codes** — fixed 10 Dec 2026 (see §5.4 "Football.com codes"). If one is still blank, check the Render log for `Football.com offers N of M legs` (fewer than 5 offered, or a treble leg missing) before suspecting a bug. Never invent a Football.com code.
-4. **Play production review** of 0.4.60 is in flight (submitted 3 Dec 2026, about 12:18 GMT). Daily inbox/Console check around 08:00 GMT until the app is live or **17 Dec 2026**. Message only on a decision. Managed publishing is OFF, so an approval goes live by itself. See §11. This update did not re-open the Console.
+4. **Play: upload 0.4.61 (owner).** 0.4.60 is live. The signed 0.4.61 vc84 AAB (§11) needs the owner's Console sign-in to upload; it must be uploaded before the Pro subscriptions can be created.
 5. **Betspapa Pro (BC-3).** Build-ready with Pro OFF in 0.4.61 (billing library in the Play build). Waiting on the owner: Play Console sign-in to upload 0.4.61 and create the three subscriptions (§11 table), the Play service-account JSON on Render, and AdMob units. Going live needs his yes.
 6. **GitHub sideload release of 0.4.60.** Not made. Needs the owner's yes.
 7. **Shots Outside Box** needs 8 of 10 on both teams. It books Thursday 21:00 GMT. Do not lower the bar.
@@ -520,11 +523,12 @@ Do not start items marked "owner" or "queued" without the owner's yes. Do not st
 
 ## Next steps
 
-1. Let the 21:00 GMT NerdyTips pull run, then confirm tomorrow's S28–S34 codes on `GET /api/codes` and on [betspapa.com/codes](https://betspapa.com/codes). Prefer SportyBet when Football.com is blank.
+1. Let the 21:00 GMT NerdyTips pull run, then confirm tomorrow's S28–S34 codes on `GET /api/codes`: each should carry a Football.com code (same code, or a separate one with "N of M legs"), and the day's code should stay the same until a leg is unavailable or starts.
+1a. Watch `settle.openOverdue` on `/api/health` fall as the 5–9 Dec backfill finishes (2,677 at 09:15 GMT on 10 Dec).
 2. Retry the BetMines password reset to `riddimbossy@gmail.com` only after `url4212.betmines.com` stops returning 500. Sign back in, confirm Premium trends at https://betmines.com/vip/football-trends, leave the session signed in, never lift cookies, never touch NerdyTips from the box.
-3. Keep the daily Play review check (inbox + Console, around 08:00 GMT) until 0.4.60 is live or 17 Dec 2026. Stay silent on quiet days.
-4. After Play approval, ask the owner before any developer-name change, sideload 0.4.60 release, or Pro billing/ads work.
-5. Do not start BC-3 (Pro billing) or BC-4 (Play submission prep) until he says so.
+3. Owner: sign in to Play Console, upload the 0.4.61 AAB (§11), then create the three Pro subscriptions (§11 table). Pro stays OFF until he says yes.
+4. Owner: add `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` on Render (service account with financial-data access) and real AdMob units before Pro is switched on.
+5. Ask the owner before any developer-name change, sideload release, or turning Pro/ads on.
 
 ## Where things live
 
@@ -594,6 +598,8 @@ When the product changes in a way the next person would miss, update this file a
 
 
 **Build.** Workflow `Play bundle` (`play-aab.yml`, `workflow_dispatch`). Official 0.4.60 run [47097248488](https://github.com/OriginalSolution/Betspapa/actions/runs/47097248488) on `main` @ `b208d9e` (merge of #265): artifact `betspapa-0.4.60-vc83-aab` (28.5 MB, kept 30 days), versionName 0.4.60, versionCode 83, targetSdk 36, signed with the upload key (SHA-256 `D0:B4:D5:86:87:33:F9:3E:05:50:77:FB:47:27:E4:D5:28:D4:25:65:D9:8C:7C:13:A5:8E:F7:84:3B:3C:A5:E7`, checked by the workflow), `app-release.aab` sha256 `f8d497949971572dfebc509e1880ad39b62dcd33ccb09fe6a0e1c66c529d0440`. `bundletool dump manifest` on that artifact contains no `AD_ID`, no `com.android.vending.BILLING`, and no `com.google.android.gms.ads` (the workflow fails if any of those return). Rebuild after any later app change; this hash then changes. The earlier 0.4.59 AAB (run 47089354572) is superseded.
+
+**Build 0.4.61 (10 Dec 2026).** `play-aab.yml` run [48514049448](https://github.com/OriginalSolution/Betspapa/actions/runs/48514049448) on `main` @ `27f11a4` (merge of #289): artifact `betspapa-0.4.61-vc84-aab`, `app-release.aab` 29.1 MB, sha256 `46e394d7c2bc1b2fb96c7b9c2bc1fa6f2280b5cfcd58873c6b41d94dbcdd6f7c`, versionName 0.4.61, versionCode 84, signed with the same upload key (checked by the workflow). Manifest has `com.android.vending.BILLING`, no `AD_ID`, no AdMob. Copy on the build box: `/workspace/bp-1210/release-0461/betspapa-0.4.61-vc84-aab/app-release.aab`. Native QC for 0.4.61: run [48507841175](https://github.com/OriginalSolution/Betspapa/actions/runs/48507841175), both flavours, 9 profiles (adds `hyperos`), `TabsQcTest` OK everywhere, Codes tab ≥3 cards. Not uploaded to Play.
 
 **What went in the submission (12 changes in one go).** The production release covers 178 countries and regions plus rest of world; the en-GB store listing; the content rating questionnaire, resubmitted under category All Other App Types and rated ESRB M17+, PEGI 18 and IARC 18+, with age-restricted "gambling" promotion answered Yes; target audience 18+; privacy URL https://betspapa.com/privacy/; Ads No; Advertising ID No; Data safety with 4 data types collected and none shared, purchase history removed, and deletion URL https://betspapa.com/data-deletion/; Health apps none; trader status inherited from the developer account (trader), so no extra trader form was filled; category Sports.
 
