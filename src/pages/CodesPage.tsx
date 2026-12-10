@@ -168,7 +168,7 @@ function LadderCard({ item, slot, warning }: { item: CodeStrategy; slot: CodeSlo
           {canSeeCode(part.code, part.firstKick) ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />}
         </div>
       ))}
-      {parts.some((part) => part.highRisk) && <p className="code-risk code-risk-tight"><span>{parts[0].highRiskWhy}. {warning}</span></p>}
+      {parts.some((part) => part.highRisk) && <p className="code-risk code-risk-tight"><span>{parts.filter((part) => part.highRisk).map((part) => part.highRiskWhy).filter((why, index, all) => why && all.indexOf(why) === index).join(' · ')}. {warning}</span></p>}
     </article>
   );
 }
@@ -317,12 +317,13 @@ export function CodesPage() {
   if (strategy && data) {
     const detail = detailSlot(data, strategy);
     // Ladder codes are nested, so the page shows the latest day's codes and the legs once (the biggest code holds them all).
-    const ladderDay = strategy.id === 'nerdyladder'
+    const ladderDay = strategy.id === 'nerdyladder' || strategy.id === 'ultimate'
       ? [...data.days].reverse().find((iso) => (data.dailies[iso]?.[strategy.id]?.parts || []).length > 0)
       : '';
     const ladderParts = ladderDay ? [...(data.dailies[ladderDay]?.[strategy.id]?.parts || [])].sort((a, b) => (a.rung || a.legCount) - (b.rung || b.legCount)) : [];
     const week: CodeSlot = ladderDay ? { parts: ladderParts, empty: '' } : detail;
-    const legParts = ladderDay ? ladderParts.slice(-1) : week.parts;
+    // Ultimate: the slips hold every leg (Top 10 / Top 20 are cut from slip 1), so the legs list shows the slips.
+    const legParts = ladderDay ? (strategy.id === 'ultimate' ? ladderParts.filter((part) => (part.rung || 0) > 100) : ladderParts.slice(-1)) : week.parts;
     return (
       <div className="codes">
         <p className="code-family">{strategy.code} · {data.week.label}</p>
@@ -362,6 +363,7 @@ export function CodesPage() {
                   <span title={oddsTitle(leg.odds)}>{oddsText(leg.odds)}</span>
                   {leg.status !== 'open' && <em className={leg.status === 'lost' ? 'is-lost' : ''}>{leg.status}{leg.score ? ` ${leg.score}` : ''}</em>}
                   {leg.mismatch && <em className="is-lost">Mismatch</em>}
+                  {leg.highRisk && <em className="is-lost" title={leg.highRiskWhy || ''}>HIGH RISK</em>}
                 </div>
                 {leg.reason && <p className="code-leg-reason">{leg.reason}</p>}
               </div>
@@ -537,7 +539,7 @@ export function CodesPage() {
           })}
           {dailyRegular.length > 0 && dailyMaster.length > 0 && <h2 className="code-section-title">Strategies</h2>}
           {dailyRegular.map(({ strategy: item, slot }) => {
-            if (item.id === 'nerdyladder' || item.id === 'nerdycombo' || item.id === 'sure80') return <LadderCard key={item.id} item={item} slot={slot} warning={data.warning} />;
+            if (item.id === 'nerdyladder' || item.id === 'nerdycombo' || item.id === 'ultimate' || item.id === 'sure80') return <LadderCard key={item.id} item={item} slot={slot} warning={data.warning} />;
             const part = slot.parts[0];
             return (
               <article className="code-card" key={item.id}>

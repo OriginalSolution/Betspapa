@@ -615,6 +615,7 @@ const BANKER = [
   { id: 'nerdycombo', label: isPlayStoreBuild() ? 'Expert Combos' : 'NerdyTips Combos' },
   { id: 'sure80', label: '80% Sure' },
   { id: 'sure100', label: '100-odds Sure' },
+  { id: 'ultimate', label: 'Ultimate' },
 ];
 
 const MASTER_ALERTS = [

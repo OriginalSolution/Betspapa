@@ -9,6 +9,7 @@ import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
 import { MIN_SLIP_RULE } from './packSlips.mjs';
 import { isExtraStrategy, rulesForExtra } from './extraStrategies.mjs';
 import { allMasterBoards, isMasterStrategy, rulesForMaster } from './masterSlips.mjs';
+import { ultimateRules } from './ultimate.mjs';
 
 /** Week codes book at 00:05 GMT on Monday for the Monday–Sunday week that has just started. */
 export const WEEK_BOOK_WEEKDAY = 1;
@@ -156,6 +157,7 @@ export const STRATEGIES = [
   { id: 'nerdycombo', code: 'S34', name: 'NerdyTips Combos', week: false },
   { id: 'sure80', code: 'S35', name: '80% Sure', week: false },
   { id: 'sure100', code: 'S36', name: '100-odds Sure', week: false },
+  { id: 'ultimate', code: 'ULT', name: 'Ultimate', week: false },
   ...allMasterBoards(),
 ];
 
@@ -300,6 +302,7 @@ export function rulesFor(id) {
       'SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.',
     ];
   }
+  if (id === 'ultimate') return ultimateRules();
   if (isExtraStrategy(id)) return rulesForExtra(id);
   if (isMasterStrategy(id)) return rulesForMaster(id);
   if (id === 'leaguestats') {

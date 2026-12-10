@@ -125,6 +125,7 @@ function screenTitle(pathname: string, search: string): string {
       nerdycombo: isPlayStoreBuild() ? 'Expert Combos' : 'NerdyTips Combos',
       sure80: '80% Sure',
       sure100: '100-odds Sure',
+      ultimate: 'Ultimate',
     };
     return names[pathname.split('/')[2] || ''] || 'Codes';
   }
