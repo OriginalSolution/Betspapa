@@ -2762,6 +2762,7 @@ i.code-skel-bar { width: 44px; height: 32px; }
 }
 .code-pair .btn-tiny, .code-pair .btn { white-space: nowrap; flex: none; }
 .code-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.code-foot-note { flex: 1 1 100%; font-size: 0.8rem; opacity: 0.75; overflow-wrap: anywhere; }
 .booking-chip { flex-wrap: wrap; }
 .booking-chip .code-pair { margin-left: auto; }
 .rec-code { display: flex; flex-wrap: wrap; }

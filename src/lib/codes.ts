@@ -41,6 +41,10 @@ export type CodePart = {
   football: boolean;
   footballCode: string;
   footballLink: string;
+  /** Set when Football.com does not list every leg: its code holds this many legs. */
+  footballLegs?: number;
+  /** Matches left off the Football.com code because Football.com does not list them. */
+  footballMissing?: string[];
   status: 'open' | 'won' | 'lost' | 'void' | string;
   settled: number;
   mix: Record<string, number>;

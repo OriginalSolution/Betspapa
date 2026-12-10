@@ -32,26 +32,40 @@ function fixture(i) {
 }
 
 // A SportyBet / Football.com share desk that echoes the booked selections back on read.
-function desk({ drift = new Set() } = {}) {
+// The two sites share one code space (identical selections give the same code, and a SportyBet code
+// reads on Football.com). `absent` events are not listed on Football.com: a Football.com POST that
+// holds one is refused, and a Football.com read leaves them out (or refuses the whole read with
+// `footballRead: 'refuse'`).
+function desk({ drift = new Set(), absent = new Set(), footballRead = 'partial' } = {}) {
   const slips = new Map();
-  const counts = new Map();
+  const bySig = new Map();
+  let counter = 0;
   const calls = [];
   const request = async (method, url, opts = {}) => {
     calls.push({ method, url: String(url).replace(/\?.*$/, '') });
     if (String(url).includes('pcUpcomingEvents')) return {};
     if (!/sportybet\.com|football\.com/.test(String(url))) return {};
+    const football = String(url).includes('football.com');
     if (method === 'POST') {
       const selections = opts.body?.selections || [];
-      const host = String(url).includes('football.com') ? 'football' : 'sporty';
-      const n = (counts.get(host) || 0) + 1;
-      counts.set(host, n);
-      const code = `T${n}CODE`;
-      slips.set(`${host}:${code}`, selections);
+      if (football && selections.some((sel) => absent.has(sel.eventId))) return { bizCode: 4200, message: 'event not available' };
+      const sig = selections.map((sel) => `${sel.eventId}|${sel.marketId}|${sel.outcomeId}`).sort().join(',');
+      let code = bySig.get(sig);
+      if (!code) {
+        counter += 1;
+        code = `T${counter}CODE`;
+        bySig.set(sig, code);
+        slips.set(code, selections);
+      }
       return { bizCode: 10000, data: { shareCode: code, outcomes: selections.map(() => ({ matchStatus: 'Not start' })) } };
     }
     const code = String(url).split('/').pop().split('?')[0];
-    const selections = slips.get(`${String(url).includes('football.com') ? 'football' : 'sporty'}:${code}`);
+    let selections = slips.get(code);
     if (!selections) return { bizCode: 19000, message: 'unknown code' };
+    if (football && selections.some((sel) => absent.has(sel.eventId))) {
+      if (footballRead === 'refuse') return { bizCode: 4200, message: 'event not available' };
+      selections = selections.filter((sel) => !absent.has(sel.eventId));
+    }
     return {
       bizCode: 10000,
       data: {
@@ -82,7 +96,7 @@ function nerdyFeed(events) {
   return { prepare: async () => ({ ready: true, tips, note: '', rows: tips.size, tipped: tips.size }), status: () => ({}) };
 }
 
-async function runNerdyTips(events, deskOptions) {
+async function runNerdyTips(events, deskOptions, strategy = 'nerdytips') {
   resetBookerCache();
   const lines = [];
   const sim = desk(deskOptions);
@@ -97,8 +111,8 @@ async function runNerdyTips(events, deskOptions) {
     log: { info: (line) => lines.push(String(line)), error: (line) => lines.push(String(line)) },
   });
   await engine.ensureExtraStrategies('2026-11-29');
-  const row = engine.view().strategies.find((entry) => entry.id === 'nerdytips');
-  return { parts: row?.today?.parts || [], lines, sim };
+  const row = engine.view().strategies.find((entry) => entry.id === strategy);
+  return { parts: row?.today?.parts || [], lines, sim, engine };
 }
 
 test('extra-strategy picks (market name only, no marketId) are booked and read back on both desks', async () => {
@@ -201,4 +215,43 @@ test('retiring a code for one strategy does not kill it for the strategy that sh
   await engine.ensureExtraStrategies('2026-11-29');
   assert.equal(partsOf('nerdytips').length >= 1, true, 'S28 keeps a code after a thin pass');
   assert.ok(partsOf('nerdytips').every((part) => part.code && part.legs.length >= 5));
+});
+
+test('a leg Football.com does not list no longer blanks the Football.com code: the slip gets one for the other legs', async () => {
+  const events = [0, 1, 2, 3, 4, 5].map(fixture);
+  const { parts, lines } = await runNerdyTips(events, { absent: new Set([events[2].eventId]) });
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].legs.length, 6, 'the SportyBet code keeps every leg');
+  assert.equal(parts[0].football, true, lines.join('\n'));
+  assert.notEqual(parts[0].footballCode, parts[0].code);
+  assert.match(parts[0].footballCode, /^T\d+CODE$/);
+  assert.equal(parts[0].footballLegs, 5);
+  assert.deepEqual(parts[0].footballMissing, ['Home Porto vs Away Porto']);
+  assert.match(parts[0].footballLink, new RegExp(parts[0].footballCode));
+});
+
+test('when Football.com refuses to read a SportyBet code, the legs are probed one by one and a Football.com code still books', async () => {
+  const events = [0, 1, 2, 3, 4, 5].map(fixture);
+  const { parts, lines } = await runNerdyTips(events, { absent: new Set([events[4].eventId]), footballRead: 'refuse' });
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].football, true, lines.join('\n'));
+  assert.equal(parts[0].footballLegs, 5);
+  assert.deepEqual(parts[0].footballMissing, ['Home Sporting vs Away Sporting']);
+});
+
+test('a Football.com code needs at least 5 of the legs; otherwise the SportyBet code stands alone', async () => {
+  const events = [0, 1, 2, 3, 4, 5].map(fixture);
+  const { parts } = await runNerdyTips(events, { absent: new Set([events[0].eventId, events[1].eventId]) });
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].football, false);
+  assert.equal(parts[0].footballCode, '');
+});
+
+test('a separate Football.com code survives the next read of the SportyBet code', async () => {
+  const events = [0, 1, 2, 3, 4, 5].map(fixture);
+  const { engine } = await runNerdyTips(events, { absent: new Set([events[2].eventId]) });
+  await engine.refresh();
+  const part = engine.view().strategies.find((entry) => entry.id === 'nerdytips')?.today?.parts?.[0];
+  assert.equal(part.football, true);
+  assert.equal(part.footballLegs, 5);
 });

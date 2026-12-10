@@ -202,7 +202,8 @@ function splitByRange(legs, _ignoreRange = false) {
   for (const leg of legs) {
     const key = `${leg.eventId}|${leg.market || ''}|${leg.odds}`;
     if (keptKeys.has(key)) priced.push(leg);
-    else dropped.push(drop(leg, rangeReason(leg.market, leg.odds)));
+    // The guard also applies the standing rules (table, form, duplicates); only blame the price when it is out of range.
+    else dropped.push(drop(leg, priceInRange(leg.market, leg.odds, leg) ? 'Blocked by a standing rule (league table, form or duplicate), not by the price.' : rangeReason(leg.market, leg.odds, leg)));
   }
   return { priced, dropped };
 }
