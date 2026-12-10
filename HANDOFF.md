@@ -14,7 +14,7 @@ Last updated **10 Dec 2026, about 09:45 GMT (Africa/Accra)**. Read this file fir
 | Health (checked 10 Dec 2026, about 09:15 GMT) | `GET /api/health` → `ok`, `mode: live`, `push: true`, 115 devices, every check `ok`. `nerdytips`: configured, reachable, probe 200, **92 of 92 tips unlocked** (a thin weekday list). `settle`: not stalled, 757 settled in 24 h, `openOverdue` 2,677 picks / 372 matches and falling as the 5–9 Dec backfill runs (3,434 before #290/#291); all five sources (`sportradar-day`, `sportradar-match`, `livescore`, `espn`, `sportybet`) at 0 errors. Disk 76% used (232 MB free). `/api/both-agree` back to 47 fixtures after #292. The next day's NerdyTips list is pulled at **21:00 GMT**. |
 | Latest GitHub release | **v0.4.58** (2 Dec 2026, 19:57 GMT), asset `betspapa-0.4.58.apk` (about 30 MB). 0.4.59 and 0.4.60 have no GitHub tag or sideload release. |
 | Play | **0.4.60** (versionCode 83) is **live** on Google Play (per the owner's brief, 10 Dec 2026), Console account **MEDIT USA LTD**. The daily review check has ended. **0.4.61** (vc84) is built and waiting for an upload (needs the owner's Console sign-in). See §11. |
-| Open PRs | None open. 10 Dec merged: #288, #290, #291, #292, #289 (0.4.61), #293, #294 — see §8. |
+| Open PRs | 10 Dec merged: #288, #290, #291, #292, #289 (0.4.61), #293, #294, #298 (S35 80% Sure / S36 100-odds Sure, §5.6) — see §8. Other agents had #296 (OOM) and #297 (Ultimate) open at 12:00 GMT. |
 | Tonight | Do not push to `main` after **20:45 GMT** on a day that needs the 21:00 GMT NerdyTips pull: a redeploy wipes the fixture cache and SportyBet then rate-limits the server. |
 
 What landed on 5 Dec (PRs #272–#282): the NerdyTips family (S28–S34) is live, the subscriber login is on the server, booking bugs from the first morning are fixed, and selection for those codes now follows the league-index research, with only the top-5 / bottom-3 matchup rule kept. Details in §5.1–§5.4 and §8.
@@ -483,6 +483,7 @@ The monitor workflow also looks for `GMAIL_APP_PASSWORD`. It is not required for
 | [#289](https://github.com/OriginalSolution/Betspapa/pull/289) | `27f11a4` | 0.4.61 (vc84): Play Billing library in the Play build with Pro OFF; QC fails if the Codes tab has fewer than 3 cards; HyperOS QC profile |
 | [#293](https://github.com/OriginalSolution/Betspapa/pull/293) | `0eca69f` | Sideload APK workflow: 5 attempts with 60 s backoff for the Robolectric download, like the Play bundle job |
 | [#294](https://github.com/OriginalSolution/Betspapa/pull/294) | `bd3b7ea` | Settled-in-24h counted from saved picks (survives redeploys and OOM restarts); native QC fails when Both teams agree fails; Last 10 falls back to saved team form with half-time lines; HANDOFF hashes |
+| [#298](https://github.com/OriginalSolution/Betspapa/pull/298) | merge commit of #298 (`git log --merges --grep '#298'`) | S35 80% Sure and S36 100-odds Sure: owner's rules via Ra Strategies, stable daily codes, leg reasons and HIGH RISK flags; no comparables = dropped (§5.6) |
 
 
 **5 Dec 2026, PRs #272–#282** (all merged to `main`, each one line):
