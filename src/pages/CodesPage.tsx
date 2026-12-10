@@ -135,7 +135,10 @@ function PartBlock({ part, warning, index, total }: { part: CodePart; warning: s
       {!isPlayStoreBuild() && <Logos part={part} />}
       <p className="code-odds" title={oddsTitle(part.totalOdds)}>{part.legCount} legs · {oddsText(part.totalOdds)} odds{part.firstKick ? ` · ${gmtDay(part.firstKick.slice(0, 10))} ${gmtClock(part.firstKick)} – ${gmtClock(part.lastKick)} GMT` : ''}</p>
       {!isPlayStoreBuild() && open && part.football && part.footballCode && part.footballCode !== part.code && (
-        <p className="code-foot">Football.com <CodeCopy code={part.footballCode} desk="footballcom" link={part.footballLink} /></p>
+        <p className="code-foot">
+          Football.com <CodeCopy code={part.footballCode} desk="footballcom" link={part.footballLink} />
+          {part.footballLegs ? <span className="code-foot-note">{part.footballLegs} of {part.legCount} legs{part.footballMissing?.length ? ` · not on Football.com: ${part.footballMissing.join(', ')}` : ''}</span> : null}
+        </p>
       )}
       <Risk part={part} warning={warning} />
       <p className="code-read">{readbackLine(part)}{part.readAt ? ` · price at ${gmtClock(part.readAt)} GMT` : ''}</p>

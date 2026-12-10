@@ -89,11 +89,12 @@ export async function readDesk(request, base, code) {
 export async function readCode(request, code) {
   const sporty = parseShare(code, await request('GET', shareUrl(SPORTY_SHARE, code)));
   let football = null;
+  let footballRead = null;
   if (sporty.ok) {
-    const other = parseShare(code, await request('GET', shareUrl(FOOTBALL_SHARE, code)));
-    if (other.ok && sameSelections(sporty.legs, other.legs)) football = { code: other.code, ok: true };
+    footballRead = parseShare(code, await request('GET', shareUrl(FOOTBALL_SHARE, code)));
+    if (footballRead.ok && sameSelections(sporty.legs, footballRead.legs)) football = { code: footballRead.code, ok: true };
   }
-  return { sporty, football };
+  return { sporty, football, footballRead };
 }
 
 export function bookBody(legs) {

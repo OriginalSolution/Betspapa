@@ -83,7 +83,7 @@ import { attachTableSides } from './tableSides.mjs';
 import { hasLeagueTable } from './standingsFilter.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
-import { bookShare, readCode, readDesk, sameSelections, selectionKey } from './bankerRead.mjs';
+import { bookBody, bookShare, readCode, readDesk, sameSelections, selectionKey } from './bankerRead.mjs';
 import { assemble, priceStillOk, productOdds, unstartedLegOutsideBand } from './bankerRules.mjs';
 import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
 
@@ -524,8 +524,13 @@ export function createBanker(options = {}) {
       };
     });
     row.totalOdds = productOdds(row.legs);
-    row.football = Boolean(read.football?.ok);
-    row.footballCode = read.football?.code || '';
+    // A separate Football.com code (some legs not on Football.com) is kept here and checked in footballUpkeep.
+    if (read.football?.ok || !(row.football && row.footballCode && row.footballCode !== row.code)) {
+      row.football = Boolean(read.football?.ok);
+      row.footballCode = read.football?.code || '';
+      delete row.footballLegs;
+      delete row.footballMissing;
+    }
     row.readOk = true;
     row.readAt = new Date(now()).toISOString();
     row.fail = '';
@@ -548,6 +553,11 @@ export function createBanker(options = {}) {
       }
       const before = codeStatus(row.legs || []);
       applyRead(row, read);
+      try {
+        await footballUpkeep(row, read);
+      } catch (error) {
+        logOnce(`[codes] ${row.strategy} ${row.code}: Football.com upkeep failed (${error instanceof Error ? error.message : error})`);
+      }
       const after = codeStatus(row.legs);
       if ((after === 'lost' || after === 'won') && before !== after) rememberNotice(row, 'settled');
       else if ((after === 'lost' || after === 'won') && !state.sent[`code:${row.code}:settled`]) rememberNotice(row, 'settled');
@@ -612,6 +622,8 @@ export function createBanker(options = {}) {
       football: Boolean(row.football),
       footballCode: row.football && row.footballCode && row.footballCode !== row.code ? row.footballCode : row.football ? row.code : '',
       footballLink: row.football ? footballLink(row.footballCode || row.code) : '',
+      footballLegs: row.football && row.footballCode && row.footballCode !== row.code && Number(row.footballLegs) > 0 ? Number(row.footballLegs) : undefined,
+      footballMissing: row.football && row.footballCode && row.footballCode !== row.code && Array.isArray(row.footballMissing) && row.footballMissing.length ? row.footballMissing : undefined,
       status: codeStatus(legs),
       settled: settledCount(legs),
       voidLegs: legs.filter((leg) => leg.gradeStatus === 'void').length,
@@ -1057,6 +1069,7 @@ export function createBanker(options = {}) {
         replaced: plan.unlocked.length ? replaced : undefined,
         football: placed.football,
         footballCode: placed.footballCode,
+        ...footballMeta(placed),
         legs,
         totalOdds: productOdds(legs),
         readAt: new Date(clock).toISOString(),
@@ -1176,6 +1189,7 @@ export function createBanker(options = {}) {
         superseded: false,
         football: first.football,
         footballCode: first.footballCode,
+        ...footballMeta(first),
         legs,
         totalOdds: productOdds(legs),
         readAt: new Date(clock).toISOString(),
@@ -1254,17 +1268,10 @@ export function createBanker(options = {}) {
       used = retryLegs;
       if (!acceptable(read, used)) return null;
     }
-    let football = false;
-    let footballCode = '';
-    const other = await bookShare(request, FOOTBALL_SHARE, used);
-    if (other.code) {
-      const check = await readDesk(request, FOOTBALL_SHARE, other.code);
-      if (check.ok && sameSelections(used, check.legs)) {
-        football = true;
-        footballCode = other.code;
-      }
-    }
-    return { code: read.sporty.code, legs: withSentMeta(read.sporty.legs, used), football, footballCode };
+    const fb = read.football?.ok
+      ? { football: true, footballCode: read.football.code }
+      : await footballFor(read.sporty.code, used, { tag: strategy, read: read.footballRead || null });
+    return { code: read.sporty.code, legs: withSentMeta(read.sporty.legs, used), ...fb };
   }
 
   function withSentMeta(readLegs, sent) {
@@ -1309,6 +1316,7 @@ export function createBanker(options = {}) {
         readOk: true,
         football: placed.football,
         footballCode: placed.footballCode,
+        ...footballMeta(placed),
         legs: placed.legs,
         totalOdds: productOdds(placed.legs),
         readAt: new Date(now()).toISOString(),
@@ -1431,6 +1439,7 @@ export function createBanker(options = {}) {
           legs: placed.legs,
           football: placed.football,
           footballCode: placed.footballCode,
+        ...footballMeta(placed),
           totalOdds: productOdds(placed.legs),
           readAt: new Date(now()).toISOString(),
           firstKick: Math.min(...placed.legs.map((leg) => leg.kickMs).filter(Boolean)),
@@ -1497,6 +1506,7 @@ export function createBanker(options = {}) {
           legs,
           football: placed.football,
           footballCode: placed.footballCode,
+        ...footballMeta(placed),
           totalOdds: productOdds(legs),
           readAt: new Date(now()).toISOString(),
           firstKick: Math.min(...legs.map((leg) => leg.kickMs).filter(Boolean)),
@@ -1607,6 +1617,7 @@ export function createBanker(options = {}) {
         readOk: true,
         football: placed.football,
         footballCode: placed.footballCode,
+        ...footballMeta(placed),
         legs: placed.legs,
         totalOdds: productOdds(placed.legs),
         readAt: new Date(now()).toISOString(),
@@ -1668,6 +1679,7 @@ export function createBanker(options = {}) {
         replaced,
         football: placed.football,
         footballCode: placed.footballCode,
+        ...footballMeta(placed),
         legs: placed.legs,
         totalOdds: productOdds(placed.legs),
         readAt: new Date(now()).toISOString(),
@@ -1716,6 +1728,125 @@ export function createBanker(options = {}) {
     return (group) => place(strategy, group, strategy === 'capped' ? (cap || CAPPED_CAP) : cap);
   }
 
+  // ---- Football.com codes -------------------------------------------------------------------
+  // SportyBet and Football.com share one code space: identical selections give the same code, and a
+  // SportyBet code reads back on Football.com when Football.com lists every leg. Before 10 Dec the
+  // Football.com code was only ever "the SportyBet code read back on Football.com with exactly the
+  // same selections" (or a Football.com part with exactly the same match set). One leg that
+  // Football.com does not list (a Saudi second-tier game, a market it lacks) blanked the Football.com
+  // code for the whole slip, and every refresh wiped any other Football.com code. Now the slip gets
+  // a Football.com code for the legs Football.com offers, with the missing legs named.
+  const FOOTBALL_RETRY_MS = 30 * 60 * 1000;
+  const FOOTBALL_CHECK_MS = 30 * 60 * 1000;
+  let footballBudget = { at: 0, left: 0 };
+  function footballSpend() {
+    const clock = now();
+    if (clock - footballBudget.at > 60 * 1000) footballBudget = { at: clock, left: 6 };
+    if (footballBudget.left <= 0) return false;
+    footballBudget.left -= 1;
+    return true;
+  }
+  function footballMeta(placed) {
+    const out = {};
+    if (Number(placed?.footballLegs) > 0) out.footballLegs = Number(placed.footballLegs);
+    if (Array.isArray(placed?.footballMissing) && placed.footballMissing.length) out.footballMissing = placed.footballMissing;
+    return out;
+  }
+  function deskLeg(leg) {
+    if (leg?.marketId && leg?.outcomeId) return leg;
+    const sel = toSelection({ ...leg, market: leg?.market || leg?.grade || '' });
+    return sel ? { ...leg, marketId: sel.marketId, outcomeId: sel.outcomeId, specifier: sel.specifier } : leg;
+  }
+  function deskLegName(leg) {
+    return String(leg?.match || `${leg?.home || '?'} vs ${leg?.away || '?'}`).replace(/\s+/g, ' ').trim();
+  }
+  async function postFootball(legs) {
+    const body = await request('POST', FOOTBALL_SHARE, { body: bookBody(legs) });
+    return body?.bizCode === 10000 && body?.data?.shareCode ? String(body.data.shareCode) : '';
+  }
+
+  /**
+   * Football.com code for a booked SportyBet slip. `sent` are the slip's legs (desk ids or market
+   * names). Fixed-size slips (minLegs under the normal minimum, e.g. the treble) only take a complete
+   * Football.com code. Other slips take a Football.com code for the legs Football.com offers when at
+   * least MIN_SLIP_LEGS remain. Never invents a code: every code is read back on Football.com.
+   */
+  async function footballFor(code, sent, { minLegs = MIN_SLIP_LEGS, tag = 'codes', read = null } = {}) {
+    const none = { football: false, footballCode: '' };
+    const legs = (sent || []).map(deskLeg).filter((leg) => leg?.eventId && leg.marketId && leg.outcomeId);
+    if (!code || !legs.length || !request) return none;
+    const same = read || await readDesk(request, FOOTBALL_SHARE, code);
+    if (same?.bizCode === 10000 && sameSelections(legs, same.legs)) return { football: true, footballCode: code };
+    let offered;
+    if (same?.bizCode === 10000 && (same.legs || []).length) {
+      const open = new Set(same.legs.filter((leg) => leg.open).map(selectionKey));
+      offered = legs.filter((leg) => open.has(selectionKey(leg)));
+    } else {
+      const probed = await mapPool(legs, 3, async (leg) => ((await postFootball([leg])) ? leg : null));
+      offered = probed.filter(Boolean);
+    }
+    const missing = legs.filter((leg) => !offered.includes(leg));
+    const fixedSize = Number(minLegs) > 0 && Number(minLegs) < MIN_SLIP_LEGS;
+    if (missing.length && (fixedSize || offered.length < MIN_SLIP_LEGS)) {
+      logOnce(`[codes] ${tag} ${code}: Football.com offers ${offered.length} of ${legs.length} legs (missing ${missing.slice(0, 5).map(deskLegName).join(', ')}); no Football.com code`);
+      return none;
+    }
+    if (!offered.length) return none;
+    const other = await postFootball(offered);
+    if (!other) {
+      logOnce(`[codes] ${tag} ${code}: Football.com refused ${offered.length} legs`);
+      return none;
+    }
+    const check = await readDesk(request, FOOTBALL_SHARE, other);
+    if (!(check?.bizCode === 10000 && check.code && sameSelections(offered, check.legs))) {
+      logOnce(`[codes] ${tag} ${code}: Football.com code ${other} did not read back with the same ${offered.length} legs`);
+      return none;
+    }
+    if (missing.length) {
+      logOnce(`[codes] ${tag} ${code}: Football.com code ${other} has ${offered.length} of ${legs.length} legs (not on Football.com: ${missing.map(deskLegName).join(', ')})`);
+      return { football: true, footballCode: other, footballLegs: offered.length, footballMissing: missing.map(deskLegName) };
+    }
+    return { football: true, footballCode: other };
+  }
+
+  /** Keep a separate Football.com code honest and fill a missing one, without touching the SportyBet code. */
+  async function footballUpkeep(row, read) {
+    const clock = now();
+    if (read?.football?.ok) {
+      row.football = true;
+      row.footballCode = read.football.code;
+      delete row.footballLegs;
+      delete row.footballMissing;
+      return;
+    }
+    if (row.football && row.footballCode && row.footballCode !== row.code) {
+      if (clock - (Number(row.fbCheckedAt) || 0) < FOOTBALL_CHECK_MS) return;
+      if (!footballSpend()) return;
+      row.fbCheckedAt = clock;
+      const check = await readDesk(request, FOOTBALL_SHARE, row.footballCode);
+      const keys = new Set((row.legs || []).map((leg) => selectionKey(leg)));
+      if (check?.bizCode === 10000 && check.legs.length && check.legs.every((leg) => keys.has(selectionKey(leg)))) return;
+      if (check?.bizCode == null) return; // Football.com did not answer; keep the last good code
+      row.football = false;
+      row.footballCode = '';
+      delete row.footballLegs;
+      delete row.footballMissing;
+    }
+    if (row.football) return;
+    const kicks = (row.legs || []).map((leg) => Number(leg.kickMs) || 0).filter(Boolean);
+    if (!kicks.length || Math.min(...kicks) <= clock + 15 * 60 * 1000) return;
+    if (clock - (Number(row.fbTriedAt) || 0) < FOOTBALL_RETRY_MS) return;
+    if (!footballSpend()) return;
+    row.fbTriedAt = clock;
+    const fb = await footballFor(row.code, row.legs, { minLegs: Number(row.minLegs) || MIN_SLIP_LEGS, tag: row.strategy || 'codes', read: read?.footballRead || null });
+    if (!fb.football) return;
+    row.football = true;
+    row.footballCode = fb.footballCode;
+    row.fbCheckedAt = clock;
+    Object.assign(row, footballMeta(fb));
+    logOnce(`[codes] ${row.strategy} ${row.code}: Football.com code ${fb.footballCode} added${fb.footballLegs ? ` (${fb.footballLegs} of ${(row.legs || []).length} legs)` : ''}`);
+  }
+
   async function placeAgree(group, { minLegs = MIN_SLIP_LEGS } = {}) {
     const bookable = (group || []).map((leg) => ({ ...leg, market: leg.market || leg.grade || '' }));
     if (typeof options.bookAgree === 'function') {
@@ -1738,10 +1869,10 @@ export function createBanker(options = {}) {
       logLegDrops(tag, 'share drop', gone, (leg) => byLeg.get(`${leg.eventId}|${leg.market || leg.grade || ''}`) || 'size or duplicate rule');
     }
     if (!guarded.length) return [];
-    const books = await bookAll(guarded, request, undefined, ['sportybet', 'footballcom']);
+    // SportyBet only here: the Football.com code is found per slip by footballFor() after the read-back.
+    const books = await bookAll(guarded, request, undefined, ['sportybet']);
     const sportyParts = (books?.sportybet?.parts || []).filter((part) => part?.code);
-    const footballParts = (books?.footballcom?.parts || []).filter((part) => part?.code);
-    for (const desk of ['sportybet', 'footballcom']) {
+    for (const desk of ['sportybet']) {
       const dropped = books?.[desk]?.dropped || [];
       if (dropped.length) {
         logOnce(`[codes] ${tag} ${desk}: ${dropped.length} of ${guarded.length} legs not booked`);
@@ -1752,7 +1883,6 @@ export function createBanker(options = {}) {
       const why = books?.sportybet?.error || 'no SportyBet share code';
       logOnce(`[codes] ${tag} share booking failed (${guarded.length} legs): ${why}`);
     }
-    const footballByMatches = new Map(footballParts.map((part) => [(part.matches || []).slice().sort().join(','), part]));
     const readBackWhy = (readLeg, sent) => {
       if (!readLeg) return 'not on the SportyBet read-back (unavailable)';
       if (!readLeg.open) return `closed or suspended on the read-back (${readLeg.status || 'no status'}${readLeg.odds > 1 ? '' : ', no price'})`;
@@ -1778,9 +1908,7 @@ export function createBanker(options = {}) {
       const ids = new Set(part.matches || []);
       let used = ids.size ? guarded.filter((leg) => ids.has(leg.eventId)) : guarded;
       let code = part.code;
-      let football = footballByMatches.get([...(ids)].sort().join(','));
       let finalRead = null;
-      let rebooked = false;
       let good = false;
       // Re-read after every rebook: a price that drifts out of its band between two reads removes only that leg.
       for (let round = 0; round < 5; round += 1) {
@@ -1808,7 +1936,7 @@ export function createBanker(options = {}) {
           logOnce(`[codes] ${tag} read-back left ${kept.length} of ${used.length} legs (minimum ${minLegs}); slip not published`);
           break;
         }
-        const again = await bookAll(kept, request, undefined, ['sportybet', 'footballcom']);
+        const again = await bookAll(kept, request, undefined, ['sportybet']);
         const retry = (again?.sportybet?.parts || []).find((row) => row?.code);
         if (!retry?.code) {
           logOnce(`[codes] ${tag} rebook of ${kept.length} legs returned no SportyBet code: ${again?.sportybet?.error || 'refused'}`);
@@ -1817,14 +1945,15 @@ export function createBanker(options = {}) {
         const retryIds = new Set(retry.matches || []);
         used = retryIds.size ? kept.filter((leg) => retryIds.has(leg.eventId)) : kept;
         code = retry.code;
-        rebooked = true;
       }
       if (!good) continue;
-      if (rebooked) football = finalRead?.football?.ok ? { code: finalRead.football.code } : null;
+      const fb = finalRead?.football?.ok
+        ? { football: true, footballCode: finalRead.football.code }
+        : await footballFor(code, used, { minLegs, tag, read: finalRead?.footballRead || null });
       placed.push({
         code,
-        football: Boolean(football?.code),
-        footballCode: football?.code || '',
+        ...fb,
+        fbCheckedAt: now(),
         legs: used.map(toAgreeStoredLeg),
       });
     }
