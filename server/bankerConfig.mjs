@@ -154,6 +154,8 @@ export const STRATEGIES = [
   { id: 'nerdydesc', code: 'S32', name: 'NerdyTips Descending', week: false },
   { id: 'nerdyconf', code: 'S33', name: 'NerdyTips Confidence', week: false },
   { id: 'nerdycombo', code: 'S34', name: 'NerdyTips Combos', week: false },
+  { id: 'sure80', code: 'S35', name: '80% Sure', week: false },
+  { id: 'sure100', code: 'S36', name: '100-odds Sure', week: false },
   ...allMasterBoards(),
 ];
 

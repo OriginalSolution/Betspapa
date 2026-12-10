@@ -613,6 +613,8 @@ const BANKER = [
   { id: 'nerdydesc', label: isPlayStoreBuild() ? 'Expert Descending' : 'NerdyTips Descending' },
   { id: 'nerdyconf', label: isPlayStoreBuild() ? 'Expert Confidence' : 'NerdyTips Confidence' },
   { id: 'nerdycombo', label: isPlayStoreBuild() ? 'Expert Combos' : 'NerdyTips Combos' },
+  { id: 'sure80', label: '80% Sure' },
+  { id: 'sure100', label: '100-odds Sure' },
 ];
 
 const MASTER_ALERTS = [

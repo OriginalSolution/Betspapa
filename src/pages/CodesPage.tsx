@@ -537,7 +537,7 @@ export function CodesPage() {
           })}
           {dailyRegular.length > 0 && dailyMaster.length > 0 && <h2 className="code-section-title">Strategies</h2>}
           {dailyRegular.map(({ strategy: item, slot }) => {
-            if (item.id === 'nerdyladder' || item.id === 'nerdycombo') return <LadderCard key={item.id} item={item} slot={slot} warning={data.warning} />;
+            if (item.id === 'nerdyladder' || item.id === 'nerdycombo' || item.id === 'sure80') return <LadderCard key={item.id} item={item} slot={slot} warning={data.warning} />;
             const part = slot.parts[0];
             return (
               <article className="code-card" key={item.id}>

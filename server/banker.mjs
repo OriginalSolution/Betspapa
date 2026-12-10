@@ -86,6 +86,7 @@ import { toSelection } from './selection.mjs';
 import { bookBody, bookShare, readCode, readDesk, sameSelections, selectionKey } from './bankerRead.mjs';
 import { assemble, priceStillOk, productOdds, unstartedLegOutsideBand } from './bankerRules.mjs';
 import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
+import { SURE80, SURE100, SURE_STRATEGIES, SURE_CODE_MIN_TOTAL, SURE_CODE_MAX_LEGS, SURE100_MIN_ACCEPT, SURE_MAX_CODES_PER_MATCH, pickSureDay, sure80Groups, sure100Group, sureSkipWhy } from './sureStrategies.mjs';
 
 const isNested = (id) => id === LADDER_STRATEGY || id === NT_COMBO_STRATEGY;
 
@@ -266,6 +267,7 @@ function publicLeg(leg, crestFor) {
     odds: leg.odds,
     reason: leg.reason || '',
     confidence: Number.isFinite(Number(leg.confidence)) ? Number(leg.confidence) : undefined,
+    highRisk: leg.highRisk === true ? true : undefined,
     kickoff: leg.kickMs ? new Date(leg.kickMs).toISOString() : '',
     score: leg.score || leg.ft || '',
     status,
@@ -626,6 +628,8 @@ export function createBanker(options = {}) {
     const reasons = [];
     if (row.slot === 'week') reasons.push('Week code');
     if (!(row.totalOdds >= HIGH_RISK_UNDER)) reasons.push('Under 25 total odds');
+    const riskyLegs = legs.filter((leg) => leg.highRisk === true).length;
+    if (riskyLegs) reasons.push(`${riskyLegs} borderline ${riskyLegs === 1 ? 'leg' : 'legs'} marked HIGH RISK`);
     const lost = legs.find((leg) => leg.gradeStatus === 'lost');
     return {
       code: row.code,
@@ -963,7 +967,7 @@ export function createBanker(options = {}) {
    * closed or withdrawn). New tips, re-ranking or price moves do not re-book it. A code whose first game has started
    * is locked as before, and no new code is added beside a day's booked codes.
    */
-  const NT_STABLE = new Set([...NT_FAMILY, LADDER_STRATEGY, TREBLE_STRATEGY, NT_COMBO_STRATEGY]);
+  const NT_STABLE = new Set([...NT_FAMILY, LADDER_STRATEGY, TREBLE_STRATEGY, NT_COMBO_STRATEGY, ...SURE_STRATEGIES]);
   function hasUnavailableLeg(row, clock) {
     return (row?.legs || []).some((leg) => {
       const kick = Number(leg?.kickMs) || 0;
@@ -1137,13 +1141,14 @@ export function createBanker(options = {}) {
    * legs no longer match the current top N (a leg drifted out of its band or was withdrawn); a code
    * that cannot be rebooked keeps its last good booking. Nothing fills a short list.
    */
-  async function commitLadder({ strategy = LADDER_STRATEGY, groupsOf = ladderGroups, minLegs = MIN_SLIP_LEGS, exact = false, independent = false, id, ranked, emptyClosest, force = false, confirmEmpty = false }) {
+  async function commitLadder({ strategy = LADDER_STRATEGY, groupsOf = ladderGroups, minLegs = MIN_SLIP_LEGS, exact = false, independent = false, addNew = false, accept = null, id, ranked, emptyClosest, force = false, confirmEmpty = false }) {
     const slot = 'daily';
     const key = slotKey(strategy, slot, id);
     const clock = now();
     const weekId = weekMonday(parseDay(id));
     const live = liveRowsForKey(key);
-    if (stableDay(strategy, live, clock, force)) return [];
+    // addNew (S35 80% Sure): booked codes stay fixed, but a new code may be added beside them from legs on no code yet.
+    if (!addNew && stableDay(strategy, live, clock, force)) return [];
     const stable = NT_STABLE.has(strategy) && !force && live.length > 0;
     const catalogue = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
     const histories = await ensureFormHistories(clock);
@@ -1196,7 +1201,7 @@ export function createBanker(options = {}) {
     for (const group of groups) {
       if (keep.has(group.rung)) continue;
       // Stable day: no new rung beside the booked ones; only a dropped (unavailable) rung is re-booked.
-      if (stable && !dropped.some((row) => (Number(row.rung) || (row.legs || []).length) === group.rung)) continue;
+      if (stable && !addNew && !dropped.some((row) => (Number(row.rung) || (row.legs || []).length) === group.rung)) continue;
       // On a thin pass no new smaller code is added beside the live ones; only a code that went bad is replaced.
       if (thin && live.length && !dropped.some((row) => (Number(row.rung) || (row.legs || []).length) === group.rung)) continue;
       if (group.rung <= lockedMax) {
@@ -1211,13 +1216,17 @@ export function createBanker(options = {}) {
       } catch (error) {
         log.error?.(`[codes] ${strategy} rung ${group.rung}: ${error instanceof Error ? error.message : error}`);
       }
-      const first = placed[0];
-      if (!first?.code || !(first.legs || []).length || (exact && first.legs.length !== group.legs.length)) {
+      if (placed[0]?.code && typeof accept === 'function' && !accept(placed[0], group)) {
+        logOnce(`[codes] ${strategy} rung ${group.rung}: code ${placed[0].code} came back with ${(placed[0].legs || []).length} of ${group.legs.length} legs at ${productOdds(placed[0].legs || []).toFixed(2)} odds and was not published`);
+        placed = [];
+      }
+      if (!placed[0]?.code || !(placed[0].legs || []).length || (exact && placed[0].legs.length !== group.legs.length)) {
         log.error?.(`[codes] ${strategy} rung ${group.rung}: the share booking did not return a code`);
         const previous = openRows.find((row) => (Number(row.rung) || (row.legs || []).length) === group.rung);
         if (previous) { keep.set(group.rung, previous); const at = dropped.indexOf(previous); if (at >= 0) dropped.splice(at, 1); }
         continue;
       }
+      const first = placed[0];
       const legs = first.legs;
       state.codes[first.code] = {
         code: first.code,
@@ -1342,6 +1351,7 @@ export function createBanker(options = {}) {
         tournament: source.tournament || leg.tournament || '',
         reason: source.reason || leg.reason || '',
         confidence: source.confidence ?? leg.confidence,
+        ...(source.highRisk === true ? { highRisk: true } : {}),
         ...(source.free === true ? { free: true, freeCap: source.freeCap, score: source.score } : {}),
       };
     });
@@ -1387,7 +1397,7 @@ export function createBanker(options = {}) {
     const packedFirst = (row) => (isPackedDaily(row?.strategy) || row?.strategy === AGREE_STRATEGY || row?.strategy === STATS_STRATEGY ? 0 : 1);
     const rows = Object.values(state.codes || {}).slice().sort((a, b) => packedFirst(a) - packedFirst(b));
     for (const row of rows) {
-      if (!row?.readOk || row.superseded || row.seed || row.strategy === 'outsidebox' || isNested(row.strategy) || row.strategy === TREBLE_STRATEGY) continue;
+      if (!row?.readOk || row.superseded || row.seed || row.strategy === 'outsidebox' || isNested(row.strategy) || row.strategy === TREBLE_STRATEGY || SURE_STRATEGIES.includes(row.strategy)) continue;
       const id = row.slot === 'week' ? row.week : row.day;
       if (!id) continue;
       const key = slotKey(row.strategy, row.slot, id);
@@ -1766,6 +1776,7 @@ export function createBanker(options = {}) {
       apos: leg.apos || null,
       tableN: leg.tableN || null,
       tableSource: leg.tableSource || '',
+      ...(leg.highRisk === true ? { highRisk: true } : {}),
       ...(leg.free === true ? { free: true, freeCap: leg.freeCap, score: leg.score } : {}),
     };
   }
@@ -2185,6 +2196,69 @@ export function createBanker(options = {}) {
     }
   }
 
+  /**
+   * S35 80% Sure and S36 100-odds Sure (server/sureStrategies.mjs). Booked codes stay fixed all day (NT_STABLE); S35 may
+   * add a new code beside them from qualifiers that are on no S35 code yet. A match sits on at most 2 of these codes:
+   * S35 codes never share a match, and S36 is one code.
+   */
+  async function ensureSureStrategies(id, fixtures, indexes, clock, opts = {}) {
+    const priceOf = (event, market) => extraPriceOf(event, market);
+    let result;
+    try {
+      result = pickSureDay(fixtures, indexes, { day: id, now: clock, priceOf, dayBoard: fixtures });
+    } catch (error) {
+      log.error?.(`[codes] sure: ${error instanceof Error ? error.message : error}`);
+      return;
+    }
+    const pool = productOdds(result.legs);
+    logOnce(`[codes] sure ${id}: ${result.fixtures} fixtures${result.busy ? ' (busy day: known and capable leagues only)' : ''}, ${result.legs.length} qualifiers at ${pool.toFixed(2)} combined odds; skipped ${sureSkipWhy(result)}`);
+    const confirmEmpty = fixtures.length > 0;
+    const force = Boolean(opts.force);
+    const key80 = slotKey(SURE80, 'daily', id);
+    const live80 = liveRowsForKey(key80);
+    const healthy80 = live80.filter((row) => row.seed || slipHasStarted(row, clock) || !hasUnavailableLeg(row, clock));
+    const exclude = force ? new Set() : new Set(healthy80.flatMap((row) => (row.legs || []).map((leg) => leg.eventId)));
+    const firstRung = force ? 1 : Math.max(0, ...live80.map((row) => Number(row.rung) || 0)) + 1;
+    const short = `${result.legs.length} legs qualified (${pool.toFixed(2)} combined odds)`;
+    try {
+      await commitLadder({
+        strategy: SURE80,
+        groupsOf: (order) => sure80Groups(order, { exclude, firstRung }),
+        independent: true,
+        addNew: true,
+        accept: (placed) => (placed.legs || []).length <= SURE_CODE_MAX_LEGS && productOdds(placed.legs || []) >= SURE_CODE_MIN_TOTAL - 1e-9,
+        id,
+        ranked: result.legs,
+        emptyClosest: { match: strategyById(SURE80)?.name || SURE80, reason: `${short}; no code reaches ${SURE_CODE_MIN_TOTAL} total odds without padding. Skipped: ${sureSkipWhy(result)}` },
+        force,
+        confirmEmpty,
+      });
+    } catch (error) {
+      log.error?.(`[codes] ${SURE80}: ${error instanceof Error ? error.message : error}`);
+    }
+    // Usage from S35 only: S36 replaces its own code, so a match is on at most one S35 code plus the S36 code.
+    const usage = new Map();
+    for (const row of liveRowsForKey(key80)) {
+      for (const leg of row.legs || []) usage.set(leg.eventId, (usage.get(leg.eventId) || 0) + 1);
+    }
+    for (const [eventId, n] of usage) if (n >= SURE_MAX_CODES_PER_MATCH) logOnce(`[codes] ${SURE100}: ${eventId} already on ${n} 80% Sure codes`);
+    try {
+      await commitLadder({
+        strategy: SURE100,
+        groupsOf: (order) => sure100Group(order, { usage }),
+        independent: true,
+        accept: (placed) => (placed.legs || []).length <= SURE_CODE_MAX_LEGS && productOdds(placed.legs || []) >= SURE100_MIN_ACCEPT - 1e-9,
+        id,
+        ranked: result.legs,
+        emptyClosest: { match: strategyById(SURE100)?.name || SURE100, reason: `${short}; today’s pool does not reach about 100 total odds within 25 legs, and it is not extended into tomorrow` },
+        force,
+        confirmEmpty,
+      });
+    } catch (error) {
+      log.error?.(`[codes] ${SURE100}: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+
   async function ensureExtraStrategies(day, opts = {}) {
     if (!bookEnabled || !request) return;
     const clock = now();
@@ -2218,7 +2292,7 @@ export function createBanker(options = {}) {
     const priceOf = (event, market) => extraPriceOf(event, market);
     const combined = [];
     for (const row of SHIPPED_EXTRA) {
-      if (row.id === 'safety' || row.id === LADDER_STRATEGY || row.id === TREBLE_STRATEGY || row.id === NT_COMBO_STRATEGY || NT_CAPPED_STRATEGIES.includes(row.id)) continue;
+      if (row.id === 'safety' || row.id === LADDER_STRATEGY || row.id === TREBLE_STRATEGY || row.id === NT_COMBO_STRATEGY || NT_CAPPED_STRATEGIES.includes(row.id) || SURE_STRATEGIES.includes(row.id)) continue;
       let picked;
       let board = fixtures;
       if (row.id === NT_STRATEGY) {
@@ -2331,6 +2405,7 @@ export function createBanker(options = {}) {
       await bookPackedDaily(row.id, id, picked.picks || [], extraSkipWhy(picked, row.name), { ...opts, confirmEmpty: fixtures.length > 0 });
       combined.push(...(picked.picks || []));
     }
+    await ensureSureStrategies(id, fixtures, indexes, clock, opts);
     const safety = buildSafetySlip(combined);
     await bookPackedDaily('safety', id, safety, safety.length ? '' : 'no 90%+ legs from Fortress home, Late goals, or Women’s & youth', { ...opts, confirmEmpty: fixtures.length > 0 });
   }
