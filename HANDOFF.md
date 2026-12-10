@@ -16,6 +16,7 @@ Last updated **10 Dec 2026, about 12:20 GMT (Africa/Accra)**. Read this file fir
 | Play | **0.4.60** (versionCode 83) is **live** on Google Play (per the owner's brief, 10 Dec 2026), Console account **MEDIT USA LTD**. The daily review check has ended. **0.4.61** (vc84) is built and waiting for an upload (needs the owner's Console sign-in). See §11. |
 | Open PRs | 10 Dec merged: #288, #290, #291, #292, #289 (0.4.61), #293, #294, #298 (S35 80% Sure / S36 100-odds Sure, §5.6), #303 (S35/S36 history from the box) — see §8. #297 (Ultimate, §5.5) and #296 (OOM) also merged 10 Dec. S35/S36 are live; on 10 Dec the server's history was too thin for any qualifier ("50 fewer than 6 finished games for a team"), so no S35/S36 code was booked that day (§5.6 known limits). |
 | Ultimate (ULT) | Live from #297 (merge `fd30ed1eeb2d72bc3518394d9a0e511b5d1f7c02`, 10 Dec 2026 12:08 GMT). Production dry-run of the sample pool passed at about 12:10 GMT (34 usable of 47, 13 dropped with the right reasons; Slip 1 34 legs + Top 10 + Top 20; an 18-leg pool plans `Slip 1 · SHORT` + Top 10). Nothing was stored or booked; `/api/codes` shows no Ultimate code. First real pool: Fri 11 Dec, push at 09:20 GMT (§5.5). |
+| iOS (App Store) | Prepared, **not submitted** (PR "iOS App Store preparation", 10 Dec 2026). Apple Developer Program for Medit USA LTD is **active** (welcome mail 9 Dec 17:03 GMT; Paid Applications Agreement accepted 9 Dec). Waiting on the owner for Team ID, App Store Connect API key, APNs key and the App Store Connect app record. See §3a and `docs/ios-app-store.md`. |
 | Tonight | Do not push to `main` after **20:45 GMT** on a day that needs the 21:00 GMT NerdyTips pull: a redeploy wipes the fixture cache and SportyBet then rate-limits the server. |
 
 What landed on 5 Dec (PRs #272–#282): the NerdyTips family (S28–S34) is live, the subscriber login is on the server, booking bugs from the first morning are fixed, and selection for those codes now follows the league-index research, with only the top-5 / bottom-3 matchup rule kept. Details in §5.1–§5.4 and §8.
@@ -108,6 +109,7 @@ Betway is skipped. It needs a logged-in account. Never invent a code. Never trig
 | Play bundle | `.github/workflows/play-aab.yml` | Pull request when `build.gradle` or the manifests change, or `workflow_dispatch`. Signed AAB artifact. Does not upload to Play, tag, or release. |
 | Sideload APK | `.github/workflows/sideload-apk.yml` | Same path filter. Signed universal APK. Does not release or tag. |
 | Native QC | `.github/workflows/native-qc.yml` | Pull request when that workflow, `scripts/native-qc.sh`, or `AgreeQcTest.java` changes. Emulator API 34, sideload and Play matrix, against `api.betspapa.com`. |
+| iOS | `.github/workflows/ios.yml` | Pull request touching `ios/**`, `capacitor.config.ts`, the iOS scripts, `platform.ts`/`storeBuild.ts`/`proFlag.ts`, or by hand. macOS: unsigned simulator build + device compile, simulator smoke test and screenshots (iPhone SE, Pro, Pro Max, iPad 13") against `api.betspapa.com`, artifact `ios-simulator-qc`. Job `testflight` is off (needs `workflow_dispatch` with `testflight: true`, variable `IOS_TESTFLIGHT_ENABLED=true` and the ASC secrets). Never submits for review. |
 | Monitor | `.github/workflows/monitor.yml` | Every 3 hours. Public URL checks. |
 | AI fixer | `.github/workflows/ai-fixer.yml` | Guardian dispatch, a failed CI run on `main`, or a manual run. Opens a PR and merges only when checks pass. It does not publish a release, push a tag, or touch keystores. |
 
@@ -134,6 +136,18 @@ It then prints `sha256sum` of `android/app/build/outputs/bundle/release/app-rele
 Signing material is not in the repo. Sideload uses GitHub secrets `LEGACY_KEYSTORE_*`. Play uses `PLAY_UPLOAD_*`. The same names exist in the owner's secrets folder on the build box. Do not print them. Do not commit them.
 
 Native QC (`.github/workflows/native-qc.yml`, `scripts/native-qc.sh`) installs a debug build on a GitHub-hosted emulator and photographs Picks and Last 10 at 360, 412, fold cover, fold inner, tablet, landscape, large font, and a cutout. The version pin inside the workflow must match `build.gradle` or the job fails. The 0.4.42 pin passed on run [46106353860](https://github.com/OriginalSolution/Betspapa/actions/runs/46106353860) for both flavours.
+
+## 3a. iOS and the App Store (prepared 10 Dec 2026, not submitted)
+
+Full pack: `docs/ios-app-store.md` (risks, listing text, age rating, App Privacy answers, Review Notes, owner checklist).
+
+- **Project:** Capacitor 8 `ios/` (Swift Package Manager, iOS 15+), bundle id `com.betspapa.scores`, name Betspapa, iPhone + iPad. `MARKETING_VERSION` in `ios/App/App.xcodeproj/project.pbxproj` must equal `APP_VERSION` in `src/lib/appVersion.ts` (the iOS workflow checks it); bump both on a release. Icon/splash: `node scripts/ios-assets.mjs` (opaque PNGs; an icon with alpha is rejected).
+- **Flavour:** the iOS app is built with `VITE_STORE_BUILD=ios`. `isPlayStoreBuild()` is true for `play` and `ios` (store-safe copy: no bookmaker names, logos, links, Load). `isIosStoreBuild()` adds iOS-only gates: promo flyers off; Pro off. `src/lib/proFlag.ts` now has `PRO_SWITCH` (the old `PRO_UI_ENABLED = false` literal); `PRO_UI_ENABLED = PRO_SWITCH && VITE_STORE_BUILD !== 'ios'`, so turning Pro on for Android never sells Google billing on iOS. Play Billing and AdMob calls run only on Android (`src/lib/platform.ts`). No ad SDK on iOS, so no ATT prompt.
+- **Native plugin:** `ios/App/App/WatchPlugin.swift` implements the parts of the Android `Watch` plugin that make sense on iOS (permission, APNs token, test alert, in-app alerts, tap-to-open, `betspapa://open?route=/path` links). Battery, exact-alarm and Autostart rows are hidden on iOS. Registered in `BetspapaViewController.capacitorDidLoad`.
+- **Push:** iOS registers its APNs token with `platform: 'ios'` (`src/lib/devicePush.ts`); `server/push.mjs` marks those devices and `sendMessage` hands them to `server/apns.mjs` (visible alert, HTTP/2, ES256 provider token). Android FCM unchanged. Render env `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID` (+ optional `APNS_ENV`, `APNS_BUNDLE_ID`); not set yet, so nothing is sent to iOS.
+- **Pro on iOS:** Apple in-app purchase only. Server check is ready and dormant: `POST /api/pro/verify-apple` (`server/appleIap.mjs`, App Store Server API; Render env `APPSTORE_ISSUER_ID`, `APPSTORE_KEY_ID`, `APPSTORE_PRIVATE_KEY`). The StoreKit plugin and the App Store products are not built yet (owner's yes first).
+- **Privacy:** `ios/App/App/PrivacyInfo.xcprivacy` (no tracking, **empty** tracking domains, Device ID / Product Interaction / Coarse Location not linked, UserDefaults CA92.1). Keep it, the App Privacy answers and https://betspapa.com/privacy/ in step. Support page: https://betspapa.com/support/.
+- **Rules:** agents never press Submit for Review and never upload to TestFlight without the owner's yes for that step. Metadata and iOS-visible text must not mention Android, Google Play or APK (Guideline 2.3.10).
 
 ## 4. Engine standing rules
 
@@ -498,7 +512,7 @@ These rules apply to **picks, trends, slips, and every Codes strategy except the
 - **Keep this file updated** with every change.
 - Real crests only; initials are only a brief stand-in.
 - The AI fixer never publishes a release, never pushes a tag, never touches a keystore or env file.
-- Pro prices GHS 15 / 45 / 399. `PRO_UI_ENABLED` stays false until Play products and real AdMob units exist.
+- Pro prices GHS 15 / 45 / 399. `PRO_SWITCH` (in `src/lib/proFlag.ts`) stays false until Play products and real AdMob units exist. iOS keeps Pro off regardless until Apple in-app purchase is built (§3a).
 - Developer name stays TraffiAlert GH. Do not accept the Play Terms of Service for the owner.
 - Xiaomi HyperOS leaves Sound off for new apps; the goal cheer is silent until the owner turns it on.
 
@@ -508,6 +522,7 @@ These rules apply to **picks, trends, slips, and every Codes strategy except the
 | --- | --- |
 | Render env on `srv-dbr5crdckfvc73d8i51g` | `ULTIMATE_POOL_TOKEN` (optional, Ultimate pool push, §5.5; not set as of 10 Dec — the uploader uses the operator login), `NERDYTIPS_USERNAME`, `NERDYTIPS_PASSWORD` (NerdyTips 50, S28; set on Render as of 5 Dec 2026, see §5.1; values never recorded here), `PORT` (injected), `ENGINE_DATA_DIR`, `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`, `ADMIN_PASSWORD` (prefer the hash), `FCM_SERVICE_ACCOUNT_JSON`, `FCM_SERVICE_ACCOUNT`, `GOOGLE_APPLICATION_CREDENTIALS`, `ENGINE_SNAPSHOT_TOKEN` or `GITHUB_TOKEN`, `GITHUB_DISPATCH_TOKEN`, `DATA_MODE` (leave unset or anything other than `demo`) |
 | GitHub Actions secrets | `LEGACY_KEYSTORE_*` (sideload), `PLAY_UPLOAD_*` (Play AAB), `XAI_API_KEY` (AI fixer; the workflow exits cleanly when it is missing), `RENDER_DEPLOY_HOOK` (monitor redeploy; still not set) |
+| iOS (not set yet, §3a) | GitHub: secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64`; variables `APPLE_TEAM_ID`, `IOS_TESTFLIGHT_ENABLED`. Render: `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_ENV`, `APNS_BUNDLE_ID`, `APPSTORE_ISSUER_ID`, `APPSTORE_KEY_ID`, `APPSTORE_PRIVATE_KEY`, `APPSTORE_BUNDLE_ID` |
 | `/home/box/secrets/betspapa-admin/` | `email.txt`, `password.txt`, `hash.txt` |
 | `/home/box/secrets/betspapa-firebase/` | `service-account.json` |
 | `/home/box/secrets/render-env-backup-2026-11-13/Betspapa.env` | A snapshot of Render env names from 13 Nov 2026. Do not copy it into the repo |
