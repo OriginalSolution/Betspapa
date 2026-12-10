@@ -251,8 +251,8 @@ The strategy-specific rules are in the table. Common to all: standing table rule
 | `nerdydesc` | S32 | NerdyTips Descending (Play: Expert Descending) | Same pool and 1.45 cap as S31, highest odds first, up to 50 legs. See §5.4. |
 | `nerdyconf` | S33 | NerdyTips Confidence (Play: Expert Confidence) | Same pool and 1.45 cap as S31, highest NerdyTips confidence first (tie: lower odds), up to 50 legs. See §5.4. |
 | `nerdycombo` | S34 | NerdyTips Combos (Play: Expert Combos) | Independent codes, each a NerdyTips All Matches filter (market × sort × order), every leg at 1.45 or lower, one tip per match, up to 50. Combinations with under 5 legs or the same legs as another code are skipped. Current set: Total Goals by trust (highest first), Total Goals lowest odds first, Total Goals highest odds first, BTTS by trust, 1X2 by trust, 1X2 lowest odds first, Double chance by trust. See §5.4. |
-| `sure80` | S35 | 80% Sure | Owner's rules (via his Ra Strategies agent, 10 Dec 2026). Legs 1.20–1.45: team to score (two-sided), Over 1.5, Over 2.5, win as 2UP. Last 10 of each team (≥6) + H2H (≥3 meetings): every source ≥70%, average >80%. League price fit ≤ 1.08 × league median (≥2 comparables), **no comparables = dropped**. Codes close at 25 total odds, ≤25 legs, as many as reach 25, no padding. See §5.5. |
-| `sure100` | S36 | 100-odds Sure | Same legs; one code, best first, until total odds reach ~100 (≥95), ≤25 legs. Short pool: no code (never extended into tomorrow). See §5.5. |
+| `sure80` | S35 | 80% Sure | Owner's rules (via his Ra Strategies agent, 10 Dec 2026). Legs 1.20–1.45: team to score (two-sided), Over 1.5, Over 2.5, win as 2UP. Last 10 of each team (≥6) + H2H (≥3 meetings): every source ≥70%, average >80%. League price fit ≤ 1.08 × league median (≥2 comparables), **no comparables = dropped**. Codes close at 25 total odds, ≤25 legs, as many as reach 25, no padding. See §5.6. |
+| `sure100` | S36 | 100-odds Sure | Same legs; one code, best first, until total odds reach ~100 (≥95), ≤25 legs. Short pool: no code (never extended into tomorrow). See §5.6. |
 
 **S26 Similar opponents** (`similar`, PR #243): books from how each side fared against opponents like today's opponent. See its `rules` in `/api/codes`.
 
@@ -402,7 +402,7 @@ Live board, `GET /api/codes` at 18:22 GMT (Africa/Accra), `readAt` 17:57–18:15
 The BTTS, 1X2 lowest-odds and Double-chance combo codes from the morning were no longer listed at 18:22 GMT. An earlier 8-leg Expert 50 code `EF70XX` (booked mid-morning under the old strict rules, total odds 9.45) was superseded once the league-index rules went live.
 
 
-### 5.5 80% Sure (S35) and 100-odds Sure (S36) — added 10 Dec 2026
+### 5.6 80% Sure (S35) and 100-odds Sure (S36) — added 10 Dec 2026
 
 **Source.** The owner asked his Ra Strategies agent (NerdyTips strategies bot) to pass these two strategies to Betspapa on 10 Dec 2026. Ra's reference implementation lives on the build box, read-only: `/workspace/sure80/daily.py` (driver; log `/workspace/sure80/log.csv`, never edit) and `/workspace/p2u-sh/engine/vendor/sure80_reverse.py` (selection), `/workspace/sure100/` (`select100.py`, `booked3.json`). Ra's 10 Dec examples: `AEZDWK` (20 legs, 96.15), `9DCBQE` (21 legs, 116.35), `CTG5EJ` (12 legs, 17.01). Ra's record when handed over: 1 won, 23 lost.
 
@@ -431,7 +431,7 @@ The BTTS, 1X2 lowest-odds and Double-chance combo codes from the morning were no
 
 ## 6. Owner standing rules
 
-These rules apply to **picks, trends, slips, and every Codes strategy except the NerdyTips family (S28–S34) and 80% Sure / 100-odds Sure (S35–S36, own rules in §5.5)**. For S28–S34 the owner’s only standing rule is the top-5 v top-5 / bottom-3 v bottom-3 exclusion; everything else in that family comes from the league-index research in §5.4. He will say when to add other standing rules to those codes.
+These rules apply to **picks, trends, slips, and every Codes strategy except the NerdyTips family (S28–S34) and 80% Sure / 100-odds Sure (S35–S36, own rules in §5.6)**. For S28–S34 the owner’s only standing rule is the top-5 v top-5 / bottom-3 v bottom-3 exclusion; everything else in that family comes from the league-index research in §5.4. He will say when to add other standing rules to those codes.
 
 - **Odds.** Use the odds table in §4. Codes use each strategy's own rules. 1.50 hard cap on the non-NerdyTips strategies.
 - **Stronger team.** Team to score, DNB, and DC back the side higher on the current league table. No table, no leg.
