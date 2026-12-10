@@ -25,8 +25,9 @@ const ESPN_DAY = (ymd) => `https://site.api.espn.com/apis/site/v2/sports/soccer/
 export const SOURCES = ['sportradar-day', 'sportradar-match', 'livescore', 'espn', 'sportybet'];
 const SB_EVENT = (id) => `https://www.sportybet.com/api/gh/factsCenter/event?eventId=${encodeURIComponent(`sr:match:${id}`)}&productId=3`;
 /** SportyBet lookups are a fallback: kept small per pass so the shared SportyBet rate limit is not touched. */
-export const SPORTYBET_LOOKUPS = 25;
+export const SPORTYBET_LOOKUPS = 40;
 const SB_AFTER_MS = 150 * 60 * 1000;
+const SB_RETRY_MS = 60 * 60 * 1000;
 const FINAL_IDS = new Set([100, 110, 120]);
 const VOID_IDS = new Map([[60, 'Postponed'], [61, 'Postponed'], [70, 'Cancelled'], [90, 'Abandoned'], [91, 'Walkover'], [95, 'Walkover']]);
 /** A match still "not started" this long after its kick-off was not played that day: void, as a bookmaker settles it. */
@@ -289,6 +290,8 @@ export function combineOutcomes(outcomes) {
 
 export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(), breaker = createBreaker({ now }), log = console, matchLookups = 40, sportybetLookups = SPORTYBET_LOOKUPS } = {}) {
   const cache = new Map();
+  // A match SportyBet could not settle is not asked again for an hour, so the lookups rotate through the backlog.
+  const sbTried = new Map();
 
   async function getJson(source, url) {
     if (!breaker.allowed(source)) throw new Error(`${source} resting after errors`);
@@ -370,8 +373,11 @@ export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(),
         if (es) outcomes.push(espnOutcome(es));
       }
       const settledSoFar = outcomes.some((row) => row.kind === 'final' || row.kind === 'void');
-      if (!settledSoFar && clock - match.kickMs > SB_AFTER_MS && sbLookups < sportybetLookups && breaker.allowed('sportybet')) {
+      const sbLast = sbTried.get(Number(match.id)) || 0;
+      if (!settledSoFar && clock - match.kickMs > SB_AFTER_MS && clock - sbLast >= SB_RETRY_MS && sbLookups < sportybetLookups && breaker.allowed('sportybet')) {
         sbLookups += 1;
+        sbTried.set(Number(match.id), clock);
+        if (sbTried.size > 5000) sbTried.delete(sbTried.keys().next().value);
         try {
           const body = await getJson('sportybet', SB_EVENT(match.id));
           const one = sportybetOutcome(body && typeof body.data === 'object' ? body.data : null, match.kickMs, clock);
