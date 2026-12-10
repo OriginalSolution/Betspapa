@@ -89,6 +89,7 @@ import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
 import { SURE80, SURE100, SURE_STRATEGIES, SURE_CODE_MIN_TOTAL, SURE_CODE_MAX_LEGS, SURE100_MIN_ACCEPT, SURE_MAX_CODES_PER_MATCH, pickSureDay, sure80Groups, sure100Group, sureSkipWhy } from './sureStrategies.mjs';
 import { ULTIMATE_STRATEGY, ULT_SLIP_MIN, ULT_SLIP_RUNG, selectPool, ultimateGroups, ultimateLabel } from './ultimate.mjs';
 import { createUltimateStore } from './ultimateStore.mjs';
+import { createSureHistoryStore, extraMatchesFor } from './sureHistory.mjs';
 
 const isNested = (id) => id === LADDER_STRATEGY || id === NT_COMBO_STRATEGY || id === ULTIMATE_STRATEGY;
 
@@ -2236,7 +2237,7 @@ export function createBanker(options = {}) {
       return;
     }
     const pool = productOdds(result.legs);
-    logOnce(`[codes] sure ${id}: ${result.fixtures} fixtures${result.busy ? ' (busy day: known and capable leagues only)' : ''}, ${result.legs.length} qualifiers at ${pool.toFixed(2)} combined odds; skipped ${sureSkipWhy(result)}`);
+    logOnce(`[codes] sure ${id}: ${result.fixtures} fixtures${result.busy ? ' (busy day: known and capable leagues only)' : ''}, ${opts.boxMatches || 0} box-fed matches, ${result.legs.length} qualifiers at ${pool.toFixed(2)} combined odds; skipped ${sureSkipWhy(result)}`);
     const confirmEmpty = fixtures.length > 0;
     const force = Boolean(opts.force);
     const key80 = slotKey(SURE80, 'daily', id);
@@ -2314,6 +2315,20 @@ export function createBanker(options = {}) {
     fixtures = todayEvents(fixtures, parseDay(id));
     state.ready = true;
     const indexes = buildIndexes(history);
+    // S35/S36 only: finished matches the box job pushed (Sportradar refuses Render). No other strategy sees them.
+    let sureIndexes = indexes;
+    let boxMatches = 0;
+    try {
+      const extra = extraMatchesFor(history, sureHistory.matches(clock));
+      boxMatches = extra.length;
+      if (extra.length) sureIndexes = buildIndexes(history.concat(extra));
+    } catch (error) {
+      log.error?.(`[codes] sure history: ${error instanceof Error ? error.message : error}`);
+    }
+    if (opts.sureOnly) {
+      await ensureSureStrategies(id, fixtures, sureIndexes, clock, { ...opts, boxMatches });
+      return;
+    }
     const priceOf = (event, market) => extraPriceOf(event, market);
     const combined = [];
     for (const row of SHIPPED_EXTRA) {
@@ -2430,7 +2445,7 @@ export function createBanker(options = {}) {
       await bookPackedDaily(row.id, id, picked.picks || [], extraSkipWhy(picked, row.name), { ...opts, confirmEmpty: fixtures.length > 0 });
       combined.push(...(picked.picks || []));
     }
-    await ensureSureStrategies(id, fixtures, indexes, clock, opts);
+    await ensureSureStrategies(id, fixtures, sureIndexes, clock, { ...opts, boxMatches });
     const safety = buildSafetySlip(combined);
     await bookPackedDaily('safety', id, safety, safety.length ? '' : 'no 90%+ legs from Fortress home, Late goals, or Women’s & youth', { ...opts, confirmEmpty: fixtures.length > 0 });
   }
@@ -2476,6 +2491,7 @@ export function createBanker(options = {}) {
   }
 
   // ---- Ultimate (Ra Strategies pool, rules v1) ---------------------------------------------
+  const sureHistory = createSureHistoryStore(options.dir || process.env.ENGINE_DATA_DIR || join(process.cwd(), 'data', 'engine'), { now, log });
   const ultimateStore = createUltimateStore(options.dir || process.env.ENGINE_DATA_DIR || join(process.cwd(), 'data', 'engine'), { now, log });
   let ultimateTryAt = 0;
 
@@ -2760,6 +2776,18 @@ export function createBanker(options = {}) {
     statsLock = run.then(() => {}, () => {});
     return run;
   }
+  /** S35/S36 as the Codes tab shows them now: for the sure-history push answer and the status check. */
+  function sureSummary() {
+    const board = view();
+    return SURE_STRATEGIES.map((sid) => {
+      const today = board.strategies?.find((row) => row.id === sid)?.today || {};
+      return {
+        id: sid,
+        codes: (today.parts || []).map((part) => ({ code: part.code, link: part.link, legs: part.legCount, totalOdds: part.totalOdds, highRisk: Boolean(part.highRisk), footballCode: part.footballCode || '', footballLegs: part.footballLegs ?? null, status: part.status })),
+        empty: today.empty || '',
+      };
+    });
+  }
   let extraLock = Promise.resolve();
   function queuedExtraStrategies(day, opts = {}) {
     const run = extraLock.then(() => ensureExtraStrategies(day, opts), () => ensureExtraStrategies(day, opts));
@@ -2778,5 +2806,5 @@ export function createBanker(options = {}) {
     save();
   }
 
-  return { ultimate: { plan: ultimatePlan, book: queuedUltimate, drop: dropUltimate, status: ultimateStatus, store: ultimateStore }, refreshGrades, lateReads, nerdyStatus: () => (nerdyFeed ? nerdyFeed.status() : null), view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, ensureExtraStrategies: queuedExtraStrategies, ensureMasterSlips: queuedMasterSlips, drain, file, get state() { return state; } };
+  return { sureHistory, sureSummary, ultimate: { plan: ultimatePlan, book: queuedUltimate, drop: dropUltimate, status: ultimateStatus, store: ultimateStore }, refreshGrades, lateReads, nerdyStatus: () => (nerdyFeed ? nerdyFeed.status() : null), view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, ensureExtraStrategies: queuedExtraStrategies, ensureMasterSlips: queuedMasterSlips, drain, file, get state() { return state; } };
 }
