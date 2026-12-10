@@ -17,7 +17,7 @@ test('S11–S34 are registered daily Codes strategies with rules', () => {
     'fortress', 'lategoals', 'youth', 'safety', 'bounce', 'congestion', 'sleepers', 'dnb', 'h2h', 'movers', 'nowin', 'totalgoals', 'under25', 'perfect', 'home2plus', 'similar', 'handicap', 'nerdytips', 'nerdyladder', 'nerdytreble', 'nerdyasc', 'nerdydesc', 'nerdyconf', 'nerdycombo',
   ];
   const ids = STRATEGIES.filter((row) => !String(row.id).startsWith('master-')).map((row) => row.id);
-  assert.deepEqual(ids.slice(-24), extras);
+  assert.deepEqual(ids.slice(ids.indexOf('fortress'), ids.indexOf('fortress') + 24), extras);
   assert.equal(STRATEGIES.find((row) => row.id === 'nerdytips').code, 'S28');
   assert.equal(STRATEGIES.find((row) => row.id === 'nerdytips').name, 'NerdyTips 50');
   assert.equal(STRATEGIES.find((row) => row.id === 'fortress').code, 'S11');

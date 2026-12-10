@@ -400,6 +400,28 @@ Live board, `GET /api/codes` at 18:22 GMT (Africa/Accra), `readAt` 17:57–18:15
 The BTTS, 1X2 lowest-odds and Double-chance combo codes from the morning were no longer listed at 18:22 GMT. An earlier 8-leg Expert 50 code `EF70XX` (booked mid-morning under the old strict rules, total odds 9.45) was superseded once the league-index rules went live.
 
 
+### 5.5 Ultimate (ULT) — Ra Strategies pool, rules v1 (owner approved 10 Dec 2026)
+
+**What it is.** A daily accumulator strategy the owner approved on 10 Dec 2026 (v1, agreed between Betspapa and his Ra Strategies agent). Strategy id `ultimate`, card code `ULT`, name `Ultimate`, dailies only. Ra Strategies (another of the owner's agents, id `fbb62a47-02b9-415f-b262-e895c0549257`) writes a vetted, ranked pool every day by **09:00 GMT** to `/workspace/ultimate/pool-YYYY-MM-DD.json` on the build box and copies it to `/workspace/ultimate/pool-latest.json`. Render cannot read the box, so the box pushes it.
+
+**Pool format** (validated defensively in `server/ultimate.mjs` `parsePool`; a bad leg is dropped with a reason, a bad pool is a 400). `meta`: `date` (YYYY-MM-DD, required), `fixture_count`, `busy`, `qualified_count`, `short`, optional `test`. `legs` (ranked strongest first, at most 600): `event_id` (`sr:match:N` or N), `home`, `away`, `league`, `ko_utc`, `market_id`, `specifier` (`total=1.5` or `1.5`), `outcome_id`, `label`, `odds`, `evidence_a`, `evidence_b`, `h2h`, `comparables`, `league_typical_price`, `high_risk`, `high_risk_reason`, `rank_score`; optional `home_odds`/`away_odds`/`favourite`. camelCase names are accepted too. Sample: `node scripts/ultimate-sample-pool.mjs YYYY-MM-DD [N] > sample.json` (fake event ids, `meta.test: true`).
+
+**Rules v1 (re-checked on our side, `ruleDrop` / `selectPool`).** Keep Ra's rank order, one leg per match (the best-ranked). Drop: kicked off; market 60180; double chance; AH (+0.5 and 0 named, other AH not on the list); draw no bet; NG; any Under; any away win (1X2 away, 2UP away); 1X2 home (a win is booked as 2UP); `comparables` not true; pool price outside 1.20–1.45; youth/reserve/women/SRL (`bankerFilters.dropReason`) and amateur/regional tiers (Cymru, Liga Alef, Tercera, Regionalliga, NPL/state leagues, English non-league); a selection SportyBet's fixture list does not price (unbookable); 2UP unless the home team is the favourite (catalogue 1X2 prices, else the pool's `home_odds`/`away_odds`/`favourite`, else dropped). Allowed markets: Over 0.5/1.5/2.5/3.5, home/away over 0.5, home/away 2+, GG, 1st/2nd-half over 0.5, home 2UP. Then the shared league-table clash rule (top-5 v top-5, bottom-3 v bottom-3; legs are `free` like NerdyTips, so a missing table keeps the leg, the last-5 and odds-band rules do not apply, read-back drift cap 1.50). No padding, ever.
+
+**Slips (`ultimateGroups`).** N usable legs: fewer than 5, no code. 5–29 (quiet day): ONE slip of all N labelled `Slip 1 · SHORT`, plus `Top 10` when N ≥ 10. 30+: k = floor(N/30) slips (max 5, each 30–50 legs) cut from the ranked list in order, so slip 1 holds the best ranks, slip 2+ never reuses slip 1's top 10 and each match sits on one slip (the cap is 2); plus `Top 10` and `Top 20` from slip 1. Rungs: Top N = N, slip i = 100+i. Labels and the SHORT / HIGH RISK lines are computed at view time from the booked size (`ultimateLabel`, `partOf`).
+
+**Weekly bucket cut.** Settled Ultimate legs (one per day+match+market) are logged to `$ENGINE_DATA_DIR/ultimate/hits.json` (60 days). Each Monday (first call of the GMT week) `cuts.json` is computed from the 28 days before that Monday: any market or league with 20+ settled legs below 90% is excluded for the week, and the cut is written to `status.json`'s log and the server log (`[codes] ultimate: weekly bucket cut ...`).
+
+**Booking.** `banker.ultimate.book(day)` → `commitLadder` (independent rungs) → `placeAgree`: no-login SportyBet share booking, read-back with re-book of the kept legs, Football.com mirror (same code, or a partial "N of M legs" code of at least 5) and the 30-minute Football.com backfill. Stable like S28–S34 (`NT_STABLE`): a booked day is re-booked only when an unstarted leg becomes unavailable on the read-back; `?rebook=1` forces it. The banker tick checks today's pool every minute, and when nothing is booked (or a code went bad) tries at most every 10 minutes (SportyBet 19411 rate limits). Codes settle through the shared record (`isNested`, one record pick per day+match+market) and appear in the results history. Ultimate legs are kept out of the Master slips.
+
+**API (admin).** `POST /api/ultimate/pool` stores the pool (meta.date today or tomorrow GMT) and books it (`?wait=1` waits up to 5 min; `?dryRun=1` or `meta.test: true` only plans: nothing stored or booked; `?rebook=1`). `GET /api/ultimate/status?day=` (pool meta, booking state, codes, cut, log). `DELETE /api/ultimate/pool?day=` removes a pool and retires its unstarted codes. Auth: the operator session (POST `/admin/login` with the box operator login) or `Authorization: Bearer` with `ULTIMATE_POOL_TOKEN` or `ENGINE_RUN_TOKEN` (16+ chars) when set on Render. Files: `$ENGINE_DATA_DIR/ultimate/` (`pool-*.json` 14 days, `hits.json`, `cuts.json`, `status.json`).
+
+**Box uploader.** `/workspace/ultimate/push-pool.sh` (repo copy `scripts/ultimate-push-pool.sh`). Pushes `pool-latest.json` only when `meta.date` is today (GMT), waits for the booking, and prints `{day, state, usable, short, codes:[{label, code, link, legs, totalOdds, short, highRiskLegs, footballCode, footballLink, footballLegs}], drops}`. `--dry-run`, `--rebook`, `--status`, `--file PATH`. Auth: `$ULTIMATE_POOL_TOKEN`/`$ENGINE_RUN_TOKEN` if exported, else the operator login files in `/home/box/secrets/betspapa-admin/` (curl reads them from the files; nothing is printed). Exit 0 booked, 2 no pool for today, 3 auth, 4 API error, 5 booked nothing.
+
+**Daily routine (09:20 GMT).** Run `/workspace/ultimate/push-pool.sh`. Exit 2: Ra's pool is not there yet; retry every 10 min until 10:30 GMT, then tell the owner. Exit 0: send the owner the codes (label, code, share link `https://www.sportybet.com/gh/?shareCode=CODE`, legs, Football.com code and "N of M"), say SHORT when it is short, and how many legs are HIGH RISK. Never place bets or log in to a bookmaker. Do not redeploy `main` between 09:00 and 09:30 GMT (a redeploy empties the fixture cache).
+
+**App.** Codes tab: the `ULT` card uses the Ladder card (one line per code: `Top 10`, `Top 20`, `Slip 1`, `Slip 1 · SHORT`, `Slip 2` …). The strategy page lists every slip's legs with their reason and a `HIGH RISK` tag on Ra's flagged legs; the card's risk line names SHORT and the flagged-leg count. Alerts toggle "Ultimate" in Settings.
+
 ## 6. Owner standing rules
 
 These rules apply to **picks, trends, slips, and every Codes strategy except the NerdyTips family (S28–S34)**. For S28–S34 the owner’s only standing rule is the top-5 v top-5 / bottom-3 v bottom-3 exclusion; everything else in that family comes from the league-index research in §5.4. He will say when to add other standing rules to those codes.
@@ -430,7 +452,7 @@ These rules apply to **picks, trends, slips, and every Codes strategy except the
 
 | Location | Names |
 | --- | --- |
-| Render env on `srv-dbr5crdckfvc73d8i51g` | `NERDYTIPS_USERNAME`, `NERDYTIPS_PASSWORD` (NerdyTips 50, S28; set on Render as of 5 Dec 2026, see §5.1; values never recorded here), `PORT` (injected), `ENGINE_DATA_DIR`, `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`, `ADMIN_PASSWORD` (prefer the hash), `FCM_SERVICE_ACCOUNT_JSON`, `FCM_SERVICE_ACCOUNT`, `GOOGLE_APPLICATION_CREDENTIALS`, `ENGINE_SNAPSHOT_TOKEN` or `GITHUB_TOKEN`, `GITHUB_DISPATCH_TOKEN`, `DATA_MODE` (leave unset or anything other than `demo`) |
+| Render env on `srv-dbr5crdckfvc73d8i51g` | `ULTIMATE_POOL_TOKEN` (optional, Ultimate pool push, §5.5; not set as of 10 Dec — the uploader uses the operator login), `NERDYTIPS_USERNAME`, `NERDYTIPS_PASSWORD` (NerdyTips 50, S28; set on Render as of 5 Dec 2026, see §5.1; values never recorded here), `PORT` (injected), `ENGINE_DATA_DIR`, `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`, `ADMIN_PASSWORD` (prefer the hash), `FCM_SERVICE_ACCOUNT_JSON`, `FCM_SERVICE_ACCOUNT`, `GOOGLE_APPLICATION_CREDENTIALS`, `ENGINE_SNAPSHOT_TOKEN` or `GITHUB_TOKEN`, `GITHUB_DISPATCH_TOKEN`, `DATA_MODE` (leave unset or anything other than `demo`) |
 | GitHub Actions secrets | `LEGACY_KEYSTORE_*` (sideload), `PLAY_UPLOAD_*` (Play AAB), `XAI_API_KEY` (AI fixer; the workflow exits cleanly when it is missing), `RENDER_DEPLOY_HOOK` (monitor redeploy; still not set) |
 | `/home/box/secrets/betspapa-admin/` | `email.txt`, `password.txt`, `hash.txt` |
 | `/home/box/secrets/betspapa-firebase/` | `service-account.json` |
@@ -535,6 +557,7 @@ Do not start items marked "owner" or "queued" without the owner's yes. Do not st
 
 ## Next steps
 
+0. **Ultimate (§5.5):** the first pool is Fri 11 Dec. At 09:20 GMT run `/workspace/ultimate/push-pool.sh` and send the owner the codes it prints.
 1. Let the 21:00 GMT NerdyTips pull run, then confirm tomorrow's S28–S34 codes on `GET /api/codes`: each should carry a Football.com code (same code, or a separate one with "N of M legs"), and the day's code should stay the same until a leg is unavailable or starts.
 1a. Watch `settle.openOverdue` on `/api/health` fall as the 5–9 Dec backfill finishes (2,677 at 09:15 GMT on 10 Dec).
 2. Retry the BetMines password reset to `riddimbossy@gmail.com` only after `url4212.betmines.com` stops returning 500. Sign back in, confirm Premium trends at https://betmines.com/vip/football-trends, leave the session signed in, never lift cookies, never touch NerdyTips from the box.
@@ -556,6 +579,7 @@ Do not start items marked "owner" or "queued" without the owner's yes. Do not st
 | `/workspace/nt-ladder/` | Ladder/combo backtest notes and Codes-tab QC. `/workspace/nt-ladder/qc/qc.py` photographs the live Codes tab at 360 and 412 px. |
 | `/workspace/sot-backtest/` | Over/Under 2.5 shots-on-target backtest (BC-18). |
 | `/workspace/play-submission/` | Play store pack (not in the repo): listing text, Data safety, content rating, reviewer notes, screenshots. Copy it somewhere durable if the box is replaced. |
+| `/workspace/ultimate/` | Ra Strategies' daily pools (`pool-YYYY-MM-DD.json`, `pool-latest.json`) and the uploader `push-pool.sh` (§5.5). |
 | `/workspace/.heavy-job.lock` | Lock file for heavy jobs on this shared computer. |
 | `$ENGINE_DATA_DIR` on Render (`/var/data`) | Persistent board, devices, `nerdytips-session.json` (cookies only, never the password). |
 | BetMines skill | `/home/box/agent-data/workflows/betmines-trend-picks/SKILL.md` |

@@ -23,6 +23,9 @@ export type CodeLeg = {
   mismatch: boolean;
   reason?: string;
   confidence?: number;
+  /** Ultimate: a borderline leg flagged by Ra Strategies, with its reason. */
+  highRisk?: boolean;
+  highRiskWhy?: string;
 };
 
 export type CodePart = {
@@ -32,6 +35,8 @@ export type CodePart = {
   /** NerdyTips Ladder: this code holds the top N tips. */
   rung?: number;
   label?: string;
+  /** Ultimate: fewer than 30 legs qualified, so this slip is SHORT (no padding). */
+  short?: boolean;
   legs: CodeLeg[];
   legCount: number;
   totalOdds: number;

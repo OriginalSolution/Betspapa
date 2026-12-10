@@ -86,11 +86,13 @@ import { toSelection } from './selection.mjs';
 import { bookBody, bookShare, readCode, readDesk, sameSelections, selectionKey } from './bankerRead.mjs';
 import { assemble, priceStillOk, productOdds, unstartedLegOutsideBand } from './bankerRules.mjs';
 import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
+import { ULTIMATE_STRATEGY, ULT_SLIP_MIN, ULT_SLIP_RUNG, selectPool, ultimateGroups, ultimateLabel } from './ultimate.mjs';
+import { createUltimateStore } from './ultimateStore.mjs';
 
-const isNested = (id) => id === LADDER_STRATEGY || id === NT_COMBO_STRATEGY;
+const isNested = (id) => id === LADDER_STRATEGY || id === NT_COMBO_STRATEGY || id === ULTIMATE_STRATEGY;
 
 function isPackedDaily(id) {
-  return id === AGREE_STRATEGY || id === STATS_STRATEGY || isExtraStrategy(id) || isMasterStrategy(id);
+  return id === AGREE_STRATEGY || id === STATS_STRATEGY || isExtraStrategy(id) || isMasterStrategy(id) || id === ULTIMATE_STRATEGY;
 }
 
 function emptyState(now) {
@@ -270,6 +272,7 @@ function publicLeg(leg, crestFor) {
     score: leg.score || leg.ft || '',
     status,
     mismatch: Boolean(leg.mismatch),
+    ...(leg.highRisk ? { highRisk: true, highRiskWhy: leg.highRiskWhy || '' } : {}),
   };
 }
 
@@ -521,6 +524,8 @@ export function createBanker(options = {}) {
         tableSource: prior?.tableSource || leg.tableSource || '',
         tournament: prior?.tournament || leg.tournament || '',
         market: prior?.market || prior?.grade || leg.market || leg.grade || '',
+        ...(prior?.highRisk ? { highRisk: true, highRiskWhy: prior.highRiskWhy || '' } : {}),
+        ...(row.strategy === ULTIMATE_STRATEGY && prior ? { free: prior.free === true, freeCap: prior.freeCap, rank: prior.rank } : {}),
       };
     });
     row.totalOdds = productOdds(row.legs);
@@ -627,12 +632,22 @@ export function createBanker(options = {}) {
     if (row.slot === 'week') reasons.push('Week code');
     if (!(row.totalOdds >= HIGH_RISK_UNDER)) reasons.push('Under 25 total odds');
     const lost = legs.find((leg) => leg.gradeStatus === 'lost');
+    const ultimate = row.strategy === ULTIMATE_STRATEGY;
+    if (ultimate) {
+      // Ultimate: the odds-under-25 flag does not apply; SHORT slips and Ra's flagged legs do.
+      reasons.length = 0;
+      const isSlip = Number(row.rung) > ULT_SLIP_RUNG;
+      if (isSlip && legs.length < ULT_SLIP_MIN) reasons.push(`SHORT slip: only ${legs.length} legs qualified (a full slip has ${ULT_SLIP_MIN}+)`);
+      const flagged = legs.filter((leg) => leg.highRisk).length;
+      if (flagged) reasons.push(`${flagged} ${flagged === 1 ? 'leg' : 'legs'} marked HIGH RISK`);
+    }
     return {
       code: row.code,
       cap: row.cap,
       tier: row.tier || '',
       rung: Number(row.rung) > 0 ? Number(row.rung) : undefined,
-      label: row.label || undefined,
+      label: ultimate ? ultimateLabel(row.rung, legs.length) : row.label || undefined,
+      short: ultimate && Number(row.rung) > ULT_SLIP_RUNG && legs.length < ULT_SLIP_MIN ? true : undefined,
       legs: legs.map((leg) => publicLeg(leg, options.crestFor)),
       legCount: legs.length,
       totalOdds: row.totalOdds,
@@ -668,6 +683,7 @@ export function createBanker(options = {}) {
       return { parts: [], empty: `${name} has dailies only. There is no week code.` };
     }
     if (state.empty[key]?.closest) return { parts: [], empty: `0 qualified. Closest miss: ${state.empty[key].closest.match}, ${state.empty[key].closest.reason}.` };
+    if (strategy.id === ULTIMATE_STRATEGY) return { parts: [], empty: slot === 'week' ? 'Ultimate has dailies only. There is no week code.' : 'Waiting for the day’s Ultimate pool (it arrives by 09:00 GMT; codes book about 09:20 GMT).' };
     if (slot === 'daily' && (isPackedDaily(strategy.id) || strategy.id === AGREE_STRATEGY || strategy.id === STATS_STRATEGY)) {
       const name = strategyById(strategy.id)?.name || strategy.id;
       if (strategy.id === TREBLE_STRATEGY) return { parts: [], empty: `0 qualified. Closest miss: ${name}, fewer than ${TREBLE_SIZE} tips qualify.` };
@@ -963,7 +979,7 @@ export function createBanker(options = {}) {
    * closed or withdrawn). New tips, re-ranking or price moves do not re-book it. A code whose first game has started
    * is locked as before, and no new code is added beside a day's booked codes.
    */
-  const NT_STABLE = new Set([...NT_FAMILY, LADDER_STRATEGY, TREBLE_STRATEGY, NT_COMBO_STRATEGY]);
+  const NT_STABLE = new Set([...NT_FAMILY, LADDER_STRATEGY, TREBLE_STRATEGY, NT_COMBO_STRATEGY, ULTIMATE_STRATEGY]);
   function hasUnavailableLeg(row, clock) {
     return (row?.legs || []).some((leg) => {
       const kick = Number(leg?.kickMs) || 0;
@@ -1767,6 +1783,8 @@ export function createBanker(options = {}) {
       tableN: leg.tableN || null,
       tableSource: leg.tableSource || '',
       ...(leg.free === true ? { free: true, freeCap: leg.freeCap, score: leg.score } : {}),
+      ...(leg.highRisk ? { highRisk: true, highRiskWhy: leg.highRiskWhy || '' } : {}),
+      ...(Number(leg.rank) > 0 ? { rank: Number(leg.rank) } : {}),
     };
   }
 
@@ -2375,6 +2393,180 @@ export function createBanker(options = {}) {
     return n;
   }
 
+  // ---- Ultimate (Ra Strategies pool, rules v1) ---------------------------------------------
+  const ultimateStore = createUltimateStore(options.dir || process.env.ENGINE_DATA_DIR || join(process.cwd(), 'data', 'engine'), { now, log });
+  let ultimateTryAt = 0;
+
+  /**
+   * Re-check a parsed pool and plan the day's codes without booking anything.
+   * Ultimate's own rules (server/ultimate.mjs), then the shared league-table clash rule (top-5 v top-5,
+   * bottom-3 v bottom-3, only when the table is known), then the slip plan.
+   */
+  async function ultimatePlan(parsed, { clock = now(), tables: withTables = true } = {}) {
+    const catalogue = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
+    const cuts = ultimateStore.cuts();
+    const selected = selectPool(parsed, { now: clock, catalogue, cuts });
+    const tableRows = withTables && selected.kept.length ? await attachMissingTables(selected.kept) : [];
+    const tables = [...tableRows, ...catalogue, ...selected.kept];
+    const filtered = filterCodesLegs(selected.kept, { catalogue: tables, now: clock });
+    const keptKeys = new Set(filtered.legs.map((leg) => `${leg.eventId}|${leg.market}`));
+    const dropped = [...selected.dropped];
+    for (const row of filtered.standingDropped || []) {
+      const leg = row?.event || row;
+      dropped.push({ rank: leg.rank, eventId: leg.eventId, match: leg.match || `${leg.home} vs ${leg.away}`, label: leg.label, reason: `league table: ${row?.reason || 'top-5 v top-5 or bottom-3 v bottom-3'}` });
+    }
+    for (const leg of selected.kept) {
+      if (keptKeys.has(`${leg.eventId}|${leg.market}`)) continue;
+      if (dropped.some((row) => row.eventId === leg.eventId)) continue;
+      dropped.push({ rank: leg.rank, eventId: leg.eventId, match: leg.match, label: leg.label, reason: 'outside the shared Codes guard (price or table rule)' });
+    }
+    dropped.sort((a, b) => (a.rank || 0) - (b.rank || 0));
+    const usable = selected.kept.filter((leg) => keptKeys.has(`${leg.eventId}|${leg.market}`));
+    const groups = ultimateGroups(usable);
+    return {
+      day: parsed.meta.date,
+      meta: parsed.meta,
+      offered: (parsed.legs || []).length + (parsed.invalid || []).length,
+      usable: usable.length,
+      short: usable.length < ULT_SLIP_MIN,
+      cuts: { week: cuts.week, markets: cuts.markets, leagues: cuts.leagues },
+      dropped,
+      usableLegs: usable,
+      groups: groups.map((group) => ({
+        rung: group.rung,
+        label: group.label,
+        legs: group.legs.length,
+        totalOdds: productOdds(group.legs),
+        highRiskLegs: group.legs.filter((leg) => leg.highRisk).length,
+        events: group.legs.map((leg) => `${leg.rank}. ${leg.home} vs ${leg.away} · ${leg.label} @${leg.odds}${leg.highRisk ? ' · HIGH RISK' : ''}`),
+      })),
+    };
+  }
+
+  function ultimateCodes(day) {
+    return liveRowsForKey(slotKey(ULTIMATE_STRATEGY, 'daily', day))
+      .sort((a, b) => (Number(b.rung) > ULT_SLIP_RUNG) - (Number(a.rung) > ULT_SLIP_RUNG) || Number(a.rung) - Number(b.rung))
+      .map((row) => {
+        const part = partOf(row);
+        return {
+          label: part.label,
+          rung: part.rung,
+          code: row.code,
+          link: part.link,
+          legs: part.legCount,
+          totalOdds: part.totalOdds,
+          short: Boolean(part.short),
+          highRiskLegs: (row.legs || []).filter((leg) => leg.highRisk).length,
+          footballCode: part.footballCode || '',
+          footballLink: part.footballLink || '',
+          footballLegs: part.footballLegs || (part.footballCode ? part.legCount : 0),
+          status: part.status,
+          firstKick: part.firstKick,
+        };
+      });
+  }
+
+  /** Book (or keep) the day's Ultimate codes from the stored pool. */
+  async function ensureUltimate(day, opts = {}) {
+    if (!bookEnabled || !request) return { day, booked: false, reason: 'booking is switched off on this server' };
+    const pool = ultimateStore.readPool(day);
+    if (!pool) return { day, booked: false, reason: 'no pool stored for this day' };
+    const clock = now();
+    state.ready = true;
+    const plan = await ultimatePlan(pool, { clock });
+    logOnce(`[codes] ultimate ${day}: ${plan.offered} legs offered, ${plan.usable} usable${plan.short ? ' (SHORT day)' : ''}, ${plan.groups.length} codes planned`);
+    for (const row of plan.dropped.slice(0, 120)) logOnce(`[codes] ultimate ${day} drop #${row.rank} ${row.match || row.eventId} [${row.label}]: ${row.reason}`);
+    ultimateStore.setDay(day, { state: 'booking', usable: plan.usable, short: plan.short, offered: plan.offered, dropped: plan.dropped.length, planned: plan.groups.map((group) => `${group.label} (${group.legs})`) });
+    try {
+      await commitLadder({
+        strategy: ULTIMATE_STRATEGY,
+        groupsOf: ultimateGroups,
+        independent: true,
+        id: day,
+        ranked: plan.usableLegs,
+        emptyClosest: { match: strategyById(ULTIMATE_STRATEGY)?.name || ULTIMATE_STRATEGY, reason: plan.usable ? `only ${plan.usable} legs passed the Ultimate rules (minimum 5)` : 'no leg in the pool passed the Ultimate rules' },
+        force: Boolean(opts.force),
+        confirmEmpty: true,
+      });
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      ultimateStore.setDay(day, { state: 'error', error: why });
+      ultimateStore.note(`${day}: booking failed (${why})`);
+      return { day, booked: false, reason: why, plan };
+    }
+    syncResults();
+    save();
+    const codes = ultimateCodes(day);
+    const planned = plan.groups.length;
+    const status = codes.length >= planned ? 'booked' : codes.length ? 'partial' : 'none';
+    ultimateStore.setDay(day, { state: status, error: '', codes: codes.map((row) => `${row.label} ${row.code} (${row.legs})`) });
+    ultimateStore.note(`${day}: ${status}: ${codes.map((row) => `${row.label} ${row.code} ${row.legs} legs`).join(', ') || 'no code'} (${plan.usable} usable of ${plan.offered})`);
+    return { day, booked: codes.length > 0, state: status, planned, codes, plan };
+  }
+
+  /** Remove a day's pool and retire its unstarted Ultimate codes (used to clean up a test pool). */
+  function dropUltimate(day) {
+    const key = slotKey(ULTIMATE_STRATEGY, 'daily', day);
+    const clock = now();
+    const kept = [];
+    const retired = [];
+    for (const row of liveRowsForKey(key)) {
+      if (slipHasStarted(row, clock)) { kept.push(row.code); continue; }
+      retireRow(key, ULTIMATE_STRATEGY, row);
+      retired.push(row.code);
+    }
+    state.order[key] = kept;
+    const removed = ultimateStore.deletePool(day);
+    save();
+    ultimateStore.note(`${day}: pool removed${retired.length ? `, retired ${retired.join(', ')}` : ''}${kept.length ? `, kept started ${kept.join(', ')}` : ''}`);
+    return { day, removed, retired, kept };
+  }
+
+  function ultimateStatus(day) {
+    const pool = ultimateStore.readPool(day);
+    return {
+      day,
+      pool: pool ? { meta: pool.meta, legs: pool.legs.length, invalid: (pool.invalid || []).length, receivedAt: pool.receivedAt } : null,
+      booking: ultimateStore.dayStatus(day),
+      codes: ultimateCodes(day),
+      cuts: ultimateStore.cuts(),
+      log: ultimateStore.readStatus().log.slice(0, 20),
+    };
+  }
+
+  /** Settled Ultimate legs feed the weekly bucket cut (one per day + match + market). */
+  function syncUltimateHits() {
+    const rows = [];
+    for (const row of Object.values(state.codes || {})) {
+      if (row?.strategy !== ULTIMATE_STRATEGY || !row.day) continue;
+      for (const leg of row.legs || []) {
+        const status = leg.gradeStatus || 'open';
+        if (status === 'open') continue;
+        rows.push({ key: `${row.day}|${leg.eventId}|${leg.grade || leg.market || leg.marketId}`, day: row.day, market: leg.grade || leg.market || '', league: leg.league || '', status });
+      }
+    }
+    if (rows.length) ultimateStore.addHits(rows);
+  }
+
+  /** Each tick: book today's pool once it arrives, and re-book only when an unstarted leg became unavailable. */
+  async function ultimateTick(clock) {
+    const day = isoDay(clock);
+    syncUltimateHits();
+    if (!ultimateStore.hasPool(day)) return;
+    const live = liveRowsForKey(slotKey(ULTIMATE_STRATEGY, 'daily', day));
+    if (live.length && stableDay(ULTIMATE_STRATEGY, live, clock, false)) return;
+    // Nothing booked yet (or a code went bad): try at most every 10 minutes, so a refused booking does not hammer SportyBet.
+    if (clock - ultimateTryAt < 10 * 60 * 1000) return;
+    ultimateTryAt = clock;
+    await queuedUltimate(day);
+  }
+  let ultimateLock = Promise.resolve();
+  function queuedUltimate(day, opts = {}) {
+    const run = ultimateLock.then(() => ensureUltimate(day, opts), () => ensureUltimate(day, opts));
+    ultimateLock = run.then(() => {}, () => {});
+    return run;
+  }
+
   async function tick() {
     if (busy || !request) return view();
     busy = true;
@@ -2449,6 +2641,11 @@ export function createBanker(options = {}) {
       if (nextDaily && nextDaily !== isoDay(clock)) await queuedMasterSlips(nextDaily);
       await rebookDrifted();
       await rebookDuplicateEvents();
+      try {
+        await ultimateTick(now());
+      } catch (error) {
+        log.error?.(`[codes] ultimate: ${error instanceof Error ? error.message : error}`);
+      }
       if (options.results?.settle) await options.results.settle();
       pullGrades();
       syncResults();
@@ -2499,5 +2696,5 @@ export function createBanker(options = {}) {
     save();
   }
 
-  return { refreshGrades, lateReads, nerdyStatus: () => (nerdyFeed ? nerdyFeed.status() : null), view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, ensureExtraStrategies: queuedExtraStrategies, ensureMasterSlips: queuedMasterSlips, drain, file, get state() { return state; } };
+  return { ultimate: { plan: ultimatePlan, book: queuedUltimate, drop: dropUltimate, status: ultimateStatus, store: ultimateStore }, refreshGrades, lateReads, nerdyStatus: () => (nerdyFeed ? nerdyFeed.status() : null), view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, ensureExtraStrategies: queuedExtraStrategies, ensureMasterSlips: queuedMasterSlips, drain, file, get state() { return state; } };
 }
