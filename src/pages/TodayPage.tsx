@@ -18,12 +18,15 @@ import { fetchResults, type ResultsView } from '../lib/results';
 import { attachGradedPicks, pastDayEmpty } from '../lib/pastDay';
 import { useStore } from '../state/store';
 import type { Match } from '../types';
+import { isIosStoreBuild } from '../lib/storeBuild';
 
 type PromoCard = { id: string; title: string; image: string; banner?: string; route: string; matchId: string };
 
 const PROMOS_URL = 'https://api.betspapa.com/api/promos';
 
 async function loadPromos(): Promise<{ promos?: PromoCard[] }> {
+  // App Store build: promo flyers can carry partner art, so they stay off on iOS (HANDOFF §3a review gates).
+  if (isIosStoreBuild()) return { promos: [] };
   if (isNativeApp()) {
     const response = await CapacitorHttp.request(nativeRequestOptions('GET', PROMOS_URL, { connectMs: 12_000, readMs: 15_000 }));
     if (response.status < 200 || response.status >= 300) return { promos: [] };
