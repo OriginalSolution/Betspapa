@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { hideTestBanner, placeTestBanner, adsOnAndroid } from '../lib/ads';
-import { PRO_UI_ENABLED } from '../lib/proFlag';
+import { ADS_ENABLED } from '../lib/proFlag';
 
 /** A small banner under the live list, never beside a Copy button. Android loads Google's test unit. Nothing pops up. */
 export function AdSlot() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!PRO_UI_ENABLED || !adsOnAndroid()) return;
+    if (!ADS_ENABLED || !adsOnAndroid()) return;
     const node = ref.current;
     if (!node) return;
     let stop = false;
@@ -29,6 +29,6 @@ export function AdSlot() {
       void hideTestBanner();
     };
   }, []);
-  if (!PRO_UI_ENABLED) return null;
+  if (!ADS_ENABLED) return null;
   return <div className="ad-slot ad-banner" ref={ref} role="complementary" aria-label="Advertisement" />;
 }

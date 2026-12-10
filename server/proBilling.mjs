@@ -14,7 +14,14 @@ export const PACKAGE_ENV = 'GOOGLE_PLAY_PACKAGE_NAME';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
-const ACTIVE = new Set(['SUBSCRIPTION_STATE_ACTIVE', 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD']);
+/** Paid up and renewing. */
+const ACTIVE = 'SUBSCRIPTION_STATE_ACTIVE';
+/** A renewal payment failed. Google keeps access on for the grace period, so the user keeps Pro. */
+const GRACE = 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD';
+/** The user cancelled. The period they already paid for runs to expiryTime, so Pro stays until then. */
+const CANCELED = 'SUBSCRIPTION_STATE_CANCELED';
+/** While in grace the line item may still show the old end date. Ask again within this long. */
+const GRACE_RECHECK_MS = 6 * 60 * 60 * 1000;
 
 export function emptyBook() {
   return { version: 1, items: {} };
@@ -105,6 +112,15 @@ export function playJwt(account, nowSec = Math.floor(Date.now() / 1000)) {
   return `${header}.${claim}.${signer.sign(account.private_key).toString('base64url')}`;
 }
 
+/** Never includes the key. Render logs show which step failed. */
+function note(message) {
+  try {
+    console.warn(`[pro] ${message}`);
+  } catch {
+    /* logging must not break a purchase check */
+  }
+}
+
 async function accessToken(account, fetchImpl) {
   const assertion = playJwt(account);
   const body = new URLSearchParams({
@@ -116,7 +132,10 @@ async function accessToken(account, fetchImpl) {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
   });
-  if (!response.ok) return '';
+  if (!response.ok) {
+    note(`Google refused the service-account sign-in (HTTP ${response.status}).`);
+    return '';
+  }
   const json = await response.json();
   return typeof json.access_token === 'string' ? json.access_token : '';
 }
@@ -127,8 +146,11 @@ export function readSubscription(payload, productId, nowMs = Date.now()) {
   const line = items.find((item) => item?.productId === productId) || null;
   if (!line) return { entitled: false, reason: 'product' };
   const expiryMs = Date.parse(line.expiryTime || '');
-  if (!ACTIVE.has(state) || !Number.isFinite(expiryMs) || expiryMs <= nowMs) return { entitled: false, reason: 'inactive', expiryMs: Number.isFinite(expiryMs) ? expiryMs : 0, state };
-  return { entitled: true, expiryMs, state };
+  const known = Number.isFinite(expiryMs) ? expiryMs : 0;
+  if (state === GRACE) return { entitled: true, expiryMs: Math.max(known, nowMs + GRACE_RECHECK_MS), state };
+  if ((state === ACTIVE || state === CANCELED) && known > nowMs) return { entitled: true, expiryMs: known, state };
+  // EXPIRED, ON_HOLD, PAUSED, PENDING and a plan whose end date has passed carry no access.
+  return { entitled: false, reason: 'inactive', expiryMs: known, state };
 }
 
 export async function verifyPlayPurchase({ productId, purchaseToken, env = process.env, fetchImpl = fetch, nowMs = Date.now() }) {
@@ -140,10 +162,18 @@ export async function verifyPlayPurchase({ productId, purchaseToken, env = proce
   if (!account) return { status: 503, body: { entitled: false, error: 'Play billing is not configured.' } };
   const packageName = String(env[PACKAGE_ENV] || PACKAGE_NAME);
   const token = await accessToken(account, fetchImpl);
-  if (!token) return { status: 502, body: { entitled: false, error: 'Play did not confirm this purchase.' } };
+  if (!token) return { status: 502, body: { entitled: false, error: 'Play billing could not check this purchase right now. Try again later.', retry: true } };
   const url = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(packageName)}/purchases/subscriptionsv2/tokens/${encodeURIComponent(purchaseToken)}`;
   const response = await fetchImpl(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
-  if (!response.ok) return { status: 402, body: { entitled: false, error: 'Play did not confirm this purchase.' } };
+  if (!response.ok) {
+    // 400, 404 and 410 mean Google does not know this token: an invalid or expired purchase.
+    // 401 and 403 mean the service account is not allowed yet, which is our configuration, not the buyer's fault.
+    if (response.status === 401 || response.status === 403 || response.status >= 500 || response.status === 429) {
+      note(`Google Play refused the purchase lookup (HTTP ${response.status}). Check the service account's Play permissions.`);
+      return { status: 502, body: { entitled: false, error: 'Play billing could not check this purchase right now. Try again later.', retry: true } };
+    }
+    return { status: 402, body: { entitled: false, error: 'Invalid purchase. Play did not confirm it.' } };
+  }
   const decision = readSubscription(await response.json(), productId, nowMs);
   if (!decision.entitled) return { status: 402, body: { entitled: false, productId } };
   return { status: 200, body: { entitled: true, productId, expiryMs: decision.expiryMs }, store: { token: purchaseToken, productId, expiryMs: decision.expiryMs, state: decision.state } };

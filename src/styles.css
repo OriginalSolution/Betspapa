@@ -3637,6 +3637,9 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 }
 .pro-prices p { margin: 0 0 6px; font-size: 20px; font-weight: 750; letter-spacing: -0.03em; }
 .pro-prices .btn { margin-top: 8px; width: 100%; }
+/* Fine print under the plans reads as fine print, not as another price. */
+.pro-prices p.pro-note { margin: 10px 0 0; font-size: 13px; font-weight: 400; letter-spacing: 0; line-height: 1.45; color: var(--muted); }
+.pro-prices p.pro-note a { font-weight: 750; }
 
 /* Team names wrap on spaces. A word that does not fit is ellipsized, never split. */
 .fixture-side strong, .side-name {
