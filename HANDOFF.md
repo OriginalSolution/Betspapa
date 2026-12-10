@@ -452,6 +452,26 @@ The BTTS, 1X2 lowest-odds and Double-chance combo codes from the morning were no
 
 **Known limits.** Sportradar refuses Render for many calls (lineups `squads 403` in the 10 Dec logs), so team history on the server can be thinner than Ra's (which read `stats_team_lastx` and `stats_team_versus` directly); H2H is often missing. On a thin board the pool is small: on the 10 Dec afternoon board (81 fixtures left) a box dry run found 10 qualifiers at about 9 combined odds, so neither strategy had a code that day.
 
+### 5.7 Push alerts: why they kept breaking, and the guard rails (10 Dec 2026, PR "Push reliability")
+
+**Pipeline.** `startPushWatch` (server/push.mjs, started from server/index.mjs) polls SportyBet `liveOrPrematchEvents` every 25 s, diffs scores against `push-baseline.json`, and sends data-only high-priority FCM messages to the phones that follow the match, team, trend or slip. Tokens, follows and sent ids live in `devices.json` on the Render disk (`/var/data`, persistent; `.bak` copy kept). The Play build has no on-phone watcher (dropped 26 Nov, `f71b418`), so FCM is the only path.
+
+**Why it keeps coming back (root causes found 10 Dec 2026).**
+1. **Same IP as everything else.** The watcher, the fixture engine, booking and read-backs all leave from one Render IP. SportyBet answers `bizCode 19411 "Rate limit exceeded... Constantly refreshing will result in a longer timeout"` (the same wall the booking code hits after every redeploy). The watcher kept polling every 25 s through the ban, so the ban lasted, and most polls on 10 Dec failed with "In-play scores were not a list". Sportradar `match_info` also 403s the Render IP (see §0).
+2. **Gaps longer than 8 minutes were silently dropped.** A baseline older than 8 min was re-seeded without alerts, so every long feed gap, OOM restart (2 GiB limit, five on 10 Dec) or deploy (every merge redeploys; four on 10 Dec) lost the goals in between.
+3. **No evidence.** Nothing recorded what FCM answered per phone, `/api/health` said "Live feed is current" from the last single read, and the app does not report whether the phone allows notifications. Each fix was blind, so the next failure looked new.
+4. **Data-only FCM on HyperOS.** Data messages are delivered to the app only when the OS lets it start; HyperOS "autostart" / battery limits and swipe-away force-stops drop them. A notification-type message is shown by Google Play services without the app. Switching needs a UI decision (the Red Ticker card is drawn by the app) and an app build, so it is **not** done yet; see the owner options in the 10 Dec report.
+
+**What changed (server only, no app build).**
+- A rate-limited read (`bizCode 19411`) is named, skips the curl fallback, and pauses polling 30 s, 60 s, 120 s, then 180 s while it lasts. A recovery line is logged with the outage length.
+- `BASELINE_MAX_AGE_MS` is 30 min (was 8). A gap over 90 s still diffs; the caught-up alerts carry `sentAt` = the last good read, so the phone files late ones in Alerts without ringing. After a restart the baseline age comes from the file's mtime.
+- `createDeliveryLedger` writes `push-ledger.json` (last 400 attempts: phone tail, alert id, kind, `accepted` / `dead-token` / `error`, HTTP status, FCM message id).
+- `GET /api/admin/push-diagnostics` (admin session): process uptime, feed health (last good read, rate-limit flag, failures in the last hour), send counters, every registered phone by token tail (country, version, last seen, follow / team / trend / slip counts, last delivery) and the last 100 ledger rows. It never returns a token.
+- Health check `push` now says **"Alerts are blind: no good live-feed read for N min"** at 10 min, and fails when more than half of the last hour's reads failed, so `/api/health` shows `guardian: attention`.
+- Still true: `POST /api/admin/push-test` (admin session) sends one test push to a phone by token tail and logs FCM's answer.
+
+**Standing rules.** Do not raise the poll rate. Do not add another SportyBet caller without going through the shared catalogue limits. Before any alert change, read `/api/admin/push-diagnostics` first: if `feed.rateLimited` is true the fault is the IP, not the code. Owner-facing options (a second egress IP or a paid live feed, a worker split, notification-type messages) are in the 10 Dec report and need the owner's yes to spend.
+
 ## 6. Owner standing rules
 
 These rules apply to **picks, trends, slips, and every Codes strategy except the NerdyTips family (S28–S34) and 80% Sure / 100-odds Sure (S35–S36, own rules in §5.6)**. For S28–S34 the owner’s only standing rule is the top-5 v top-5 / bottom-3 v bottom-3 exclusion; everything else in that family comes from the league-index research in §5.4. He will say when to add other standing rules to those codes.
