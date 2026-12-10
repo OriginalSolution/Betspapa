@@ -309,6 +309,10 @@ export function evaluateChecks(input = {}) {
     const blindMin = Number.isFinite(lastOk) ? Math.round((now - lastOk) / 60000) : Number.isFinite(up) ? Math.round((now - up) / 60000) : 0;
     const failRate = feed.reads1h >= 10 ? feed.failed1h / feed.reads1h : 0;
     pushMessage += ` Live reads last hour: ${feed.reads1h - feed.failed1h} of ${feed.reads1h} ok.`;
+    const fb = Date.parse(feed.fallbackOkAt || '');
+    if (Number.isFinite(fb) && now - fb < 120_000 && feedOk === false) {
+      pushMessage += ' Tracked matches are being followed through the Livescore fallback.';
+    }
     if (blindMin >= 10) {
       pushOk = false;
       pushMessage = `Alerts are blind: no good live-feed read for ${blindMin} min.${feed.rateLimited ? ' SportyBet is rate-limiting the server (19411).' : ''} ${pushMessage}`;
