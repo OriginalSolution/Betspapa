@@ -276,3 +276,22 @@ test('the results store keeps the Football.com code beside the SportyBet code, a
   assert.equal(row.footballLegs, 27);
   assert.deepEqual(row.footballMissing, ['Mudhar vs Al Taraji']);
 });
+
+test('SportyBet lookups rotate through a backlog instead of asking the same unlisted matches every pass', async () => {
+  const clock = { value: KICK + 4 * 3600_000 };
+  const asked = [];
+  const fetchImpl = async (url) => {
+    const found = String(url).match(/sr%3Amatch%3A(\d+)/);
+    if (found && String(url).includes('sportybet.com')) {
+      asked.push(Number(found[1]));
+      return { ok: true, status: 200, json: async () => ({ data: { matchStatus: 'Not start' } }) };
+    }
+    return { ok: false, status: 500, json: async () => ({}) };
+  };
+  const resolver = createScoreResolver({ fetchImpl, now: () => clock.value, log: { error() {} }, sportybetLookups: 2 });
+  const matches = [1, 2, 3, 4].map((id) => ({ id, home: `H${id}`, away: `A${id}`, kickMs: KICK }));
+  await resolver.resolveMany(matches);
+  clock.value += 10 * 60_000;
+  await resolver.resolveMany(matches);
+  assert.deepEqual(asked.sort(), [1, 2, 3, 4]);
+});
