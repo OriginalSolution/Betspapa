@@ -2,6 +2,7 @@ import { registerPlugin } from '@capacitor/core';
 import { apiUrl } from './apiJson';
 import { isNativeApp, nativeRequestOptions, readJsonBody } from './nativeHttp';
 import { CapacitorHttp } from '@capacitor/core';
+import { isAndroidNative } from './platform';
 import { PRO_PRODUCTS, saveEntitlement, type ProEntitlement, type ProProductId } from './proAccess';
 
 type NativeProduct = { id: string; price: string };
@@ -22,8 +23,9 @@ export function fallbackPlans(): PlanPrice[] {
   return PRO_PRODUCTS.map((item) => ({ id: item.id, period: item.period, price: item.fallback, fromPlay: false }));
 }
 
+/** Google Play Billing exists only in the Android shell. iOS must use Apple in-app purchase. */
 export function isAndroidApp(): boolean {
-  return isNativeApp();
+  return isNativeApp() && isAndroidNative();
 }
 
 async function postVerify(productId: string, purchaseToken: string): Promise<ProEntitlement | null> {

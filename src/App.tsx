@@ -170,6 +170,11 @@ export function App() {
     }>('Watch');
     const follow = (open: OpenTarget | null | undefined) => {
       if (!alive || !open) return;
+      // An in-app path (iOS betspapa://open?route=/codes links). Only our own routes, never an outside URL.
+      if (open.route && /^\/[a-z0-9/_-]*$/i.test(open.route) && !open.matchId) {
+        navigate(open.route);
+        return;
+      }
       if (open.route === 'slip') {
         navigate(open.trendId ? `/slips?slip=${encodeURIComponent(open.trendId)}` : '/slips');
         return;

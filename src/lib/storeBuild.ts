@@ -1,6 +1,14 @@
-/** The Play AAB sets VITE_STORE_BUILD=play. The website and the sideload APK do not. */
+/**
+ * Store-safe copy: the Play AAB sets VITE_STORE_BUILD=play and the App Store build sets ios.
+ * Both hide bookmaker names, logos, links and Load. The website and the sideload APK do not set it.
+ */
 export function isPlayStoreBuild(value: string | undefined = import.meta.env.VITE_STORE_BUILD): boolean {
-  return value === 'play';
+  return value === 'play' || value === 'ios';
+}
+
+/** The App Store (iOS) build. Extra iOS-only review gates key off this (HANDOFF §3a). */
+export function isIosStoreBuild(value: string | undefined = import.meta.env.VITE_STORE_BUILD): boolean {
+  return value === 'ios';
 }
 
 const BOOKMAKER_URL = /https?:\/\/(?:www\.)?(?:sportybet\.com|football\.com|msport\.com|betika\.com|betpawa\.com(?:\.gh)?)(?:\/[^\s]*)?/gi;

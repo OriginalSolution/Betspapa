@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { expandAlias, looseKey, teamSlug } from '../src/lib/crestMatch.mjs';
 import { loadCatalog } from './crestResolve.mjs';
 import { createLivescoreReader, reconcileAfterFallback, refreshFromLivescore } from './liveFallback.mjs';
+import { looksLikeApnsToken, sendApns } from './apns.mjs';
 import { crestStore } from './crestStore.mjs';
 import { isDummyId, isSimulated } from './upcoming.mjs';
 import {
@@ -216,6 +217,7 @@ export function messageFor(note, device) {
     sentAt: String(note.sentAt || Date.now()),
   };
   return {
+    ...(device.platform === 'ios' ? { platform: 'ios' } : {}),
     message: {
       token: device.token,
       android: {
@@ -1050,6 +1052,8 @@ export function acceptDevice(body) {
         bankerCodes: Array.isArray(settings.bankerCodes) ? settings.bankerCodes.filter((id) => typeof id === 'string').slice(0, 32) : [],
       },
       appVersion: cleanVersion(body?.appVersion),
+      // The iOS app registers an APNs device token and says so. Everything else is Android FCM.
+      platform: body?.platform === 'ios' && looksLikeApnsToken(token) ? 'ios' : 'android',
       builderSlip: null,
       builderSlips: null,
       slipBells: slipBellsFrom(body) || [],
@@ -1230,6 +1234,8 @@ export function tokenIsDead(status, body) {
 }
 
 export async function sendMessage(account, payload) {
+  // iOS phones get a visible alert straight from APNs (server/apns.mjs); FCM stays Android-only.
+  if (payload?.platform === 'ios') return sendApns(payload);
   const token = await googleToken(account);
   const response = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
     method: 'POST',
