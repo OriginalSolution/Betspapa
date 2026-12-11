@@ -7,6 +7,7 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { spawn } from 'node:child_process';
 import { gradePick, matchNumber, finalScore, halfScore, voidReason } from './results.mjs';
 import { bankerNeedsTimeline, gradeBanker, timelineEvents } from './bankerGrade.mjs';
 
@@ -136,13 +137,29 @@ export function badLuckFlags(events) {
   return flags;
 }
 
-async function getJson(fetchImpl, url) {
+/** Sportradar answers 403 to the VPS address; the same read goes through the box's WARP SOCKS proxy (read-only use of Sheba's warp-proxy). */
+export const DEFAULT_SOCKS = 'socks5h://127.0.0.1:41080';
+
+function curlJson(url, socks) {
+  return new Promise((resolve) => {
+    const child = spawn('curl', ['-sS', '-m', '25', '-x', socks, '-H', 'Accept: application/json', '-A', 'Mozilla/5.0', url], { stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    child.stdout.on('data', (buf) => { out += buf; });
+    child.on('error', () => resolve(null));
+    child.on('close', () => {
+      try { resolve(JSON.parse(out)); } catch { resolve(null); }
+    });
+  });
+}
+
+async function getJson(fetchImpl, url, socks = '') {
   try {
-    const response = await fetchImpl(url, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' } });
-    if (!response.ok) return null;
-    return await response.json();
-  } catch {
+    const response = await fetchImpl(url, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; Betspapa results)' } });
+    if (response.ok) return await response.json();
+    if ((response.status === 403 || response.status === 429) && socks) return await curlJson(url, socks);
     return null;
+  } catch {
+    return socks ? await curlJson(url, socks) : null;
   }
 }
 
@@ -160,7 +177,7 @@ export function gradeLeg(leg, match, timeline) {
  * Settle every logged code whose games are over and that is not in results.jsonl yet. Appends one 'leg' row per leg and one
  * 'code' row per code. A code with a leg still open is retried next run (given up after 72 h and recorded as unsettled).
  */
-export async function settleBooked({ dataDir, fetchImpl = fetch, now = () => Date.now(), day = '' }) {
+export async function settleBooked({ dataDir, fetchImpl = fetch, now = () => Date.now(), day = '', socks = '' }) {
   ensureDir(dataDir);
   const doneFile = learnPath(dataDir, RESULTS_INDEX);
   const done = readKeys(doneFile);
@@ -172,7 +189,7 @@ export async function settleBooked({ dataDir, fetchImpl = fetch, now = () => Dat
     const id = matchNumber(leg.eventId);
     if (id == null) return null;
     if (!matches.has(id)) {
-      const body = await getJson(fetchImpl, INFO_URL(id));
+      const body = await getJson(fetchImpl, INFO_URL(id), socks);
       matches.set(id, body?.doc?.[0]?.data?.match || null);
     }
     return matches.get(id);
@@ -180,7 +197,7 @@ export async function settleBooked({ dataDir, fetchImpl = fetch, now = () => Dat
   const timelineOf = async (leg) => {
     const id = matchNumber(leg.eventId);
     if (id == null) return null;
-    if (!timelines.has(id)) timelines.set(id, timelineEvents(await getJson(fetchImpl, TIMELINE_URL(id))));
+    if (!timelines.has(id)) timelines.set(id, timelineEvents(await getJson(fetchImpl, TIMELINE_URL(id), socks)));
     return timelines.get(id);
   };
   const out = [];
