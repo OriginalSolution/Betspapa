@@ -13,7 +13,8 @@
  *    Cloudflare WARP SOCKS5 proxy (pm2 app `warp-proxy`, owned by the Sheba project, never touched here) using
  *    curl, so SportyBet sees a WARP IP and not the VPS IP. HOST=127.0.0.1 keeps it loopback-only.
  * Gentle on purpose: identical reads within a few seconds share one upstream call, and after a 19411 the
- * relay stops asking SportyBet for a short cool-down and just replays the limited answer.
+ * relay stops asking SportyBet for a short cool-down. While limited it replays the last good answer for up to
+ * 90 s (header x-relay-stale: 1), so a short throttle costs the watcher a slightly late score, not a failed read.
  */
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
@@ -61,16 +62,22 @@ export function socksFetch(socks, { curl = 'curl', exec = execFile } = {}) {
     });
 }
 
-export function createRelay({ key = process.env.RELAY_KEY, fetchImpl = fetch, shareMs = 8_000, coolMs = 20_000, now = Date.now } = {}) {
-  const stats = { reads: 0, upstream: 0, ok: 0, limited: 0, failed: 0, since: new Date().toISOString() };
+export function createRelay({ key = process.env.RELAY_KEY, fetchImpl = fetch, shareMs = 8_000, coolMs = 20_000, staleMs = 90_000, now = Date.now } = {}) {
+  const stats = { reads: 0, upstream: 0, ok: 0, limited: 0, stale: 0, failed: 0, since: new Date().toISOString() };
   const shared = new Map(); // upstream URL -> { at, promise|result }
   let coolUntil = 0;
   let lastLimited = null;
+  const lastGood = new Map(); // upstream URL -> { at, out }: newest real answer, replayed (marked stale) while SportyBet limits the relay IP
+  const staleFor = (target, limitedOut) => {
+    const good = lastGood.get(target);
+    if (good && now() - good.at < staleMs) { stats.stale += 1; return { ...good.out, stale: true }; }
+    return limitedOut;
+  };
   /** One upstream read, shared between callers asking within shareMs; honours the 19411 cool-down. */
   async function read(target) {
     const hit = shared.get(target);
     if (hit && now() - hit.at < shareMs) return hit.result;
-    if (now() < coolUntil && lastLimited) return lastLimited;
+    if (now() < coolUntil && lastLimited) return staleFor(target, lastLimited);
     const result = (async () => {
       stats.upstream += 1;
       const upstream = await fetchImpl(target, { headers: HEADERS, signal: AbortSignal.timeout(30_000) });
@@ -80,7 +87,8 @@ export function createRelay({ key = process.env.RELAY_KEY, fetchImpl = fetch, sh
       else if (upstream.ok) stats.ok += 1;
       else stats.failed += 1;
       const out = { status: upstream.status, type: upstream.headers.get('content-type') || 'application/json', body, limited: upstream.ok && limited };
-      if (out.limited) { coolUntil = now() + coolMs; lastLimited = out; shared.delete(target); }
+      if (out.limited) { coolUntil = now() + coolMs; lastLimited = out; shared.delete(target); return staleFor(target, out); }
+      if (upstream.ok) lastGood.set(target, { at: now(), out });
       return out;
     })();
     shared.set(target, { at: now(), result });
@@ -114,7 +122,7 @@ export function createRelay({ key = process.env.RELAY_KEY, fetchImpl = fetch, sh
     stats.reads += 1;
     try {
       const out = await read(target);
-      res.writeHead(out.status, { 'content-type': out.type, 'x-relay': '1' });
+      res.writeHead(out.status, { 'content-type': out.type, 'x-relay': '1', ...(out.stale ? { 'x-relay-stale': '1' } : {}) });
       res.end(out.body);
     } catch (error) {
       stats.failed += 1;
@@ -139,8 +147,8 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   relay.listen(port, host, () => console.log(`[relay] listening on ${host || '*'}:${port} egress=${socks ? `socks5 ${socks}` : 'direct'}`));
   // One line a minute (only when something changed) so the pm2 log shows how the relay is doing.
   setInterval(() => {
-    const { reads, upstream, ok, limited, failed } = relay.stats;
-    const line = `reads=${reads} upstream=${upstream} ok=${ok} limited=${limited} failed=${failed}`;
+    const { reads, upstream, ok, limited, stale, failed } = relay.stats;
+    const line = `reads=${reads} upstream=${upstream} ok=${ok} limited=${limited} stale=${stale} failed=${failed}`;
     if (line !== lastLine) console.log(`[relay] ${new Date().toISOString()} ${line}`);
     lastLine = line;
   }, 60_000).unref();

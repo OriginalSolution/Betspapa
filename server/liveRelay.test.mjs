@@ -161,3 +161,27 @@ test('socksFetch hands curl the proxy, headers and URL and reads status from the
   assert.ok(seen[1].includes('--socks5-hostname') && seen[1].includes('127.0.0.1:41080') && seen[1].includes('Accept: application/json'));
   assert.equal(seen[1].at(-1), 'https://x.example/p');
 });
+
+test('relay replays the last good answer (stale, for at most 90 s) while SportyBet limits it', async () => {
+  let body = '{"bizCode":10000,"data":[1]}';
+  let clock = 1000;
+  const server = createRelay({ key: 'k', shareMs: 1000, coolMs: 20000, staleMs: 90000, now: () => clock,
+    fetchImpl: async () => ({ ok: true, status: 200, headers: new Headers(), text: async () => body }) });
+  await new Promise((resolve) => server.listen(0, resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const get = () => fetch(`${base}/live`, { headers: { 'x-relay-key': 'k' } });
+  try {
+    assert.match(await (await get()).text(), /10000/);
+    clock += 5000;
+    body = '{"bizCode":19411,"message":"limited"}';
+    const stale = await get();
+    assert.equal(stale.headers.get('x-relay-stale'), '1');
+    assert.match(await stale.text(), /10000/);
+    clock += 30000;
+    assert.match(await (await get()).text(), /10000/, 'still inside 90 s, replayed during the cool-down end');
+    clock += 100000;
+    assert.match(await (await get()).text(), /19411/, 'too old: the limited answer goes through');
+  } finally {
+    server.close();
+  }
+});
