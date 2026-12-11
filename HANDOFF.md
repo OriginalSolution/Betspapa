@@ -152,6 +152,14 @@ SportyBet from the VPS IP: a plain fetch of `www.sportybet.com/api/gh/factsCente
 | Monitor | `.github/workflows/monitor.yml` | Every 3 hours. Public URL checks. |
 | AI fixer | `.github/workflows/ai-fixer.yml` | Guardian dispatch, a failed CI run on `main`, or a manual run. Opens a PR and merges only when checks pass. It does not publish a release, push a tag, or touch keystores. |
 
+### 2c. Native app on the VPS API, 0.4.63 (11 Dec 2026, about 07:10 GMT)
+
+- **Owner report 07:03 GMT:** "Its not leading" (the app is not loading) and "update the app" for the new NerdyTips cards (S37 Best ≤1.45, S38-S52 by market).
+- **Server check (from the VPS, nginx access log):** `api.betspapa.com` resolves to 46.202.189.18 only (no AAAA, no CNAME; checked on dns.google and Cloudflare DoH). Every startup call the app makes (`/api/health`, `/api/codes`, `/api/engine?view=app`, `/api/promos`, `/api/live`, `/api/lineups`, `/api/fixtures`, `/api/sportybet/upcoming`, `POST /api/devices`) answers 200 with the app's own User-Agent and with `Origin: https://localhost`. The native app does not send Origin at all (CapacitorHttp, `src/lib/nativeHttp.ts`), so CORS does not apply. Crests load with `Referer: https://localhost/`. The owner's Fold (SM-F956U1, IP 154.161.48.229) ran the installed app against the VPS at 04:31-04:33 GMT with every call 200. No app request from his phone reached nginx between 04:33 and 07:10 GMT; nginx `error.log` is empty.
+- **No Render URL in the app.** The bundle only uses `https://api.betspapa.com` (`src/lib/apiJson.ts` `API_ORIGIN`, `devicePush.ts`, `engineSlips.ts`, `TodayPage.tsx`). There is no live-update/OTA plugin. The Codes tab renders whatever `/api/codes` sends, so the S37-S52 cards already reach the installed 0.4.62; the bundled `src/lib/ntMarkets.ts` only names their alert switches in Settings.
+- **0.4.63 (vc86):** version bump (`build.gradle`, `appVersion.ts`, iOS `MARKETING_VERSION`) so the sideload APK carries `ntMarkets.ts` and the Settings switches for S37-S52. `TabsQcTest` now also opens `/codes?tab=daily`, scrolls to the first S37-S52 card, photographs it as `<flavor>-<profile>-codes-daily-nerdy.png`, and fails if no S37-S52 card is there.
+- **QC of the installed build:** `native-qc.yml` dispatched on branch `qc/0462-on-vps` (= `af41eca`, the 0.4.62 source) against the VPS API.
+
 ## 3. Android and Play
 
 Package `com.betspapa.scores`. Play internal testing and the production-review release are both **0.4.60**, versionCode **83**, uploaded 3 Dec 2026. That build has no AdMob and no Play Billing. The earlier internal artifacts (0.4.42 vc65, then 0.4.57 vc80) were replaced; see §11. A GitHub sideload release of 0.4.60 has not been cut.

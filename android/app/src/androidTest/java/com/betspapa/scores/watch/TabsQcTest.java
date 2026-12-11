@@ -81,6 +81,24 @@ public class TabsQcTest {
                 }
                 if (count < 3) problems.append("codes tab shows ").append(count).append(" strategy cards; ");
             }
+            if ("codes".equals(tab[0])) {
+                // 0.4.63: the Daily view must show the NerdyTips Best (S37) and by-market (S38-S52) cards from the server.
+                jsText(activity, "window.location.assign('/codes?tab=daily')");
+                String nerdy = "";
+                long nerdyDeadline = System.currentTimeMillis() + 75000L;
+                while (System.currentTimeMillis() < nerdyDeadline) {
+                    nerdy = jsText(activity, NERDY_MARKET_CARDS);
+                    if (!nerdy.startsWith("0")) break;
+                    Thread.sleep(700);
+                }
+                System.out.println("qc " + name + " codes daily nerdy " + nerdy);
+                Thread.sleep(800);
+                dismissAnr(device);
+                shot(device, name + "-codes-daily-nerdy");
+                if (nerdy.startsWith("0")) problems.append("codes daily shows no S37-S52 NerdyTips card; ");
+                jsText(activity, "window.location.assign('/codes')");
+                Thread.sleep(1500);
+            }
             if ("more".equals(tab[0])) {
                 String pro = jsText(activity, MORE_PRO);
                 System.out.println("qc " + name + " more pro link " + pro);
@@ -138,6 +156,12 @@ public class TabsQcTest {
         + "var ads=document.querySelectorAll('.ad-slot').length;"
         + "var ok=plans&&prices>=3&&buy===3&&restore&&manage&&ads===0;"
         + "return JSON.stringify({ok:ok,plans:plans,prices:prices,buy:buy,restore:restore,manage:manage,ads:ads});})()";
+
+    /** Count of S37-S52 cards on Codes Daily, then the names; scrolls the first into view. */
+    private static final String NERDY_MARKET_CARDS = "(function(){"
+        + "var cards=[].slice.call(document.querySelectorAll('.code-card')).filter(function(c){var i=c.querySelector('i'); var m=i&&/^S(3[7-9]|4[0-9]|5[0-2])$/.test((i.textContent||'').trim()); return m;});"
+        + "if(cards[0]) cards[0].scrollIntoView({block:'start'}); window.scrollBy(0,-90);"
+        + "return cards.length+' '+cards.map(function(c){var i=c.querySelector('i'); var s=c.querySelector('strong'); return (i?i.textContent:'')+':'+(s?s.textContent:'');}).join('|');})()";
 
     private static final String CODE_CARDS = "(function(){return String(document.querySelectorAll('.code-card').length);})()";
 
