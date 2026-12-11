@@ -1,10 +1,12 @@
 /** Server-side bookmaker client. Curl sends no browser Origin, same as the Android native client. */
 import { spawn } from 'node:child_process';
-import { socksFor } from './sportyProxy.mjs';
+import { curlFeedGate, reportCurl, socksFor } from './sportyProxy.mjs';
 
 export const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36';
 
-export function requestJson(method, url, { body, headers = {}, timeout = 25 } = {}) {
+export async function requestJson(method, url, { body, headers = {}, timeout = 25 } = {}) {
+  const gated = await curlFeedGate(method, url);
+  if (gated) return gated;
   const headerList = { Accept: 'application/json', ...headers };
   if (body !== undefined) headerList['Content-Type'] = 'application/json';
   const args = ['-sS', '-m', String(timeout), '-A', UA, '-X', method];
@@ -18,6 +20,8 @@ export function requestJson(method, url, { body, headers = {}, timeout = 25 } = 
   args.push(url);
   if (body !== undefined) args.push('-d', JSON.stringify(body));
   return new Promise((resolve) => {
+    const done0 = resolve;
+    resolve = (value) => { reportCurl(method, url, value); done0(value); };
     const child = spawn('curl', args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let done = false;

@@ -125,7 +125,7 @@ export function localLimitBody() {
   return JSON.stringify({ bizCode: 19411, innerMsg: 'Rate Limit Exceeded', message: 'Betspapa is backing off after a SportyBet rate limit; no request was sent.' });
 }
 
-function isFeedUrl(url) {
+export function isFeedUrl(url) {
   try {
     const parsed = new URL(url);
     return /(^|\.)sportybet\.com$/i.test(parsed.hostname) && FEED_PATH.test(parsed.pathname);
@@ -197,4 +197,23 @@ export function installSportyProxy(env = process.env) {
   };
   console.info(`[egress] SportyBet reads are paced${socksOn ? '; bookmaker hosts go through SPORTY_SOCKS' : ''}`);
   return true;
+}
+
+/**
+ * The same pacer for the curl client (server/curl-request.mjs), which the codes booking uses for the SportyBet
+ * board and the share calls. Returns a synthetic 19411 body while cooling; otherwise null, and the caller then
+ * reports the answer with `reportCurl`.
+ */
+export async function curlFeedGate(method, url, env = process.env) {
+  if (!installed || String(env.SPORTY_PACE || '1') === '0') return null;
+  if (String(method || 'GET').toUpperCase() !== 'GET' || !isFeedUrl(url)) return null;
+  if (await pacer.turn()) return null;
+  return JSON.parse(localLimitBody());
+}
+
+export function reportCurl(method, url, payload, env = process.env) {
+  if (!installed || String(env.SPORTY_PACE || '1') === '0') return;
+  if (String(method || 'GET').toUpperCase() !== 'GET' || !isFeedUrl(url)) return;
+  if (Number(payload?.bizCode) === 19411) pacer.limited();
+  else if (payload && Object.keys(payload).length) pacer.ok();
 }
