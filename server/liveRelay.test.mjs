@@ -4,13 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createDeviceBook, relayConfig, startPushWatch } from './push.mjs';
-import { createRelay, keyMatches, upstreamFor } from '../relay/server.mjs';
+import { createRelay, keyMatches, socksFetch, upstreamFor } from '../relay/server.mjs';
 
 test('relay is off unless both env vars are set and the URL is https', () => {
   assert.equal(relayConfig({}), null);
   assert.equal(relayConfig({ LIVE_RELAY_URL: 'https://r.example' }), null);
   assert.equal(relayConfig({ LIVE_RELAY_KEY: 'k' }), null);
   assert.equal(relayConfig({ LIVE_RELAY_URL: 'http://r.example', LIVE_RELAY_KEY: 'k' }), null);
+  assert.equal(relayConfig({ LIVE_RELAY_URL: 'http://127.0.0.1.evil.example', LIVE_RELAY_KEY: 'k' }), null);
+  assert.deepEqual(relayConfig({ LIVE_RELAY_URL: 'http://127.0.0.1:5710/', LIVE_RELAY_KEY: 'k' }), { url: 'http://127.0.0.1:5710', key: 'k' });
   assert.deepEqual(relayConfig({ LIVE_RELAY_URL: 'https://r.example/', LIVE_RELAY_KEY: 'k' }), { url: 'https://r.example', key: 'k' });
 });
 
@@ -115,4 +117,47 @@ test('both throttled still names the rate limit and pauses', async () => {
   await watch.tick();
   assert.equal(watch.stats().rateLimited, true);
   assert.match(watch.stats().feedError, /19411/);
+});
+
+test('relay shares one upstream read between quick callers and pauses after a 19411', async () => {
+  let calls = 0;
+  let body = '{"bizCode":10000,"data":[]}';
+  let clock = 1000;
+  const server = createRelay({
+    key: 'k',
+    shareMs: 5000,
+    coolMs: 20000,
+    now: () => clock,
+    fetchImpl: async () => { calls += 1; return { ok: true, status: 200, headers: new Headers(), text: async () => body }; },
+  });
+  await new Promise((resolve) => server.listen(0, resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const get = () => fetch(`${base}/live`, { headers: { 'x-relay-key': 'k' } }).then((r) => r.text());
+  try {
+    await Promise.all([get(), get(), get()]);
+    assert.equal(calls, 1);
+    clock += 6000;
+    body = '{"bizCode":19411,"message":"limited"}';
+    await get();
+    assert.equal(calls, 2);
+    clock += 6000;
+    await get();
+    assert.equal(calls, 2, 'cool-down replays the limited answer without asking SportyBet');
+    clock += 30000;
+    body = '{"bizCode":10000,"data":[]}';
+    assert.match(await get(), /10000/);
+    assert.equal(calls, 3);
+  } finally {
+    server.close();
+  }
+});
+
+test('socksFetch hands curl the proxy, headers and URL and reads status from the trailer', async () => {
+  let seen;
+  const f = socksFetch('127.0.0.1:41080', { exec: (cmd, args, opts, cb) => { seen = [cmd, args]; cb(null, '{"a":1}\n200'); return { kill() {} }; } });
+  const r = await f('https://x.example/p', { headers: { Accept: 'application/json' } });
+  assert.equal(r.ok, true);
+  assert.equal(await r.text(), '{"a":1}');
+  assert.ok(seen[1].includes('--socks5-hostname') && seen[1].includes('127.0.0.1:41080') && seen[1].includes('Accept: application/json'));
+  assert.equal(seen[1].at(-1), 'https://x.example/p');
 });
