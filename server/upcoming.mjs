@@ -433,7 +433,25 @@ export function mergePrices(events, extra) {
   });
 }
 
-export async function loadUpcomingEvents({ force = false, fetchImpl = fetch } = {}) {
+/**
+ * Cold start: the catalogue kept on disk (under 6 h old, kicked-off rows over 3 h dropped) so the app's fixture
+ * calls answer at once after a restart instead of waiting minutes on a throttled SportyBet. A fresh catalogue
+ * loads in the background. Only the public read endpoints ask for this (warm: true); booking waits for fresh odds.
+ */
+export function warmStartEvents(now = Date.now(), env = process.env) {
+  const kept = keptCatalogue(now, env);
+  if (!kept) return [];
+  return overlayLive(kept.events, [], now);
+}
+
+export async function loadUpcomingEvents({ force = false, fetchImpl = fetch, warm = false } = {}) {
+  if (warm && !force && !cache.events.length) {
+    const kept = warmStartEvents();
+    if (kept.length) {
+      refresh(fetchImpl).catch((error) => console.error(`[fixtures] Cold-start refresh failed: ${error.message}`));
+      return kept;
+    }
+  }
   const age = Date.now() - cache.loadedAt;
   if (!force && cache.events.length && age < CACHE_TTL_MS) return cache.events;
   if (!force && cache.events.length && age < STALE_MS && Date.now() < cache.coolUntil) return cache.events;
