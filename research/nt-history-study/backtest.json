@@ -1,0 +1,159 @@
+{
+ "2026-11-21..2026-12-10": {
+  "index": {
+   "days": 20,
+   "legs": 974,
+   "leg_hit": 0.802,
+   "rungs": {
+    "3": {
+     "codes": 20,
+     "won": 14,
+     "miss1": 5,
+     "miss2": 1
+    },
+    "10": {
+     "codes": 20,
+     "won": 5,
+     "miss1": 4,
+     "miss2": 3
+    },
+    "15": {
+     "codes": 20,
+     "won": 3,
+     "miss1": 5,
+     "miss2": 2
+    },
+    "20": {
+     "codes": 20,
+     "won": 1,
+     "miss1": 5,
+     "miss2": 2
+    },
+    "25": {
+     "codes": 20,
+     "won": 1,
+     "miss1": 2,
+     "miss2": 4
+    },
+    "30": {
+     "codes": 20,
+     "won": 0,
+     "miss1": 1,
+     "miss2": 4
+    },
+    "35": {
+     "codes": 20,
+     "won": 0,
+     "miss1": 1,
+     "miss2": 2
+    },
+    "40": {
+     "codes": 19,
+     "won": 0,
+     "miss1": 0,
+     "miss2": 1
+    },
+    "45": {
+     "codes": 19,
+     "won": 0,
+     "miss1": 0,
+     "miss2": 0
+    },
+    "50": {
+     "codes": 15,
+     "won": 0,
+     "miss1": 0,
+     "miss2": 0
+    }
+   }
+  },
+  "whitelist": {
+   "days": 20,
+   "legs": 9,
+   "leg_hit": 0.556,
+   "rungs": {
+    "3": {
+     "codes": 1,
+     "won": 0,
+     "miss1": 1,
+     "miss2": 0
+    }
+   }
+  }
+ },
+ "2026-12-04..2026-12-10": {
+  "index": {
+   "days": 7,
+   "legs": 341,
+   "leg_hit": 0.777,
+   "rungs": {
+    "3": {
+     "codes": 7,
+     "won": 3,
+     "miss1": 4,
+     "miss2": 0
+    },
+    "10": {
+     "codes": 7,
+     "won": 1,
+     "miss1": 0,
+     "miss2": 2
+    },
+    "15": {
+     "codes": 7,
+     "won": 0,
+     "miss1": 1,
+     "miss2": 1
+    },
+    "20": {
+     "codes": 7,
+     "won": 0,
+     "miss1": 1,
+     "miss2": 0
+    },
+    "25": {
+     "codes": 7,
+     "won": 0,
+     "miss1": 1,
+     "miss2": 0
+    },
+    "30": {
+     "codes": 7,
+     "won": 0,
+     "miss1": 0,
+     "miss2": 1
+    },
+    "35": {
+     "codes": 7,
+     "won": 0,
+     "miss1": 0,
+     "miss2": 1
+    },
+    "40": {
+     "codes": 7,
+     "won": 0,
+     "miss1": 0,
+     "miss2": 0
+    },
+    "45": {
+     "codes": 7,
+     "won": 0,
+     "miss1": 0,
+     "miss2": 0
+    },
+    "50": {
+     "codes": 4,
+     "won": 0,
+     "miss1": 0,
+     "miss2": 0
+    }
+   }
+  },
+  "whitelist": {
+   "days": 7,
+   "legs": 2,
+   "leg_hit": 0.5,
+   "rungs": {}
+  }
+ }
+}
