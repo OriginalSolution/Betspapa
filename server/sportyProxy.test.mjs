@@ -30,10 +30,39 @@ test('the pacer spaces reads out and stops all traffic while SportyBet is coolin
   assert.deepEqual(waits, [400]);
   pacer.limited();
   assert.equal(await pacer.turn(), false);
-  clock += 75_001;
+  clock += 180_001;
   assert.equal(await pacer.turn(), true);
   pacer.limited();
   pacer.limited();
-  clock += 100_000;
+  clock += 300_000;
   assert.equal(await pacer.turn(), false, 'repeat limits back off longer');
+});
+
+import { installSportyProxy } from './sportyProxy.mjs';
+
+test('the installed wrapper shares one catalogue page read and backs off after a 19411', async () => {
+  let calls = 0;
+  let body = JSON.stringify({ bizCode: 10000, data: { totalNum: 1, tournaments: [] } });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => { calls += 1; return new Response(body, { status: 200 }); };
+  try {
+    assert.equal(installSportyProxy({}), true);
+    const url = 'https://www.sportybet.com/api/gh/factsCenter/pcUpcomingEvents?pageNum=1';
+    const first = await (await fetch(url)).json();
+    const second = await (await fetch(url)).json();
+    assert.equal(first.bizCode, 10000);
+    assert.equal(second.bizCode, 10000);
+    assert.equal(calls, 1, 'the second read came from the cache');
+    body = JSON.stringify({ bizCode: 19411, innerMsg: 'Rate Limit Exceeded' });
+    const limited = await (await fetch('https://www.sportybet.com/api/gh/factsCenter/event?eventId=sr:match:1')).json();
+    assert.equal(limited.bizCode, 19411);
+    const before = calls;
+    const backoff = await (await fetch('https://www.sportybet.com/api/gh/factsCenter/event?eventId=sr:match:2')).json();
+    assert.equal(backoff.bizCode, 19411);
+    assert.equal(calls, before, 'no request is sent while cooling');
+    await fetch('https://stats.fn.sportradar.com/x');
+    assert.equal(calls, before + 1, 'other hosts are untouched');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

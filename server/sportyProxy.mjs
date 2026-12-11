@@ -7,6 +7,8 @@
  * Sportradar, NerdyTips and FCM, is untouched. Unset SPORTY_SOCKS to switch it off.
  */
 import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const HOSTS = /(^|\.)(sportybet|football)\.com$/i;
 
@@ -79,14 +81,24 @@ export function proxiedFetch(input, init = {}, proxy) {
 }
 
 const FEED_PATH = /\/factsCenter\//;
-const PACE_GAP_MS = 400;
-const COOL_STEPS_MS = [75_000, 150_000, 300_000];
+const PACE_GAP_MS = 1000;
+const CATALOGUE_TTL_MS = 240_000;
+const CATALOGUE_PATH = /\/factsCenter\/pcUpcomingEvents$/;
+const COOL_STEPS_MS = [180_000, 420_000, 900_000];
 
 /** One shared pacer for every SportyBet fact-centre read, whichever feature makes it. */
-export function createFeedPacer({ now = () => Date.now(), sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), gapMs = PACE_GAP_MS } = {}) {
+export function createFeedPacer({ now = () => Date.now(), sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), gapMs = PACE_GAP_MS, file = '' } = {}) {
   let next = 0;
   let coolUntil = 0;
   let strikes = 0;
+  // A restart must not probe a throttled IP at once: every probe lengthens SportyBet's penalty.
+  try {
+    if (file && existsSync(file)) {
+      const saved = JSON.parse(readFileSync(file, 'utf8'));
+      if (Number(saved.coolUntil) > now()) { coolUntil = Number(saved.coolUntil); strikes = Number(saved.strikes) || 0; }
+    }
+  } catch { /* start clean */ }
+  const persist = () => { try { if (file) writeFileSync(file, JSON.stringify({ coolUntil, strikes })); } catch { /* best effort */ } };
   return {
     /** Wait for this caller's turn. Returns false while SportyBet is cooling (the caller must not hit the network). */
     async turn(signal) {
@@ -100,13 +112,14 @@ export function createFeedPacer({ now = () => Date.now(), sleep = (ms) => new Pr
     limited() {
       coolUntil = now() + COOL_STEPS_MS[Math.min(strikes, COOL_STEPS_MS.length - 1)];
       strikes += 1;
+      persist();
     },
-    ok() { strikes = 0; },
+    ok() { if (strikes) { strikes = 0; persist(); } },
     state: () => ({ coolUntil, strikes }),
   };
 }
 
-export const pacer = createFeedPacer();
+export let pacer = createFeedPacer();
 
 export function localLimitBody() {
   return JSON.stringify({ bizCode: 19411, innerMsg: 'Rate Limit Exceeded', message: 'Betspapa is backing off after a SportyBet rate limit; no request was sent.' });
@@ -133,22 +146,53 @@ export function installSportyProxy(env = process.env) {
   const paceOn = String(env.SPORTY_PACE || '1') !== '0';
   if (!socksOn && !paceOn) return false;
   installed = true;
+  if (env.ENGINE_DATA_DIR) pacer = createFeedPacer({ file: join(env.ENGINE_DATA_DIR, 'sporty-cool.json') });
   const original = globalThis.fetch.bind(globalThis);
   const send = (input, init, url) => {
     const proxy = socksFor(url, env);
     return proxy ? proxiedFetch(input, init || {}, proxy) : original(input, init);
   };
+  const catalogue = new Map();
+  const stats = { sent: 0, cached: 0, limited: 0, since: Date.now() };
+  const report = () => {
+    if (Date.now() - stats.since < 300_000) return;
+    console.info(`[egress] SportyBet reads in the last ${Math.round((Date.now() - stats.since) / 60000)} min: ${stats.sent} sent, ${stats.cached} from the 4-min catalogue cache, ${stats.limited} rate limited`);
+    stats.sent = 0; stats.cached = 0; stats.limited = 0; stats.since = Date.now();
+  };
+  const read = async (input, init, url) => {
+    if (!(await pacer.turn(init?.signal))) {
+      stats.limited += 1;
+      return new Response(localLimitBody(), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    stats.sent += 1;
+    const response = await send(input, init, url);
+    let limited = false;
+    try {
+      const head = (await response.clone().text()).slice(0, 400);
+      limited = /"bizCode":\s*19411/.test(head);
+    } catch { /* body unreadable */ }
+    if (limited) { pacer.limited(); stats.limited += 1; } else pacer.ok();
+    return response;
+  };
   globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url;
     if (!paceOn || !isFeedUrl(url)) return send(input, init, url);
-    if (!(await pacer.turn(init?.signal))) {
-      return new Response(localLimitBody(), { status: 200, headers: { 'content-type': 'application/json' } });
+    report();
+    const method = String(init?.method || 'GET').toUpperCase();
+    if (method !== 'GET' || !CATALOGUE_PATH.test(new URL(url).pathname)) return read(input, init, url);
+    // Several features page the same catalogue; share one read of each page for a few minutes.
+    const now = Date.now();
+    for (const [key, hit] of catalogue) if (now - hit.at > CATALOGUE_TTL_MS) catalogue.delete(key);
+    let hit = catalogue.get(url);
+    if (hit && hit.ok) {
+      stats.cached += 1;
+      return new Response(hit.text, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' } });
     }
-    const response = await send(input, init, url);
+    const response = await read(input, init, url);
     try {
-      const head = (await response.clone().text()).slice(0, 400);
-      if (/"bizCode":\s*19411/.test(head)) pacer.limited(); else pacer.ok();
-    } catch { /* body unreadable: leave the pacer as it was */ }
+      const text = await response.clone().text();
+      if (response.status === 200 && /^\s*\{\s*"bizCode":\s*10000/.test(text.slice(0, 80))) catalogue.set(url, { at: Date.now(), ok: true, text });
+    } catch { /* not cached */ }
     return response;
   };
   console.info(`[egress] SportyBet reads are paced${socksOn ? '; bookmaker hosts go through SPORTY_SOCKS' : ''}`);
