@@ -71,7 +71,7 @@ import {
 } from './extraStrategies.mjs';
 import { loadDaySnapshots } from './oddsSnapshots.mjs';
 import { createNerdyFeed, NT_STRATEGY, NT_MAX_LEGS } from './nerdyTips.mjs';
-import { NT_FAMILY, NT_CAPPED_STRATEGIES, NT_COMBOS, NT_COMBO_STRATEGY, nerdyComboPicks } from './extraStrategies.mjs';
+import { NT_FAMILY, NT_CAPPED_STRATEGIES, NT_COMBOS, NT_COMBO_STRATEGY, NT_BEST_STRATEGY, NT_MARKET_STRATEGIES, NT_MARKET_IDS, nerdyComboPicks } from './extraStrategies.mjs';
 import { LADDER_STRATEGY, TREBLE_STRATEGY, TREBLE_SIZE, ladderGroups, ladderPickKey, rankLadder, trebleGroups } from './nerdyLadder.mjs';
 import { teamUid } from './occurrence.mjs';
 import { hasDuplicateEvents, packCleanParts, CODES_PART, MIN_SLIP_LEGS, planPackedRebook, slipHasStarted, shouldPublishEmpty } from './packSlips.mjs';
@@ -1037,7 +1037,7 @@ export function createBanker(options = {}) {
    * Book or rebook one strategy slot: fill open slips to 50 before starting
    * another, and replace unstarted leftover slips with fuller share codes of at least 5 tips.
    */
-  async function commitPacked({ strategy, slot, id, weekId, desired, emptyClosest, placeGroup, cap = null, extraFields = {}, force = false, confirmEmpty = false }) {
+  async function commitPacked({ strategy, slot, id, weekId, desired, emptyClosest, placeGroup, cap = null, extraFields = {}, force = false, confirmEmpty = false, exactEmpty = false }) {
     const key = slotKey(strategy, slot, id);
     const clock = now();
     const live = liveRowsForKey(key);
@@ -1092,7 +1092,7 @@ export function createBanker(options = {}) {
         for (const old of plan.unlocked) retireRow(key, strategy, old);
         state.order[key] = [];
         const hadLegs = (filtered || []).length || plan.unlocked.some((row) => (row.legs || []).length);
-        const closest = hadLegs
+        const closest = hadLegs && !(exactEmpty && emptyClosest)
           ? { match: strategy, reason: `not enough qualifying games (minimum ${MIN_SLIP_LEGS} picks)` }
           : (emptyClosest || { match: strategy, reason: `not enough qualifying games (minimum ${MIN_SLIP_LEGS} picks)` });
         state.empty[key] = { closest, at: new Date(clock).toISOString() };
@@ -2201,7 +2201,8 @@ export function createBanker(options = {}) {
       id: day,
       weekId: weekMonday(parseDay(day)),
       desired: open || [],
-      emptyClosest: !open?.length && emptyWhy ? { match: name, reason: emptyWhy } : null,
+      emptyClosest: (!open?.length || opts.exactEmpty) && emptyWhy ? { match: name, reason: emptyWhy } : null,
+      exactEmpty: Boolean(opts.exactEmpty),
       extraFields: strategyId === 'under25' ? { rulesVersion: UNDER25_RULES } : {},
       placeGroup: (group) => placeAgree(group),
       force: Boolean(opts.force),
@@ -2332,7 +2333,7 @@ export function createBanker(options = {}) {
     const priceOf = (event, market) => extraPriceOf(event, market);
     const combined = [];
     for (const row of SHIPPED_EXTRA) {
-      if (row.id === 'safety' || row.id === LADDER_STRATEGY || row.id === TREBLE_STRATEGY || row.id === NT_COMBO_STRATEGY || NT_CAPPED_STRATEGIES.includes(row.id) || SURE_STRATEGIES.includes(row.id)) continue;
+      if (row.id === 'safety' || row.id === LADDER_STRATEGY || row.id === TREBLE_STRATEGY || row.id === NT_COMBO_STRATEGY || row.id === NT_BEST_STRATEGY || NT_MARKET_IDS.includes(row.id) || NT_CAPPED_STRATEGIES.includes(row.id) || SURE_STRATEGIES.includes(row.id)) continue;
       let picked;
       let board = fixtures;
       if (row.id === NT_STRATEGY) {
@@ -2364,6 +2365,30 @@ export function createBanker(options = {}) {
             await bookPackedDaily(sid, id, capped.picks, extraSkipWhy(capped, strategyById(sid)?.name || sid), { ...opts, confirmEmpty: prepared.tips.size > 0 });
           } catch (error) {
             log.error?.(`[codes] ${sid}: ${error instanceof Error ? error.message : error}`);
+          }
+        }
+        // Best tips ≤1.45 (S37): the day's best tips priced 1.45 or less, listed from the lowest to the highest odds.
+        try {
+          const best = pickStrategy(NT_BEST_STRATEGY, board, indexes, { now: clock, requireOdds: true, priceOf, keepSkipped: true, nerdy: prepared });
+          best.picks = (best.picks || []).slice(0, NT_MAX_LEGS).sort((a, b) => a.odds - b.odds || b.confidence - a.confidence || a.kickMs - b.kickMs || String(a.eventId).localeCompare(String(b.eventId)));
+          logOnce(`[codes] ${NT_BEST_STRATEGY} ${id}: ${best.picks.length} best tips at 1.45 or less`);
+          const bestWhy = best.picks.length >= MIN_SLIP_LEGS ? `${best.picks.length} tips at 1.45 or less, but fewer than ${MIN_SLIP_LEGS} are left after the league-table rule` : best.picks.length ? `only ${best.picks.length} tip${best.picks.length === 1 ? '' : 's'} at 1.45 or less today (minimum ${MIN_SLIP_LEGS})` : extraSkipWhy(best, strategyById(NT_BEST_STRATEGY)?.name || NT_BEST_STRATEGY);
+          await bookPackedDaily(NT_BEST_STRATEGY, id, best.picks, bestWhy, { ...opts, confirmEmpty: prepared.tips.size > 0, exactEmpty: true });
+        } catch (error) {
+          log.error?.(`[codes] ${NT_BEST_STRATEGY}: ${error instanceof Error ? error.message : error}`);
+        }
+        // By market (S38-S52): one code per NerdyTips market group, each at least 5 tips, never padded from another market.
+        for (const group of NT_MARKET_STRATEGIES) {
+          try {
+            const byMarket = pickStrategy(group.id, board, indexes, { now: clock, requireOdds: true, priceOf, keepSkipped: false, nerdy: prepared });
+            byMarket.picks = (byMarket.picks || []).slice(0, NT_MAX_LEGS);
+            logOnce(`[codes] ${group.id} ${id}: ${byMarket.picks.length} ${group.short} tips`);
+            const why = byMarket.picks.length >= MIN_SLIP_LEGS
+              ? `${byMarket.picks.length} ${group.short} tips today, but fewer than ${MIN_SLIP_LEGS} are left after the league-table rule`
+              : byMarket.picks.length ? `only ${byMarket.picks.length} ${group.short} tip${byMarket.picks.length === 1 ? '' : 's'} today (minimum ${MIN_SLIP_LEGS})` : `no ${group.short} tip is bookable today (none listed, already started, or no SportyBet price)`;
+            await bookPackedDaily(group.id, id, byMarket.picks, why, { ...opts, confirmEmpty: prepared.tips.size > 0, exactEmpty: true });
+          } catch (error) {
+            log.error?.(`[codes] ${group.id}: ${error instanceof Error ? error.message : error}`);
           }
         }
         // Combos: the All Matches filters (market column x sort x order), 1.45 or less, one code per distinct combination.

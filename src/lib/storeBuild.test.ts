@@ -43,3 +43,20 @@ describe('Play wording', () => {
     expect(withoutBookmakerNames('NerdyTips Ladder books NerdyTips’ own tips on SportyBet')).not.toMatch(/nerdytips|sportybet/i);
   });
 });
+
+describe('NerdyTips market cards', () => {
+  it('shows NerdyTips · Over 1.5 and NerdyTips Best as Expert on the store builds', async () => {
+    const { withoutSourceBrand } = await import('./storeBuild');
+    expect(withoutSourceBrand('NerdyTips · Over 1.5')).toBe('Expert · Over 1.5');
+    expect(withoutSourceBrand('NerdyTips Best ≤1.45')).toBe('Expert Best ≤1.45');
+  });
+  it('names every card for the screen title and the alert switches', async () => {
+    const { NT_MARKET_NAMES, ntMarketTitle } = await import('./ntMarkets');
+    expect(NT_MARKET_NAMES).toHaveLength(15);
+    expect(ntMarketTitle('nerdym-over15', false)).toBe('NerdyTips · Over 1.5');
+    expect(ntMarketTitle('nerdym-dc', true)).toBe('Expert · 1X / X2');
+    expect(ntMarketTitle('nerdybest', false)).toBe('NerdyTips Best ≤1.45');
+    expect(ntMarketTitle('classic', false)).toBeNull();
+  });
+});
+

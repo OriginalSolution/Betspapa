@@ -32,7 +32,7 @@ import { startMemWatch } from './memWatch.mjs';
 import { flattenPrematch, loadHandicapPrices, loadUpcomingEvents, mergePrices } from './upcoming.mjs';
 import { createPastFixtures, fixturesCacheControl, isPastRange } from './pastFixtures.mjs';
 import { maybeSaveOddsSnapshot } from './oddsSnapshots.mjs';
-import { SHIPPED_EXTRA_IDS } from './extraStrategies.mjs';
+import { SHIPPED_EXTRA_IDS, NT_MARKET_IDS } from './extraStrategies.mjs';
 import { loadHistories } from './history.mjs';
 import { loadMarketRules } from './marketRules.mjs';
 import { installDiskGuard } from './safeWrite.mjs';
@@ -702,7 +702,8 @@ async function handleApi(req, res, url) {
       send(req, res, 200, view, `public, max-age=30, ${STALE_OK}`);
       const stats = view.strategies?.find((row) => row.id === 'leaguestats');
       if (!stats?.today?.parts?.length) void banker.ensureLeagueStats();
-      const extras = SHIPPED_EXTRA_IDS;
+      // The by-market NerdyTips cards are often empty by design; they book in the same pass as NerdyTips 50, so they never trigger a pass alone.
+      const extras = SHIPPED_EXTRA_IDS.filter((id) => !NT_MARKET_IDS.includes(id));
       if (extras.some((id) => !view.strategies?.find((row) => row.id === id)?.today?.parts?.length)) {
         void banker.ensureExtraStrategies();
       }

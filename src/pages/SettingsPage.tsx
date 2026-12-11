@@ -13,6 +13,7 @@ import { useLineupList } from '../components/Lineups';
 import { playCodeLabel } from '../lib/pickCodes';
 import { isPlayStoreBuild } from '../lib/storeBuild';
 import { isIosApp } from '../lib/platform';
+import { NT_MARKET_NAMES, ntMarketTitle } from '../lib/ntMarkets';
 import { useStore } from '../state/store';
 
 const toggles: Array<{ key: 'kickoff' | 'goal' | 'red' | 'penalty' | 'ht' | 'ft' | 'var' | 'browser' | 'promos'; label: string; detail: string }> = [
@@ -618,6 +619,8 @@ const BANKER = [
   { id: 'nerdydesc', label: isPlayStoreBuild() ? 'Expert Descending' : 'NerdyTips Descending' },
   { id: 'nerdyconf', label: isPlayStoreBuild() ? 'Expert Confidence' : 'NerdyTips Confidence' },
   { id: 'nerdycombo', label: isPlayStoreBuild() ? 'Expert Combos' : 'NerdyTips Combos' },
+  { id: 'nerdybest', label: ntMarketTitle('nerdybest', isPlayStoreBuild()) || 'NerdyTips Best' },
+  ...NT_MARKET_NAMES.map((row) => ({ id: row.id, label: ntMarketTitle(row.id, isPlayStoreBuild()) || row.name })),
   { id: 'sure80', label: '80% Sure' },
   { id: 'sure100', label: '100-odds Sure' },
   { id: 'ultimate', label: 'Ultimate' },

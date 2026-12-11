@@ -1,6 +1,6 @@
 # Betspapa hand-off
 
-Last updated **10 Dec 2026, about 12:20 GMT (Africa/Accra)**. Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
+Last updated **11 Dec 2026, about 06:45 GMT (Africa/Accra)**. Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
 
 **Owner:** Riddim Boss. Repo: [OriginalSolution/Betspapa](https://github.com/OriginalSolution/Betspapa), branch `main`. Ready pull requests are merged with a **merge commit**, without asking, once CI is green. Never squash. Keep this file updated in every change that alters behaviour, versions, workflows, or rules.
 
@@ -18,6 +18,8 @@ Last updated **10 Dec 2026, about 12:20 GMT (Africa/Accra)**. Read this file fir
 | Ultimate (ULT) | Live from #297 (merge `fd30ed1eeb2d72bc3518394d9a0e511b5d1f7c02`, 10 Dec 2026 12:08 GMT). Production dry-run of the sample pool passed at about 12:10 GMT (34 usable of 47, 13 dropped with the right reasons; Slip 1 34 legs + Top 10 + Top 20; an 18-leg pool plans `Slip 1 · SHORT` + Top 10). Nothing was stored or booked; `/api/codes` shows no Ultimate code. First real pool: Fri 11 Dec, push at 09:20 GMT (§5.5). |
 | iOS (App Store) | Prepared, **not submitted** (PR "iOS App Store preparation", 10 Dec 2026). Apple Developer Program for Medit USA LTD is **active** (welcome mail 9 Dec 17:03 GMT; Paid Applications Agreement accepted 9 Dec). Team ID, API key and APNs key are configured (§3a). Manual signing proven (§3a). Still needed: the App Store Connect app record and the banking/tax check. See §3a and `docs/ios-app-store.md`. |
 | Tonight | Do not push to `main` after **20:45 GMT** on a day that needs the 21:00 GMT NerdyTips pull: a redeploy wipes the fixture cache and SportyBet then rate-limits the server. |
+
+**11 Dec 2026:** S37 NerdyTips Best ≤1.45 and S38–S52 NerdyTips by market added (§5.8). Today's codes were booked on the VPS after the deploy.
 
 What landed on 5 Dec (PRs #272–#282): the NerdyTips family (S28–S34) is live, the subscriber login is on the server, booking bugs from the first morning are fixed, and selection for those codes now follows the league-index research, with only the top-5 / bottom-3 matchup rule kept. Details in §5.1–§5.4 and §8.
 
@@ -315,6 +317,8 @@ The strategy-specific rules are in the table. Common to all: standing table rule
 | `nerdydesc` | S32 | NerdyTips Descending (Play: Expert Descending) | Same pool and 1.45 cap as S31, highest odds first, up to 50 legs. See §5.4. |
 | `nerdyconf` | S33 | NerdyTips Confidence (Play: Expert Confidence) | Same pool and 1.45 cap as S31, highest NerdyTips confidence first (tie: lower odds), up to 50 legs. See §5.4. |
 | `nerdycombo` | S34 | NerdyTips Combos (Play: Expert Combos) | Independent codes, each a NerdyTips All Matches filter (market × sort × order), every leg at 1.45 or lower, one tip per match, up to 50. Combinations with under 5 legs or the same legs as another code are skipped. Current set: Total Goals by trust (highest first), Total Goals lowest odds first, Total Goals highest odds first, BTTS by trust, 1X2 by trust, 1X2 lowest odds first, Double chance by trust. See §5.4. |
+| `nerdybest` | S37 | NerdyTips Best ≤1.45 (Play: Expert Best ≤1.45) | The day's best NerdyTips tips priced **1.45 or less**, one per match, chosen by league-index rating then NerdyTips confidence (top 50), then **listed from the lowest to the highest odds**. At least 5 legs or nothing (no padding). Added 11 Dec 2026 on the owner's request. See §5.8. |
+| `nerdym-<key>` (15 ids) | S38–S52 | NerdyTips · Over 1.5, Over 2.5, Over 3.5, Over 0.5, Under 1.5, Under 2.5, Under 3.5, BTTS Yes, BTTS No, Home win, Away win, 1X / X2, Team to score, Draw no bet, Team over 1.5 (Play: Expert · …) | One daily code **per NerdyTips market**, each its own card in the Codes tab, from the day's NerdyTips best tips of that market only, one per match, ranked by league-index rating then confidence (top 50), **no odds filter**, at least 5 tips or the card shows why it is empty. Added 11 Dec 2026. See §5.8. |
 | `sure80` | S35 | 80% Sure | Owner's rules (via his Ra Strategies agent, 10 Dec 2026). Legs 1.20–1.45: team to score (two-sided), Over 1.5, Over 2.5, win as 2UP. Last 10 of each team (≥6) + H2H (≥3 meetings): every source ≥70%, average >80%. League price fit ≤ 1.08 × league median (≥2 comparables), **no comparables = dropped**. Codes close at 25 total odds, ≤25 legs, as many as reach 25, no padding. See §5.6. |
 | `sure100` | S36 | 100-odds Sure | Same legs; one code, best first, until total odds reach ~100 (≥95), ≤25 legs. Short pool: no code (never extended into tomorrow). See §5.6. |
 
@@ -465,6 +469,20 @@ Live board, `GET /api/codes` at 18:22 GMT (Africa/Accra), `readAt` 17:57–18:15
 
 The BTTS, 1X2 lowest-odds and Double-chance combo codes from the morning were no longer listed at 18:22 GMT. An earlier 8-leg Expert 50 code `EF70XX` (booked mid-morning under the old strict rules, total odds 9.45) was superseded once the league-index rules went live.
 
+
+### 5.8 NerdyTips Best ≤1.45 (S37) and NerdyTips by market (S38–S52) — added 11 Dec 2026
+
+Owner's words (11 Dec 2026, 06:02 GMT): "Book nerdy markets separately and also best tips from lowest to highest but not over 1.45 odds."
+
+**Code.** `server/extraStrategies.mjs`: `NT_BEST_STRATEGY` (`nerdybest`), `NT_MARKET_GROUPS` / `NT_MARKET_STRATEGIES` (ids `nerdym-<key>`), `nerdyUsableTip`, `nerdyBestSkipReason`, `nerdyMarketSkipReason`, `pickNerdyBest`, `pickNerdyMarket`. Booking is in `ensureExtraStrategies` (`server/banker.mjs`, the `row.id === NT_STRATEGY` branch, right after the Ascending / Descending / Confidence codes and before Combos). They book in the **same pass as NerdyTips 50**, i.e. the normal 21:00 GMT pull for the next day and the refreshes through the day. Frontend: `src/lib/ntMarkets.ts` (screen titles and alert switches), `src/lib/storeBuild.ts` (Play wording: "Expert · Over 1.5", "Expert Best ≤1.45"). Tests: `server/nerdyMarket.test.mjs`, `src/lib/storeBuild.test.ts`.
+
+**S37 Best ≤1.45.** Pool: NerdyTips best tip per match with a SportyBet Ghana price of 1.01 to 1.45 (`freeCap` 1.45). Chosen best first by league-index rating (`ntScore`, 0 when the market has no history, never a filter), then NerdyTips confidence, then the lower price; the top 50 are taken (50 = the ladder maximum) and the code is **sorted lowest to highest odds**. Under 5 legs: no code, the card says "only N tips at 1.45 or less today (minimum 5)". Same pool as S33 Confidence, but S33 is ordered by confidence and S31 takes the 50 lowest prices; S37 picks by rating and orders by price, so the leg set can differ from both when more than 50 tips qualify.
+
+**S38–S52 by market.** One strategy (own card, own code S38…S52, own alert switch) per group of Betspapa market ids as mapped by `nerdyMarket()`: Over 1.5 / 2.5 / 3.5 / 0.5, Under 1.5 / 2.5 / 3.5, BTTS Yes / No, Home win, Away win, 1X / X2 (`dc-1x`, `dc-x2`), Team to score (`home-score`, `away-score`), Draw no bet, Team over 1.5. Each takes only tips whose market is in its group, one per match, no odds filter, ranked by rating then confidence (top 50). A market with fewer than 5 tips shows as a "Waiting for codes" card with the exact reason ("only 3 BTTS Yes tips today (minimum 5)", or "no Over 2.5 tip is bookable today (none listed, already started, or no SportyBet price)", or "N … tips today, but fewer than 5 are left after the league-table rule"). Nothing is padded from another market. The cards sit in the Codes tab right after S34 so they group with the other NerdyTips cards. Booked like every packed daily (`bookPackedDaily` → share desk, SportyBet plus Football.com code), and they are in `NT_FAMILY`, so the NerdyTips "stable" rule applies: a booked code is replaced only when an unstarted leg became unavailable.
+
+**Rules on both (as briefed by the owner via the parent agent):** no top-5 v top-5 or bottom-3 v bottom-3 matchup; **Double chance 12 is never picked** (the match's next best tip is used: the other All Matches columns 1X2 / Total Goals / BTTS by NerdyTips trust, `nerdyUsableTip`); team-to-score, DNB and 1X/X2 legs must back the side **higher on the table** (missing or level table = the tip is ruled out, then the next best tip is tried); kicked-off matches and matches within 15 minutes of kick-off are skipped. No other filter: no score floor, no odds band, no last-5 form rule. These two global rules are **not** applied to S28–S34 (they were left untouched). Known gap: S31–S33 pass a DC12 tip through `nerdyCappedSkipReason`; no DC12 leg was in the live codes on 11 Dec, but if one shows up, apply `nerdyUsableTip` there.
+
+**Throttling.** The 16 new codes add at most 16 share-desk bookings per day (none for an empty market) and no extra SportyBet catalogue reads. The `/api/codes` route no longer treats an empty `nerdym-*` card as a reason to run `ensureExtraStrategies` (`server/index.mjs`), because some markets are empty by design.
 
 ### 5.5 Ultimate (ULT) — Ra Strategies pool, rules v1 (owner approved 10 Dec 2026)
 

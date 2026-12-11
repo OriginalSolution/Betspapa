@@ -27,6 +27,8 @@ export function withoutSourceBrand(text: string): string {
     .replace(/\bNerdyTips\s+Ladder\b/g, 'Expert Ladder')
     .replace(/\bNerdyTips\s+Treble\b/g, 'Expert Treble')
     .replace(/\bNerdyTips\s+(Ascending|Descending|Confidence|Combos)\b/g, 'Expert $1')
+    .replace(/\bNerdyTips\s+Best\b/g, 'Expert Best')
+    .replace(/\bNerdyTips\s+·\s+/g, 'Expert · ')
     .replace(/\bNerdyTips[’']\s*/g, 'the experts’ ')
     .replace(/\bNerdyTips\b/gi, 'expert');
 }
