@@ -81,6 +81,15 @@ test('settleBooked grades legs, flags bad luck, records the code result and miss
   assert.equal((await settleBooked({ dataDir: dir, fetchImpl, now })).settled, 0);
 });
 
+test('a 403 from the direct feed falls back to the proxy path and still settles nothing without one', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'learn-'));
+  captureBooked({ dataDir: dir, state: state() });
+  const blocked = async () => ({ ok: false, status: 403, json: async () => null });
+  const summary = await settleBooked({ dataDir: dir, fetchImpl: blocked, now: () => KICK + 5 * 3600000 });
+  assert.equal(summary.settled, 0);
+  assert.equal(summary.waiting, 2);
+});
+
 test('settleBooked waits for games to finish and for open legs', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'learn-'));
   captureBooked({ dataDir: dir, state: state() });

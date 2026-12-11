@@ -3,6 +3,7 @@
  * Betspapa results learning loop CLI. Data lives in $ENGINE_DATA_DIR/learn (VPS: /opt/betspapa/data/learn).
  *   node scripts/learn.mjs capture                 log every booked code row not yet logged (the API also does this every 5 min)
  *   node scripts/learn.mjs settle [--day YYYY-MM-DD]   grade logged codes whose games are over; append to results.jsonl
+ *   (settle reads Sportradar; if it answers 403 the read retries through the WARP SOCKS proxy 127.0.0.1:41080, override with LEARN_SOCKS, empty to disable)
  *   node scripts/learn.mjs refresh-index           fold newly settled NerdyTips tips into the league index (previous file kept)
  *   node scripts/learn.mjs nightly                 capture, settle, refresh-index (run ~03:00 GMT)
  *   node scripts/learn.mjs weekly [--days 7]       write learn/reviews/weekly-<date>.md and print it. Suggestions only.
@@ -11,7 +12,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { captureBooked, learnPath, readJsonl, readScorecard, reviewMarkdown, settleBooked, weeklyReview } from '../server/learnLog.mjs';
+import { DEFAULT_SOCKS, captureBooked, learnPath, readJsonl, readScorecard, reviewMarkdown, settleBooked, weeklyReview } from '../server/learnLog.mjs';
 import { refreshIndex } from '../server/ntIndex.mjs';
 
 const dataDir = process.env.ENGINE_DATA_DIR || join(process.cwd(), 'data', 'engine');
@@ -27,7 +28,7 @@ function capture() {
 }
 
 async function settle() {
-  const summary = await settleBooked({ dataDir, day: arg('day') });
+  const summary = await settleBooked({ dataDir, day: arg('day'), socks: process.env.LEARN_SOCKS ?? DEFAULT_SOCKS });
   console.log(`[learn] settle: ${JSON.stringify(summary)}`);
 }
 
