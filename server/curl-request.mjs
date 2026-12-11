@@ -1,5 +1,6 @@
 /** Server-side bookmaker client. Curl sends no browser Origin, same as the Android native client. */
 import { spawn } from 'node:child_process';
+import { socksFor } from './sportyProxy.mjs';
 
 export const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36';
 
@@ -12,6 +13,8 @@ export function requestJson(method, url, { body, headers = {}, timeout = 25 } = 
       args.push('-H', `${key}: ${value}`);
     }
   }
+  const socks = socksFor(url);
+  if (socks) args.push('-x', socks.replace(/^socks5:\/\//i, 'socks5h://'));
   args.push(url);
   if (body !== undefined) args.push('-d', JSON.stringify(body));
   return new Promise((resolve) => {

@@ -1,3 +1,4 @@
+import { installSportyProxy } from './sportyProxy.mjs';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -43,6 +44,7 @@ import { handleSureHistoryApi } from './sureHistory.mjs';
 import { readEntitlements, rememberEntitlement, verifyPlayPurchase, writeEntitlements } from './proBilling.mjs';
 import { verifyAppleTransaction } from './appleIap.mjs';
 installDiskGuard();
+installSportyProxy();
 
 /** When Sportradar refuses match facts, build Last 10 from the saved past fixtures (finished games with FT and HT scores). */
 const ARCHIVE_LOOKBACK_MS = 120 * 86_400_000;
