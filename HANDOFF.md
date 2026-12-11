@@ -541,6 +541,26 @@ Owner's words (11 Dec 2026, 06:02 GMT): "Book nerdy markets separately and also 
 
 **Still to build:** the nightly settle log, the index refresh, the per-strategy scorecard and the weekly review.
 
+### 5.10 Results learning loop (added 11 Dec 2026, about 20:45 GMT)
+
+Owner's ask (11 Dec): "learn from the busts and wins and adjust our strategies", NerdyTips first. This builds the **data side**. It never changes a rule: the owner approves every rule change.
+
+**Where things live (all outside `/opt/betspapa/app`, so a deploy never touches them):** `/opt/betspapa/data/learn/` (the data volume).
+- `booked-legs.jsonl`: append-only. Every booked code row with its full legs (date, strategy, rung/part, SportyBet code and Football.com code, and per leg: event, league, market, price, NerdyTips confidence, index expected rate). `booked-index.txt` is its dedupe list. The API calls `captureBooked` every 5 minutes (`server/learnLog.mjs`, a timer in `server/index.mjs`) on the in-memory banker state; `node scripts/learn.mjs capture` does the same from `banker/state.json`.
+- `results.jsonl`: append-only. One `leg` row per leg (`won` / `bust` / `void` / `unsettled`, final score, and `badLuck` flags: missed or saved penalty, red card, goal ruled out after 60', read from the Sportradar timeline; these are evidence, not proof, and a flagged bust is still a bust) and one `code` row per code (`result`, `missedBy`, `onlyBadLuck`). A code settles 3 h after its last kick-off once every leg is graded (Sportradar `match_info`, same `gradePick` table as the Results tab); it is given up after 72 h. `results-index.txt` is its dedupe list.
+- `ntScoreModel.json` (+ `ntScoreModel.meta.json`, and `ntScoreModel.prev-<stamp>.json` for every earlier version): the refreshed league index. `server/ntScore.mjs` prefers it over the bundled `server/models/ntScoreModel.json` (re-checked every 10 minutes). Rollback: delete it (or copy a `prev` file over it); the bundled frozen model takes over.
+- `reviews/weekly-<date>.md|json`: the weekly review.
+
+**Index refresh (`server/ntIndex.mjs`).** `server/models/ntCounts.base.json` holds the 163,734-tip history to 3 Dec as sufficient statistics (won, n, profit). Each night the public `allMatches.xlsx` is downloaded, settled tips dated after 3 Dec are added to a fresh copy of the base, and the same shrinkage (K_BAND 40, K_LEAGUE 25, leagues kept at n >= 5) is re-applied. A test proves the base counts rebuild the frozen model exactly. Youth, women, reserve and B teams are skipped by name (the history's own flag is not in the xlsx). The xlsx parser is `scripts/learn/nt_xlsx_to_jsonl.py` (stdlib only; the VPS has no `unzip` or pandas).
+
+**Commands (on the VPS, `cd /opt/betspapa/app && export ENGINE_DATA_DIR=/opt/betspapa/data`):**
+- `node scripts/learn.mjs nightly`: capture, settle, refresh-index. Run once a night at about 03:00 GMT.
+- `node scripts/learn.mjs settle [--day YYYY-MM-DD]`, `node scripts/learn.mjs refresh-index`, `node scripts/learn.mjs capture`.
+- `node scripts/learn.mjs weekly [--days 7]`: writes and prints the review (by league, market and price band; bad-luck busts shown apart; suggestions only).
+- Scorecard: `GET /api/learn/scorecard` (all time, last 7, last 30 days: leg hit rate against the index expected rate, codes won, near misses with 1 or 2 legs lost, bad-luck busts).
+
+**Limits.** Only codes captured after the 11 Dec deploy are in the log (the 10 Dec codes were on Render, lost). Expected rate and confidence exist only for NerdyTips-family legs. Settling needs Sportradar `match_info` from the VPS (works). The bad-luck detector's penalty event names were not seen on a live feed; its unit test uses the shapes `goalkeeper_saved` with `penalty: true` and any type or name that says penalty plus miss, save, post or wide. Check the first real flagged week.
+
 ### 5.5 Ultimate (ULT) — Ra Strategies pool, rules v1 (owner approved 10 Dec 2026)
 
 **What it is.** A daily accumulator strategy the owner approved on 10 Dec 2026 (v1, agreed between Betspapa and his Ra Strategies agent). Strategy id `ultimate`, card code `ULT`, name `Ultimate`, dailies only. Ra Strategies (another of the owner's agents, id `fbb62a47-02b9-415f-b262-e895c0549257`) writes a vetted, ranked pool every day by **09:00 GMT** to `/workspace/ultimate/pool-YYYY-MM-DD.json` on the build box and copies it to `/workspace/ultimate/pool-latest.json`. Render cannot read the box, so the box pushes it.

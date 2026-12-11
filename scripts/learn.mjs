@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+/**
+ * Betspapa results learning loop CLI. Data lives in $ENGINE_DATA_DIR/learn (VPS: /opt/betspapa/data/learn).
+ *   node scripts/learn.mjs capture                 log every booked code row not yet logged (the API also does this every 5 min)
+ *   node scripts/learn.mjs settle [--day YYYY-MM-DD]   grade logged codes whose games are over; append to results.jsonl
+ *   node scripts/learn.mjs refresh-index           fold newly settled NerdyTips tips into the league index (previous file kept)
+ *   node scripts/learn.mjs nightly                 capture, settle, refresh-index (run ~03:00 GMT)
+ *   node scripts/learn.mjs weekly [--days 7]       write learn/reviews/weekly-<date>.md and print it. Suggestions only.
+ *   node scripts/learn.mjs scorecard               print the per-strategy scorecard JSON
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { captureBooked, learnPath, readJsonl, readScorecard, reviewMarkdown, settleBooked, weeklyReview } from '../server/learnLog.mjs';
+import { refreshIndex } from '../server/ntIndex.mjs';
+
+const dataDir = process.env.ENGINE_DATA_DIR || join(process.cwd(), 'data', 'engine');
+const [cmd = 'nightly', ...rest] = process.argv.slice(2);
+const arg = (name, fallback = '') => { const i = rest.indexOf(`--${name}`); return i >= 0 ? rest[i + 1] : fallback; };
+
+function capture() {
+  const file = join(dataDir, 'banker', 'state.json');
+  if (!existsSync(file)) { console.log(`[learn] no banker state at ${file}`); return 0; }
+  const added = captureBooked({ dataDir, state: JSON.parse(readFileSync(file, 'utf8')) });
+  console.log(`[learn] capture: ${added} new codes logged`);
+  return added;
+}
+
+async function settle() {
+  const summary = await settleBooked({ dataDir, day: arg('day') });
+  console.log(`[learn] settle: ${JSON.stringify(summary)}`);
+}
+
+function refresh() {
+  const tmp = join(dataDir, 'learn', 'tmp');
+  mkdirSync(tmp, { recursive: true });
+  const xlsx = join(tmp, 'allMatches.xlsx');
+  const jsonl = join(tmp, 'tips.jsonl');
+  const get = spawnSync('curl', ['-sS', '-m', '300', '-A', 'Mozilla/5.0', '-o', xlsx, '-w', '%{http_code}', 'https://nerdytips.com/public/downloads/allMatches.xlsx'], { encoding: 'utf8' });
+  if (get.stdout.trim() !== '200') { console.log(`[learn] refresh-index: download failed (${get.stdout.trim() || get.stderr.trim()}); index unchanged`); return; }
+  const here = new URL('./learn/nt_xlsx_to_jsonl.py', import.meta.url).pathname;
+  const conv = spawnSync('python3', [here, xlsx, jsonl, '2026-12-04'], { encoding: 'utf8' });
+  if (conv.status !== 0) { console.log(`[learn] refresh-index: conversion failed: ${conv.stderr.trim().slice(-200)}; index unchanged`); return; }
+  const rows = readFileSync(jsonl, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  if (rows.length < 50) { console.log(`[learn] refresh-index: only ${rows.length} new tips, index unchanged`); return; }
+  const out = refreshIndex({ dataDir, rows });
+  console.log(`[learn] refresh-index: ${out.added} settled tips folded in, ${out.leagues} leagues; model ${out.file}; previous ${out.previous || '(bundled model)'}`);
+}
+
+function weekly() {
+  const days = Number(arg('days', '7')) || 7;
+  const review = weeklyReview(readJsonl(learnPath(dataDir, 'results.jsonl')), { days });
+  const dir = join(dataDir, 'learn', 'reviews');
+  mkdirSync(dir, { recursive: true });
+  const text = reviewMarkdown(review);
+  writeFileSync(join(dir, `weekly-${review.today}.md`), text);
+  writeFileSync(join(dir, `weekly-${review.today}.json`), JSON.stringify(review, null, 1));
+  console.log(text);
+}
+
+if (cmd === 'capture') capture();
+else if (cmd === 'settle') { capture(); await settle(); }
+else if (cmd === 'refresh-index') refresh();
+else if (cmd === 'nightly') { capture(); await settle(); refresh(); }
+else if (cmd === 'weekly') weekly();
+else if (cmd === 'scorecard') console.log(JSON.stringify(readScorecard(dataDir), null, 1));
+else { console.error(`unknown command ${cmd}`); process.exit(2); }

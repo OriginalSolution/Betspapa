@@ -28,6 +28,7 @@ import { crestStore, scheduleNightly } from './crestStore.mjs';
 import { createResults } from './results.mjs';
 import { createLineups, lineupNote, lineupWanted } from './lineups.mjs';
 import { bankerNote, bankerWanted, createBanker } from './banker.mjs';
+import { captureBooked, readScorecard } from './learnLog.mjs';
 import { startMemWatch } from './memWatch.mjs';
 import { flattenPrematch, loadHandicapPrices, loadUpcomingEvents, mergePrices } from './upcoming.mjs';
 import { createPastFixtures, fixturesCacheControl, isPastRange } from './pastFixtures.mjs';
@@ -756,6 +757,10 @@ async function handleApi(req, res, url) {
     send(req, res, 200, guardian.status());
     return;
   }
+  if (url.pathname === '/api/learn/scorecard') {
+    send(req, res, 200, readScorecard(dataDir), 'no-store');
+    return;
+  }
   if (url.pathname === '/api/health') {
     const live = getConfig();
     const watch = guardian.status();
@@ -1172,6 +1177,10 @@ if (invoked) {
   }, 2 * 60 * 1000);
   lineupTimer.unref?.();
   void publishLineups(getCachedEvents());
+  const learnTimer = setInterval(() => {
+    try { captureBooked({ dataDir, state: banker.state }); } catch (error) { console.error(`[learn] capture: ${error instanceof Error ? error.message : error}`); }
+  }, 5 * 60 * 1000);
+  learnTimer.unref?.();
   const codeTimer = setInterval(() => {
     void publishCodes(false);
   }, 60 * 1000);
