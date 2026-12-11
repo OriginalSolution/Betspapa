@@ -208,3 +208,20 @@ test('the nightly pass books Best ≤1.45 lowest to highest and one code per mar
   await engine.ensureExtraStrategies('2026-12-11');
   assert.equal(booked.length, before);
 });
+
+test('an empty fixture board (fresh restart) says it is waiting for the board, not that the market has no tips', async () => {
+  const board = [];
+  const engine = createBanker({
+    dir: mkdtempSync(join(tmpdir(), 'ntmarket-empty-')),
+    now: () => NOW,
+    book: true,
+    request: async () => ({}),
+    extraBoard: async () => board,
+    statsHistory: async () => history(4),
+    nerdyFeed: { prepare: async () => ({ ready: true, tips: new Map() }), status: () => ({}) },
+    bookAgree: async () => [],
+  });
+  await engine.ensureExtraStrategies('2026-12-11');
+  const day = engine.view().dailies['2026-12-11'];
+  for (const id of [NT_BEST_STRATEGY, 'nerdym-over15', 'nerdym-home']) assert.match(day[id].empty, /waiting for today’s fixtures and prices/, id);
+});
