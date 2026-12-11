@@ -1540,13 +1540,14 @@ function readLiveCurl() {
 }
 
 /**
- * Optional relay: a tiny free Render service in another region (relay/server.mjs) that makes the same
+ * Optional relay: a tiny service (relay/server.mjs; now a pm2 app on the VPS egressing through WARP, formerly Render Frankfurt) that makes the same
  * SportyBet read from its own IP. On when LIVE_RELAY_URL and LIVE_RELAY_KEY are both set; off otherwise.
  */
 export function relayConfig(env = process.env) {
   const url = String(env.LIVE_RELAY_URL || '').trim().replace(/\/+$/, '');
   const key = String(env.LIVE_RELAY_KEY || '').trim();
-  if (!url || !key || !/^https:\/\//.test(url)) return null;
+  // https anywhere, or plain http only to this machine (relay running beside the API on the VPS).
+  if (!url || !key || !/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$))/.test(url)) return null;
   return { url, key };
 }
 

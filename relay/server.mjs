@@ -6,9 +6,18 @@
  * It proxies ONLY the two reads the goal-alert watcher uses, and only for callers that send
  * the shared secret in the `x-relay-key` header (env RELAY_KEY, same value on the API).
  * No dependencies, so the build step is empty.
+ *
+ * Two ways to run it:
+ *  - Render (old, retired 11 Dec 2026): plain `node relay/server.mjs`, egress is Render's own IP.
+ *  - Hostinger VPS (current): env UPSTREAM_SOCKS=127.0.0.1:41080 sends every SportyBet read through the
+ *    Cloudflare WARP SOCKS5 proxy (pm2 app `warp-proxy`, owned by the Sheba project, never touched here) using
+ *    curl, so SportyBet sees a WARP IP and not the VPS IP. HOST=127.0.0.1 keeps it loopback-only.
+ * Gentle on purpose: identical reads within a few seconds share one upstream call, and after a 19411 the
+ * relay stops asking SportyBet for a short cool-down and just replays the limited answer.
  */
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
+import { execFile } from 'node:child_process';
 
 const BASE = 'https://www.sportybet.com/api/gh/factsCenter';
 const HEADERS = {
@@ -34,9 +43,52 @@ export function upstreamFor(url) {
   return null;
 }
 
-export function createRelay({ key = process.env.RELAY_KEY, fetchImpl = fetch } = {}) {
-  const stats = { reads: 0, ok: 0, limited: 0, failed: 0, since: new Date().toISOString() };
-  return createServer(async (req, res) => {
+/** fetch-alike that goes through a SOCKS5 proxy with the system curl (Node's fetch has no SOCKS support). */
+export function socksFetch(socks, { curl = 'curl', exec = execFile } = {}) {
+  return (target, { headers = {}, signal } = {}) =>
+    new Promise((resolve, reject) => {
+      const args = ['-sS', '--max-time', '30', '--socks5-hostname', socks, '-w', '\n%{http_code}', '--compressed'];
+      for (const [name, value] of Object.entries(headers)) args.push('-H', `${name}: ${value}`);
+      args.push(target);
+      const child = exec(curl, args, { maxBuffer: 32 * 1024 * 1024 }, (error, stdout) => {
+        if (error) return reject(error);
+        const cut = stdout.lastIndexOf('\n');
+        const status = Number(stdout.slice(cut + 1)) || 502;
+        const text = stdout.slice(0, cut);
+        resolve({ ok: status >= 200 && status < 300, status, headers: new Headers({ 'content-type': 'application/json' }), text: async () => text });
+      });
+      signal?.addEventListener?.('abort', () => child.kill());
+    });
+}
+
+export function createRelay({ key = process.env.RELAY_KEY, fetchImpl = fetch, shareMs = 8_000, coolMs = 20_000, now = Date.now } = {}) {
+  const stats = { reads: 0, upstream: 0, ok: 0, limited: 0, failed: 0, since: new Date().toISOString() };
+  const shared = new Map(); // upstream URL -> { at, promise|result }
+  let coolUntil = 0;
+  let lastLimited = null;
+  /** One upstream read, shared between callers asking within shareMs; honours the 19411 cool-down. */
+  async function read(target) {
+    const hit = shared.get(target);
+    if (hit && now() - hit.at < shareMs) return hit.result;
+    if (now() < coolUntil && lastLimited) return lastLimited;
+    const result = (async () => {
+      stats.upstream += 1;
+      const upstream = await fetchImpl(target, { headers: HEADERS, signal: AbortSignal.timeout(30_000) });
+      const body = await upstream.text();
+      const limited = /"bizCode":19411/.test(body.slice(0, 400));
+      if (upstream.ok && limited) stats.limited += 1;
+      else if (upstream.ok) stats.ok += 1;
+      else stats.failed += 1;
+      const out = { status: upstream.status, type: upstream.headers.get('content-type') || 'application/json', body, limited: upstream.ok && limited };
+      if (out.limited) { coolUntil = now() + coolMs; lastLimited = out; shared.delete(target); }
+      return out;
+    })();
+    shared.set(target, { at: now(), result });
+    result.catch(() => { if (shared.get(target)?.result === result) shared.delete(target); });
+    if (shared.size > 200) for (const k of shared.keys()) { shared.delete(k); if (shared.size <= 100) break; }
+    return result;
+  }
+  const server = createServer(async (req, res) => {
     const url = new URL(req.url || '/', 'http://relay');
     if (url.pathname === '/healthz') {
       res.writeHead(200, { 'content-type': 'text/plain' });
@@ -61,19 +113,17 @@ export function createRelay({ key = process.env.RELAY_KEY, fetchImpl = fetch } =
     }
     stats.reads += 1;
     try {
-      const upstream = await fetchImpl(target, { headers: HEADERS, signal: AbortSignal.timeout(30_000) });
-      const body = await upstream.text();
-      if (upstream.ok && /"bizCode":19411/.test(body.slice(0, 400))) stats.limited += 1;
-      else if (upstream.ok) stats.ok += 1;
-      else stats.failed += 1;
-      res.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') || 'application/json', 'x-relay': '1' });
-      res.end(body);
+      const out = await read(target);
+      res.writeHead(out.status, { 'content-type': out.type, 'x-relay': '1' });
+      res.end(out.body);
     } catch (error) {
       stats.failed += 1;
       res.writeHead(502, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: error instanceof Error ? error.message : 'upstream failed' }));
     }
   });
+  server.stats = stats;
+  return server;
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
@@ -82,5 +132,16 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     process.exit(1);
   }
   const port = Number(process.env.PORT) || 10000;
-  createRelay().listen(port, () => console.log(`[relay] listening on ${port}`));
+  const socks = String(process.env.UPSTREAM_SOCKS || '').trim();
+  const host = String(process.env.HOST || '').trim() || undefined;
+  const relay = createRelay(socks ? { fetchImpl: socksFetch(socks) } : {});
+  let lastLine = '';
+  relay.listen(port, host, () => console.log(`[relay] listening on ${host || '*'}:${port} egress=${socks ? `socks5 ${socks}` : 'direct'}`));
+  // One line a minute (only when something changed) so the pm2 log shows how the relay is doing.
+  setInterval(() => {
+    const { reads, upstream, ok, limited, failed } = relay.stats;
+    const line = `reads=${reads} upstream=${upstream} ok=${ok} limited=${limited} failed=${failed}`;
+    if (line !== lastLine) console.log(`[relay] ${new Date().toISOString()} ${line}`);
+    lastLine = line;
+  }, 60_000).unref();
 }
