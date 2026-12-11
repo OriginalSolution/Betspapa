@@ -4,7 +4,7 @@ Last updated **10 Dec 2026, about 12:20 GMT (Africa/Accra)**. Read this file fir
 
 **Owner:** Riddim Boss. Repo: [OriginalSolution/Betspapa](https://github.com/OriginalSolution/Betspapa), branch `main`. Ready pull requests are merged with a **merge commit**, without asking, once CI is green. Never squash. Keep this file updated in every change that alters behaviour, versions, workflows, or rules.
 
-## 0. Current state (10 Dec 2026, morning)
+## 0. Current state (10 Dec 2026, morning; API moved to the Sheba VPS on 11 Dec 2026, see 2a)
 
 | Thing | State |
 | --- | --- |
@@ -70,9 +70,9 @@ Admin is a password-protected PWA at [https://api.betspapa.com/admin](https://ap
 
 | Surface | Where |
 | --- | --- |
-| API | Render service `srv-dbr5crdckfvc73d8i51g`, workspace "Original Solutions" `tea-dbr591uc6qcc73crvc2g`. Public URL [https://api.betspapa.com](https://api.betspapa.com). Default host `https://betspapa-u7dd.onrender.com`. Auto-deploys from `main`. Paid Starter, Virginia, does not sleep. Dashboard: https://dashboard.render.com/web/srv-dbr5crdckfvc73d8i51g |
+| API | **Since 11 Dec 2026 04:06 GMT: the Sheba Hostinger VPS** (see section 2a). Public URL [https://api.betspapa.com](https://api.betspapa.com). The Render service `srv-dbr5crdckfvc73d8i51g` (workspace "Original Solutions" `tea-dbr591uc6qcc73crvc2g`, default host `https://betspapa-u7dd.onrender.com`) was **suspended by Render for billing at 03:12 GMT on 11 Dec 2026** and no longer serves traffic; merges to `main` still trigger its auto-deploy but that does not reach users. Do not delete it. |
 | Website | GitHub Pages, [https://betspapa.com](https://betspapa.com) and `www.betspapa.com`. Workflow `.github/workflows/pages.yml` on push to `main`: `npm ci`, `npm run build`, copies `dist/index.html` to `dist/404.html` (dynamic routes such as `/codes/:id`, `/match/:id`), and into route folders for `picks codes slips trends more inbox settings live following record lists rankings pro slips/booked slips/teams record/picks record/codes` so deep links return HTTP 200 (GitHub Pages redirects `/picks` to `/picks/`). **A new top-level route in `src/App.tsx` must be added to that folder list.** |
-| Data disk | 1 GB disk `dsk-dbsgb0ei0phs73d2b210`, mount `/var/data`, `ENGINE_DATA_DIR=/var/data`. Devices, the booked board, and promo state live there. |
+| Data disk | VPS: 4 GB loop-mounted ext4 image `/opt/betspapa/data.img` at `/opt/betspapa/data` (`ENGINE_DATA_DIR`). Old Render: 1 GB disk `dsk-dbsgb0ei0phs73d2b210`, mount `/var/data` (not reachable while suspended). Devices, the booked board, and promo state live there. |
 | Old Render service | `srv-d9c2n3bbc2fs73b5eh80` (`https://betspapa.onrender.com`) is suspended. Do not unsuspend it. Delete only after an explicit yes. |
 | Other Render workspaces | "betspapa.com" `tea-d9c299navr4c73a67vs0` and "My Workspace" `tea-d95t79laeets73bjrlb0` are not this API. Do not change the unrelated apps in those workspaces. |
 
@@ -99,6 +99,34 @@ Betway is skipped. It needs a logged-in account. Never invent a code. Never trig
 **Download page.** `public/download/index.html` (https://betspapa.com/download/) calls `api.github.com/repos/OriginalSolution/Betspapa/releases/latest`, takes the first asset ending `.apk`, and points the button at it with the version and size. If the call fails or JS is off, the button opens the latest release page. So every release only needs an `.apk` asset attached; the name does not matter.
 
 **Crests.** The server paints `homeCrest` / `awayCrest` on picks, trends, slips, and tier legs (`paintEngineCrests` in `server/engine.mjs`, also used by `/api/codes`). The client prefers those and keeps a fixture-join fallback (`src/lib/matchPicks.ts`, `src/lib/slipPacks.ts`). A first paint may show an initials stand-in for a moment while the badge image loads; that is the `Crest` component fading in, not missing data. `uA()` in the client drops any crest URL from sofascore or sportybet hosts.
+
+## 2a. VPS deploy (live since 11 Dec 2026, about 04:06 GMT)
+
+Why: Render suspended the API for billing at 03:12 GMT on 11 Dec 2026 (503 "Service Suspended"). The owner said "Move it to our vps where sheba is hosted". The API now runs on the **Sheba Music VPS** next to Sheba. **Sheba is live on this box: follow its house rules below.**
+
+| Item | Value |
+| --- | --- |
+| Host | Hostinger KVM VPS `srv1012348.hstgr.cloud`, IP **46.202.189.18**, Ubuntu 24.04, 4 vCPU, 15 GB RAM. Hostinger account riddimbossit@gmail.com (the Hostinger MCP connectors reach a different account, so use SSH). |
+| SSH | `ssh -i /home/box/secrets/sheba-vps/id_ed25519 -o BatchMode=yes root@46.202.189.18` (key on the build box; never print it). |
+| Code | `/opt/betspapa/app` (a `git archive` of the deployed commit; `DEPLOYED_COMMIT` holds the short SHA). Previous releases in `/opt/betspapa/releases/app-<stamp>` (last 3 kept). Not a git checkout; never push from the VPS. |
+| Runtime | Node 22 (system `/usr/bin/node`), `npm ci --omit=dev`. |
+| Process | pm2 app **`betspapa-api`** (fork, 1 instance, autorestart, `max_memory_restart 1500M`), defined in `/opt/betspapa/ecosystem.config.cjs` (copy in `ops/vps/ecosystem.config.cjs`). It runs `/usr/bin/node server/index.mjs` with `interpreter: none` because `index.mjs` only opens the port when it is `argv[1]` (pm2's default wrapper makes it exit silently). pm2 starts at boot via `pm2-root.service`; run `pm2 save` after changes. |
+| Port | `127.0.0.1:5700`/`*:5700` (UFW blocks it from outside; only 22/80/443 are open). |
+| Env | `/opt/betspapa/env.json` (root, chmod 600), a JSON object of every Render env var copied from the Render API on 11 Dec 2026 (multi-line values such as `FCM_SERVICE_ACCOUNT_JSON`, `APNS_KEY_P8`, `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` kept exactly). The ecosystem file loads it and forces `PORT=5700`, `ENGINE_DATA_DIR=/opt/betspapa/data`. `LIVE_RELAY_URL`/`LIVE_RELAY_KEY` still point at the Frankfurt relay. To change a value: edit env.json, then `pm2 reload /opt/betspapa/ecosystem.config.cjs --update-env && pm2 save`. Changing env on Render no longer affects production. |
+| Data | `/opt/betspapa/data` is a 4 GB ext4 loop image `/opt/betspapa/data.img`, mounted from `/etc/fstab` (`loop,nofail`; fstab backup `/root/fstab.bak-betspapa-*`). A separate mount is needed because the guardian's `persist` check only passes when the data dir is its own mount. **Started empty**: the Render disk could not be copied while suspended, so the push device list (and saved promos, pro entitlements, sure/ultimate history on disk) were lost. Phones re-register their FCM/APNs token on the next app open (`src/lib/devicePush.ts`, `lastSent` is in memory). |
+| Proxy | nginx 1.24 (Sheba's). Betspapa has its **own** files: `/etc/nginx/sites-available/betspapa-api` (symlinked in `sites-enabled`; copy in `ops/vps/betspapa-api.nginx`) and `/etc/nginx/conf.d/betspapa-map.conf` (websocket `map`). Port 80 serves the ACME path and redirects to HTTPS; 443 proxies to 127.0.0.1:5700 with buffering off and 300 s timeouts. No `http2` on purpose: it would also switch on HTTP/2 for Sheba's shared 443 socket. Backup of Sheba's file before the change: `/root/backups/betspapa-nginx-<stamp>/default`. Always `nginx -t` then `systemctl reload nginx`, never restart. |
+| TLS | Let's Encrypt `api.betspapa.com` via **webroot** `/var/www/html` (`certbot certonly --webroot`), renewal by `certbot.timer`; deploy hook `/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh` reloads nginx. |
+| DNS | betspapa.com DNS is at Hostinger (nameservers `*.dns-parking.com`; the `user-Hostinger-dns` connector works for it, tool `execute-read` / `execute-destructive`). **Before:** `api CNAME betspapa-u7dd.onrender.com.` TTL 300. **After (11 Dec 04:06 GMT):** `api A 46.202.189.18` TTL 300. Apex A (GitHub Pages 185.199.108-111.153) and `www CNAME riddimbossy-prog.github.io.` untouched. |
+| Logs | `pm2 logs betspapa-api` (files `/root/.pm2/logs/betspapa-api-*.log`, rotated by pm2-logrotate). |
+
+**Deploy or update** (from a clone on the build box): `scripts/vps-deploy.sh [ref]` (default `origin/main`). It uploads a `git archive`, runs `npm ci --omit=dev`, swaps `/opt/betspapa/app`, keeps the previous tree in `releases/`, runs `pm2 reload /opt/betspapa/ecosystem.config.cjs --update-env`, `pm2 save`, then checks `/api/health`. **Merging to `main` does not deploy to the VPS: run the script after each merge** (same 09:00–09:30 GMT freeze as before).
+
+**Rollback of code:** `cd /opt/betspapa && mv app app.bad && mv releases/app-<stamp> app && pm2 reload betspapa-api`.
+**Rollback to Render** (only once Render billing is fixed and the service is resumed): in Hostinger DNS delete `api A 46.202.189.18` and recreate `api CNAME betspapa-u7dd.onrender.com.` TTL 300; then `pm2 stop betspapa-api && pm2 save` on the VPS. Note the VPS data dir and the Render disk diverge from 11 Dec.
+
+**Sheba house rules on this VPS:** never reboot; never restart/stop/delete Sheba's pm2 apps (`shebaapi`, `shebaapi-staging`, `shebaapi-staging-cover`, `shebamusicapp`, `sheba-staging-mongo`, `warp-proxy`) and never `pm2 kill`, `pm2 restart all` or `pm2 delete all`; only `pm2 reload betspapa-api` (or the ecosystem file); don't edit `/etc/nginx/sites-enabled/default`; don't touch Sheba's MongoDB (127.0.0.1:27017/27018); don't delete anything that is already there. Ports in use by Sheba: 3000, 5500, 5511, 5600–5602, 5611, 27017, 27018, 41080.
+
+SportyBet from the VPS IP: a plain fetch of `www.sportybet.com/api/gh/factsCenter/...` returned 403 on 11 Dec, so keep the Frankfurt relay (`LIVE_RELAY_URL`). `/api/matches` answers 409 "Not live." without `config.footballData`, same as on Render; the app uses `/api/engine?view=app`, `/api/codes`, `/api/results`, `/api/live`.
 
 ### Workflows
 
