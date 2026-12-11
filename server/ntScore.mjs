@@ -6,22 +6,55 @@
  * score = sigmoid( logit(P[market, confidence, odds band]) + logit(P[league, market]) - logit(P[market]) ), each rate shrunk
  * toward the level above it. The NerdyTips codes (S28, S29, S30) rank by this score and take a tip only at or above SCORE_MIN.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 
 export const SCORE_MIN = 0.68;
 
 let model = null;
+let modelCheckedAt = 0;
+let modelFile = '';
+let modelMtime = 0;
+const RECHECK_MS = 10 * 60 * 1000;
+
+/** The nightly refresh (server/ntIndex.mjs) writes $ENGINE_DATA_DIR/learn/ntScoreModel.json; it wins over the bundled model. Delete it to roll back. */
+function overridePath() {
+  const dir = process.env.ENGINE_DATA_DIR;
+  return dir ? join(dir, 'learn', 'ntScoreModel.json') : '';
+}
+
 function loadModel() {
-  if (model) return model;
+  const now = Date.now();
+  if (model && now - modelCheckedAt < RECHECK_MS) return model;
+  modelCheckedAt = now;
+  const file = overridePath();
+  let mtime = 0;
+  if (file) {
+    try { mtime = statSync(file).mtimeMs; } catch { mtime = 0; }
+  }
+  if (model && file === modelFile && mtime === modelMtime) return model;
+  if (mtime) {
+    try {
+      const next = JSON.parse(readFileSync(file, 'utf8'));
+      if (next?.pm && next?.band) {
+        model = next;
+        modelFile = file;
+        modelMtime = mtime;
+        return model;
+      }
+    } catch { /* fall back to the bundled model */ }
+  }
   try {
     model = JSON.parse(readFileSync(new URL('./models/ntScoreModel.json', import.meta.url), 'utf8'));
   } catch {
     model = { pm: {}, band: {}, bro: {}, league: {}, leagueOnly: {} };
   }
+  modelFile = file;
+  modelMtime = mtime;
   return model;
 }
 
-export function setScoreModel(next) { model = next; }
+export function setScoreModel(next) { model = next; modelCheckedAt = Date.now(); modelFile = overridePath(); modelMtime = 0; }
 
 /** Same folding as the index script: ASCII, lower case, letters and digits only. */
 export function foldName(text) {
