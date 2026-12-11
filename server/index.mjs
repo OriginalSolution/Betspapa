@@ -892,7 +892,7 @@ async function handleApi(req, res, url) {
   if (url.pathname === '/api/sportybet/upcoming') {
     // Public fixture feed the Android app reads directly. Real fixtures only.
     try {
-      const events = await loadUpcomingEvents({ force: url.searchParams.get('force') === '1' });
+      const events = await loadUpcomingEvents({ force: url.searchParams.get('force') === '1', warm: true });
       const decorated = withCrests(withOccurrence(events));
       send(req, res, 200, { source: 'betspapa', generatedAt: new Date().toISOString(), count: decorated.length, events: decorated }, 'public, max-age=60');
     } catch (error) {
@@ -914,7 +914,7 @@ async function handleApi(req, res, url) {
       let catalogue = [];
       try {
         // A past day never needs a fresh catalogue: use what is already in memory.
-        catalogue = past ? getCachedEvents() : await loadUpcomingEvents();
+        catalogue = past ? getCachedEvents() : await loadUpcomingEvents({ warm: true });
       } catch (error) {
         const saved = getCachedEvents();
         if (saved.length) {

@@ -152,6 +152,11 @@ SportyBet from the VPS IP: a plain fetch of `www.sportybet.com/api/gh/factsCente
 | Monitor | `.github/workflows/monitor.yml` | Every 3 hours. Public URL checks. |
 | AI fixer | `.github/workflows/ai-fixer.yml` | Guardian dispatch, a failed CI run on `main`, or a manual run. Opens a PR and merges only when checks pass. It does not publish a release, push a tag, or touch keystores. |
 
+### 2d. Cold-start fixtures from disk (11 Dec 2026, about 07:20 GMT)
+
+- **Problem:** after every API restart (each `scripts/vps-deploy.sh`), `cache.events` in `server/upcoming.mjs` is empty, so `/api/sportybet/upcoming` and `/api/fixtures` wait on a full SportyBet catalogue read. With the VPS IP throttled that takes minutes; the app's calls time out (nginx logged 499 for the owner's phone at 07:01:58 GMT, 50 s after the 07:01:09 reload) and the app looks like it is not loading.
+- **Fix:** `loadUpcomingEvents({ warm: true })` answers a cold start from `ENGINE_DATA_DIR/fixtures-catalogue.json` (kept on every good catalogue read; used only when under 6 h old; rows that kicked off over 3 h ago dropped) and starts a fresh read in the background. Only the two public read endpoints pass `warm: true`; booking, Both-agree and the extra board still wait for fresh odds. Test: `server/upcomingWarm.test.mjs`.
+
 ## 3. Android and Play
 
 Package `com.betspapa.scores`. Play internal testing and the production-review release are both **0.4.60**, versionCode **83**, uploaded 3 Dec 2026. That build has no AdMob and no Play Billing. The earlier internal artifacts (0.4.42 vc65, then 0.4.57 vc80) were replaced; see §11. A GitHub sideload release of 0.4.60 has not been cut.
