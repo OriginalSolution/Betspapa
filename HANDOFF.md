@@ -521,6 +521,26 @@ Owner's words (11 Dec 2026, 06:02 GMT): "Book nerdy markets separately and also 
 
 **Throttling.** The 16 new codes add at most 16 share-desk bookings per day (none for an empty market) and no extra SportyBet catalogue reads. The `/api/codes` route no longer treats an empty `nerdym-*` card as a reason to run `ensureExtraStrategies` (`server/index.mjs`), because some markets are empty by design.
 
+### 5.9 NerdyTips bust review and whitelist study (11 Dec 2026, ~20:15 GMT): research only, nothing changed at runtime
+
+**Where:** `research/nt-history-study/` (`REPORT.md` has the findings). Source: the public `https://nerdytips.com/public/downloads/allMatches.xlsx` (no login). It now has 2025 and 2026 sheets, 151,071 rows to 10 Dec 2026, with every tip's result in the file. The old `analyze_nt_history.py` parser no longer reads it, because tips are now shared strings; use `tocsv.py` instead. Run it with `python3 tocsv.py && python3 study.py && python3 study2.py` from a folder that holds the xlsx. The scripts expect the xlsx in the working dir and read `server/models/ntScoreModel.json` from `/workspace/Betspapa`.
+
+**10 Dec codes:**
+- The stored legs were lost with the Render disk.
+- The Render logs only hold code ids.
+- The SportyBet/Football.com share read-back returns 403 from the box, the VPS and WARP.
+
+**KuPS 0-1 CSKA Sofia:**
+- NerdyTips' best tip was X2 at conf 8.5, @1.18. It won.
+- Their Over 1.5 tip (conf 5.1, @1.25) lost. Moreno's penalty was saved by Lapoukhov at 90+1'.
+
+**Whitelist backtest (21 Nov to 10 Dec):**
+- A league+market(+price) whitelist (shrinkage K=25, Wilson lower bound, out-of-sample check) hit 71.4% on 84 legs.
+- The current index hit 80.2% on 974 legs.
+- The whitelist cannot fill the ladder rungs, so it was **not** wired into S28–S30. The owner decides next steps.
+
+**Still to build:** the nightly settle log, the index refresh, the per-strategy scorecard and the weekly review.
+
 ### 5.5 Ultimate (ULT) — Ra Strategies pool, rules v1 (owner approved 10 Dec 2026)
 
 **What it is.** A daily accumulator strategy the owner approved on 10 Dec 2026 (v1, agreed between Betspapa and his Ra Strategies agent). Strategy id `ultimate`, card code `ULT`, name `Ultimate`, dailies only. Ra Strategies (another of the owner's agents, id `fbb62a47-02b9-415f-b262-e895c0549257`) writes a vetted, ranked pool every day by **09:00 GMT** to `/workspace/ultimate/pool-YYYY-MM-DD.json` on the build box and copies it to `/workspace/ultimate/pool-latest.json`. Render cannot read the box, so the box pushes it.

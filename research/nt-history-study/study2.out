@@ -1,0 +1,71 @@
+{"n_white": 32, "2026-11-21..2026-12-10": {"days": 20, "legs": 84, "leg_hit": 0.714, "rungs": {"3": {"codes": 13, "won": 4, "miss1": 5, "miss2": 4}, "10": {"codes": 2, "won": 0, "miss1": 0, "miss2": 1}}}, "2026-12-04..2026-12-10": {"days": 7, "legs": 24, "leg_hit": 0.75, "rungs": {"3": {"codes": 5, "won": 2, "miss1": 1, "miss2": 2}}}}
+prod loose white 36 black 112
+                     level                                     lkey   market          ob    n    hit  shrunk  vn   vhit
+19761  league+market+price                    world|friendliesclubs    dc-1x      a<1.30  110  0.864   0.845   8  0.750
+8455   league+market+price                            brazil|seriea    dc-1x      a<1.30   31  0.903   0.842   9  0.889
+14680  league+market+price     paraguay|divisionprofesionalclausura  under35      a<1.30   23  0.913   0.839  10  0.700
+11126  league+market+price                       germany|bundesliga    dc-1x      a<1.30   20  0.900   0.825   6  1.000
+18142  league+market+price                              turkey|1lig  under35      a<1.30   70  0.843   0.824   5  0.800
+8477   league+market+price                            brazil|seriea  under35  b1.30-1.50   59  0.864   0.819   7  0.857
+12416  league+market+price                      italy|seriecgironea  under35      a<1.30   56  0.839   0.818  14  0.714
+9955   league+market+price                     england|championship   over15      a<1.30   47  0.851   0.817  12  0.750
+18965  league+market+price                   uzbekistan|superleague  under35      a<1.30   39  0.846   0.817   5  1.000
+16111  league+market+price                          serbia|prvaliga  under35      a<1.30   22  0.864   0.814  12  0.917
+13663  league+market+price                 mexico|ligadeexpansionmx   over15      a<1.30   35  0.857   0.814   5  0.800
+4305         league+market                          serbia|prvaliga  under35               27  0.889   0.809  20  0.850
+1342         league+market                costarica|primeradivision  under35              115  0.826   0.808  12  0.750
+4048         league+market        russia|secondleagueadivisionagold  under35               42  0.857   0.807   9  0.889
+464          league+market                   azerbaijan|premyerliqa  under35               57  0.842   0.806   7  0.714
+4717         league+market         spain|terceradivisionrfefgroup15   over15               20  0.900   0.805  11  0.727
+10372  league+market+price  england|nonleaguepremiersoutherncentral   over15      a<1.30   37  0.838   0.803   8  0.750
+9053   league+market+price                        colombia|primeraa    dc-1x      a<1.30   35  0.829   0.802   5  0.800
+3279         league+market                 mexico|ligadeexpansionmx   over15               54  0.833   0.800   6  0.833
+11063  league+market+price                      germany|2bundesliga    dc-1x      a<1.30   49  0.816   0.799   6  1.000
+12822  league+market+price                           japan|j2league   over15      a<1.30   35  0.829   0.797  10  0.800
+14826  league+market+price                       poland|ekstraklasa   over15      a<1.30   35  0.829   0.797   8  0.750
+12831  league+market+price                           japan|j2league  under35      a<1.30   71  0.803   0.794  11  1.000
+10116  league+market+price                        england|leagueone   over15      a<1.30   62  0.806   0.791   7  0.714
+16730  league+market+price                             spain|laliga  under35  b1.30-1.50   38  0.842   0.790   5  0.800
+18516  league+market+price                    ukraine|premierleague  under35  b1.30-1.50   28  0.857   0.788   6  0.833
+10241  league+market+price              england|nationalleaguenorth  under35  b1.30-1.50  108  0.806   0.788  11  0.818
+1364         league+market                          croatia|firstnl  under35               31  0.839   0.787  16  0.812
+9963   league+market+price                     england|championship  under35      a<1.30  142  0.789   0.786   7  1.000
+11517  league+market+price                   guatemala|liganacional     home  b1.30-1.50   32  0.844   0.785   7  0.857
+                     level                              lkey   market          ob   n    hit  shrunk  vn   vhit
+16144  league+market+price                  serbia|superliga     home  c1.50-1.80  31  0.323   0.451   4  0.750
+6298   league+market+price         argentina|primeranacional  under15  d1.80-2.20  64  0.469   0.463   0    NaN
+9064   league+market+price                 colombia|primeraa     home  d1.80-2.20  25  0.400   0.464   2  0.000
+114          league+market         argentina|primeranacional  under15              65  0.477   0.465   0    NaN
+8511   league+market+price                     brazil|seried  btts-no  c1.50-1.80  20  0.350   0.476   0    NaN
+8631   league+market+price             bulgaria|secondleague     home  c1.50-1.80  21  0.333   0.484   3  0.667
+19797  league+market+price             world|friendliesclubs  under35  d1.80-2.20  28  0.500   0.485   0    NaN
+1526         league+market                 denmark|1division   over25              34  0.382   0.487   8  0.250
+6525   league+market+price        australia|newsouthwalesnpl   over25  c1.50-1.80  36  0.417   0.491   0    NaN
+16728  league+market+price                      spain|laliga  under25  c1.50-1.80  52  0.442   0.493   1  0.000
+10145  league+market+price                 england|leaguetwo     home  d1.80-2.20  20  0.450   0.493   0    NaN
+8489   league+market+price                     brazil|seriec     home  d1.80-2.20  26  0.462   0.494   1  1.000
+10223  league+market+price       england|nationalleaguenorth    dc-x2  c1.50-1.80  25  0.400   0.495   4  1.000
+19917  league+market+price  world|uefaeuropaconferenceleague     home  c1.50-1.80  32  0.406   0.496   3  0.667
+10151  league+market+price                 england|leaguetwo   over25  c1.50-1.80  21  0.381   0.499   9  0.444
+9586   league+market+price                 denmark|1division   over25  c1.50-1.80  31  0.419   0.499   6  0.167
+1084         league+market                     brazil|seried  btts-no              24  0.417   0.500   0    NaN
+8319   league+market+price                 brazil|paulistaa2  under25  c1.50-1.80  82  0.476   0.504   0    NaN
+4645         league+market   spain|segundadivisionrfefgroup5     home              25  0.360   0.504   7  0.429
+2218         league+market       germany|regionalliganordost     away              22  0.364   0.505   1  1.000
+                         mean  count
+market      ob                      
+away        a<1.30      0.822    544
+home-over15 a<1.30      0.810    357
+home        a<1.30      0.794   1913
+dc-1x       a<1.30      0.772   5806
+dc-x2       a<1.30      0.771   2857
+under35     a<1.30      0.768   7737
+over15      a<1.30      0.756   4825
+over25      a<1.30      0.755   1070
+home-score  a<1.30      0.749    840
+home-over15 b1.30-1.50  0.733    322
+away-score  a<1.30      0.729   1002
+away        b1.30-1.50  0.711   1710
+home        b1.30-1.50  0.711   5160
+over15      b1.30-1.50  0.710   4587
+under35     b1.30-1.50  0.710  11145
