@@ -91,6 +91,9 @@ import { ULTIMATE_STRATEGY, ULT_SLIP_MIN, ULT_SLIP_RUNG, selectPool, ultimateGro
 import { createUltimateStore } from './ultimateStore.mjs';
 import { createSureHistoryStore, extraMatchesFor } from './sureHistory.mjs';
 
+/** Shown on S37 and S38-S52 when no NerdyTips tip could be tied to a fixture (a fresh restart with an empty, rate-limited fixture board). */
+const NT_BOARD_WAIT = 'waiting for today’s fixtures and prices (the fixture board is empty after a restart or a SportyBet rate limit); it books as soon as they load';
+
 const isNested = (id) => id === LADDER_STRATEGY || id === NT_COMBO_STRATEGY || id === ULTIMATE_STRATEGY;
 
 function isPackedDaily(id) {
@@ -2372,7 +2375,7 @@ export function createBanker(options = {}) {
           const best = pickStrategy(NT_BEST_STRATEGY, board, indexes, { now: clock, requireOdds: true, priceOf, keepSkipped: true, nerdy: prepared });
           best.picks = (best.picks || []).slice(0, NT_MAX_LEGS).sort((a, b) => a.odds - b.odds || b.confidence - a.confidence || a.kickMs - b.kickMs || String(a.eventId).localeCompare(String(b.eventId)));
           logOnce(`[codes] ${NT_BEST_STRATEGY} ${id}: ${best.picks.length} best tips at 1.45 or less`);
-          const bestWhy = best.picks.length >= MIN_SLIP_LEGS ? `${best.picks.length} tips at 1.45 or less, but fewer than ${MIN_SLIP_LEGS} are left after the league-table rule` : best.picks.length ? `only ${best.picks.length} tip${best.picks.length === 1 ? '' : 's'} at 1.45 or less today (minimum ${MIN_SLIP_LEGS})` : extraSkipWhy(best, strategyById(NT_BEST_STRATEGY)?.name || NT_BEST_STRATEGY);
+          const bestWhy = !board.length ? NT_BOARD_WAIT : best.picks.length >= MIN_SLIP_LEGS ? `${best.picks.length} tips at 1.45 or less, but fewer than ${MIN_SLIP_LEGS} are left after the league-table rule` : best.picks.length ? `only ${best.picks.length} tip${best.picks.length === 1 ? '' : 's'} at 1.45 or less today (minimum ${MIN_SLIP_LEGS})` : extraSkipWhy(best, strategyById(NT_BEST_STRATEGY)?.name || NT_BEST_STRATEGY);
           await bookPackedDaily(NT_BEST_STRATEGY, id, best.picks, bestWhy, { ...opts, confirmEmpty: prepared.tips.size > 0, exactEmpty: true });
         } catch (error) {
           log.error?.(`[codes] ${NT_BEST_STRATEGY}: ${error instanceof Error ? error.message : error}`);
@@ -2383,7 +2386,7 @@ export function createBanker(options = {}) {
             const byMarket = pickStrategy(group.id, board, indexes, { now: clock, requireOdds: true, priceOf, keepSkipped: false, nerdy: prepared });
             byMarket.picks = (byMarket.picks || []).slice(0, NT_MAX_LEGS);
             logOnce(`[codes] ${group.id} ${id}: ${byMarket.picks.length} ${group.short} tips`);
-            const why = byMarket.picks.length >= MIN_SLIP_LEGS
+            const why = !board.length ? NT_BOARD_WAIT : byMarket.picks.length >= MIN_SLIP_LEGS
               ? `${byMarket.picks.length} ${group.short} tips today, but fewer than ${MIN_SLIP_LEGS} are left after the league-table rule`
               : byMarket.picks.length ? `only ${byMarket.picks.length} ${group.short} tip${byMarket.picks.length === 1 ? '' : 's'} today (minimum ${MIN_SLIP_LEGS})` : `no ${group.short} tip is bookable today (none listed, already started, or no SportyBet price)`;
             await bookPackedDaily(group.id, id, byMarket.picks, why, { ...opts, confirmEmpty: prepared.tips.size > 0, exactEmpty: true });
