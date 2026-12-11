@@ -79,7 +79,9 @@ export function proxiedFetch(input, init = {}, proxy) {
 }
 
 const FEED_PATH = /\/factsCenter\//;
-const PACE_GAP_MS = 400;
+const PACE_GAP_MS = 700;
+const CATALOGUE_TTL_MS = 240_000;
+const CATALOGUE_PATH = /\/factsCenter\/pcUpcomingEvents$/;
 const COOL_STEPS_MS = [75_000, 150_000, 300_000];
 
 /** One shared pacer for every SportyBet fact-centre read, whichever feature makes it. */
@@ -138,17 +140,47 @@ export function installSportyProxy(env = process.env) {
     const proxy = socksFor(url, env);
     return proxy ? proxiedFetch(input, init || {}, proxy) : original(input, init);
   };
+  const catalogue = new Map();
+  const stats = { sent: 0, cached: 0, limited: 0, since: Date.now() };
+  const report = () => {
+    if (Date.now() - stats.since < 300_000) return;
+    console.info(`[egress] SportyBet reads in the last ${Math.round((Date.now() - stats.since) / 60000)} min: ${stats.sent} sent, ${stats.cached} from the 4-min catalogue cache, ${stats.limited} rate limited`);
+    stats.sent = 0; stats.cached = 0; stats.limited = 0; stats.since = Date.now();
+  };
+  const read = async (input, init, url) => {
+    if (!(await pacer.turn(init?.signal))) {
+      stats.limited += 1;
+      return new Response(localLimitBody(), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    stats.sent += 1;
+    const response = await send(input, init, url);
+    let limited = false;
+    try {
+      const head = (await response.clone().text()).slice(0, 400);
+      limited = /"bizCode":\s*19411/.test(head);
+    } catch { /* body unreadable */ }
+    if (limited) { pacer.limited(); stats.limited += 1; } else pacer.ok();
+    return response;
+  };
   globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url;
     if (!paceOn || !isFeedUrl(url)) return send(input, init, url);
-    if (!(await pacer.turn(init?.signal))) {
-      return new Response(localLimitBody(), { status: 200, headers: { 'content-type': 'application/json' } });
+    report();
+    const method = String(init?.method || 'GET').toUpperCase();
+    if (method !== 'GET' || !CATALOGUE_PATH.test(new URL(url).pathname)) return read(input, init, url);
+    // Several features page the same catalogue; share one read of each page for a few minutes.
+    const now = Date.now();
+    for (const [key, hit] of catalogue) if (now - hit.at > CATALOGUE_TTL_MS) catalogue.delete(key);
+    let hit = catalogue.get(url);
+    if (hit && hit.ok) {
+      stats.cached += 1;
+      return new Response(hit.text, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' } });
     }
-    const response = await send(input, init, url);
+    const response = await read(input, init, url);
     try {
-      const head = (await response.clone().text()).slice(0, 400);
-      if (/"bizCode":\s*19411/.test(head)) pacer.limited(); else pacer.ok();
-    } catch { /* body unreadable: leave the pacer as it was */ }
+      const text = await response.clone().text();
+      if (response.status === 200 && /^\s*\{\s*"bizCode":\s*10000/.test(text.slice(0, 80))) catalogue.set(url, { at: Date.now(), ok: true, text });
+    } catch { /* not cached */ }
     return response;
   };
   console.info(`[egress] SportyBet reads are paced${socksOn ? '; bookmaker hosts go through SPORTY_SOCKS' : ''}`);
