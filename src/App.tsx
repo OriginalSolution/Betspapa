@@ -13,6 +13,7 @@ import { playCodeLabel } from './lib/pickCodes';
 import { isPlayStoreBuild } from './lib/storeBuild';
 import { longDay } from './lib/format';
 import { applyPageMeta, pageMeta } from './lib/seo';
+import { ntMarketTitle } from './lib/ntMarkets';
 import { useStore } from './state/store';
 import { LineupProvider } from './components/Lineups';
 import { useSlipAlert, useSlipBellAlerts } from './components/SlipTrack';
@@ -129,7 +130,8 @@ function screenTitle(pathname: string, search: string): string {
       sure100: '100-odds Sure',
       ultimate: 'Ultimate',
     };
-    return names[pathname.split('/')[2] || ''] || 'Codes';
+    const codeId = pathname.split('/')[2] || '';
+    return names[codeId] || ntMarketTitle(codeId, isPlayStoreBuild()) || 'Codes';
   }
   if (pathname === '/record/picks') {
     const day = new URLSearchParams(search).get('day');

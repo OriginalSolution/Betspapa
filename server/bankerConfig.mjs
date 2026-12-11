@@ -7,7 +7,7 @@
 import { STANDING_RULE } from './standingsFilter.mjs';
 import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
 import { MIN_SLIP_RULE } from './packSlips.mjs';
-import { isExtraStrategy, rulesForExtra } from './extraStrategies.mjs';
+import { isExtraStrategy, rulesForExtra, NT_NEW_ROWS } from './extraStrategies.mjs';
 import { allMasterBoards, isMasterStrategy, rulesForMaster } from './masterSlips.mjs';
 import { ultimateRules } from './ultimate.mjs';
 
@@ -155,6 +155,7 @@ export const STRATEGIES = [
   { id: 'nerdydesc', code: 'S32', name: 'NerdyTips Descending', week: false },
   { id: 'nerdyconf', code: 'S33', name: 'NerdyTips Confidence', week: false },
   { id: 'nerdycombo', code: 'S34', name: 'NerdyTips Combos', week: false },
+  ...NT_NEW_ROWS,
   { id: 'sure80', code: 'S35', name: '80% Sure', week: false },
   { id: 'sure100', code: 'S36', name: '100-odds Sure', week: false },
   { id: 'ultimate', code: 'ULT', name: 'Ultimate', week: false },

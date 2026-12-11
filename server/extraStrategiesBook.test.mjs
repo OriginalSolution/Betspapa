@@ -16,7 +16,8 @@ test('S11–S36 are registered daily Codes strategies with rules', () => {
   const extras = [
     'fortress', 'lategoals', 'youth', 'safety', 'bounce', 'congestion', 'sleepers', 'dnb', 'h2h', 'movers', 'nowin', 'totalgoals', 'under25', 'perfect', 'home2plus', 'similar', 'handicap', 'nerdytips', 'nerdyladder', 'nerdytreble', 'nerdyasc', 'nerdydesc', 'nerdyconf', 'nerdycombo', 'sure80', 'sure100',
   ];
-  const ids = STRATEGIES.filter((row) => !String(row.id).startsWith('master-')).map((row) => row.id);
+  // S37 (nerdybest) and S38-S52 (nerdym-*) are checked in nerdyMarket.test.mjs; they sit between S34 and S35 in the card order.
+  const ids = STRATEGIES.filter((row) => !String(row.id).startsWith('master-') && row.id !== 'nerdybest' && !String(row.id).startsWith('nerdym-')).map((row) => row.id);
   assert.deepEqual(ids.slice(ids.indexOf('fortress'), ids.indexOf('fortress') + 26), extras);
   assert.equal(STRATEGIES.find((row) => row.id === 'sure80').code, 'S35');
   assert.equal(STRATEGIES.find((row) => row.id === 'sure100').code, 'S36');
