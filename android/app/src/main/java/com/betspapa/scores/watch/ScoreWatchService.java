@@ -1,6 +1,7 @@
 package com.betspapa.scores.watch;
 
 import android.app.Service;
+import android.app.Notification;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
@@ -36,10 +37,16 @@ public class ScoreWatchService extends Service {
         }
     };
 
+    private boolean foregroundOk;
+
     @Override
     public void onCreate() {
         super.onCreate();
         WatchRuntime.serviceRunning = true;
+        // Android gives a service started with startForegroundService() about five seconds to call
+        // startForeground(). Do it before anything that reads the disk or touches the notification
+        // channels, with a notification that needs no saved state.
+        foregroundOk = startInForeground(true);
         AlertPoster.ensure(this);
         PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
         if (power != null) {
@@ -51,10 +58,17 @@ public class ScoreWatchService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         WatchRuntime.serviceRunning = true;
+        // Every start must call startForeground again (a redelivered start counts as a new one).
+        // Quick notification first, the full one (live count) is set by the poll loop.
+        foregroundOk = startInForeground(true) || foregroundOk;
+        if (!foregroundOk) {
+            // Android refused a foreground service (for example the app was not allowed to start one).
+            // Leaving it running would crash the app after a few seconds. Stop, and let the watchdog alarm retry.
+            WatchScheduler.armWatchdog(this);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         holdWake();
-        // Android kills a started foreground service that never calls startForeground.
-        // A failure still returns START_STICKY so the watchdog alarm can bring it back.
-        startInForeground();
         handler.removeCallbacks(tick);
         handler.post(tick);
         WatchScheduler.armWatchdog(this);
@@ -126,24 +140,31 @@ public class ScoreWatchService extends Service {
     }
 
     private boolean startInForeground() {
+        return startInForeground(false);
+    }
+
+    /** @param quick true: a notification built without reading saved state, so this returns at once. */
+    private boolean startInForeground(boolean quick) {
+        Notification note;
+        try {
+            note = quick ? AlertPoster.watching(this, 0, false) : AlertPoster.watching(this);
+        } catch (RuntimeException error) {
+            try {
+                note = AlertPoster.watching(this, 0, false);
+            } catch (RuntimeException second) {
+                return false;
+            }
+        }
         // specialUse is the long-running type for a score watcher. dataSync is capped on Android 15, so it is only the fallback.
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 try {
-                    startForeground(
-                        AlertPlanner.WATCH_NOTIFICATION_ID,
-                        AlertPoster.watching(this),
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                    );
+                    startForeground(AlertPlanner.WATCH_NOTIFICATION_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
                 } catch (RuntimeException specialUse) {
-                    startForeground(
-                        AlertPlanner.WATCH_NOTIFICATION_ID,
-                        AlertPoster.watching(this),
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                    );
+                    startForeground(AlertPlanner.WATCH_NOTIFICATION_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
                 }
             } else {
-                startForeground(AlertPlanner.WATCH_NOTIFICATION_ID, AlertPoster.watching(this));
+                startForeground(AlertPlanner.WATCH_NOTIFICATION_ID, note);
             }
             return true;
         } catch (RuntimeException error) {

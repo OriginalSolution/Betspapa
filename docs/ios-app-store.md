@@ -18,7 +18,7 @@ Lessons from TraffiAlert's first upload: ITMS-91064 (privacy manifest had tracki
 
 ## 2. What the iOS build is
 
-- Capacitor 8 shell (`ios/`, Swift Package Manager, iOS 15+), bundle id `com.betspapa.scores`, display name **Betspapa**, `MARKETING_VERSION` = `src/lib/appVersion.ts` (0.4.62; CI fails if they differ). iPhone and iPad.
+- Capacitor 8 shell (`ios/`, Swift Package Manager, iOS 15+), bundle id `com.betspapa.scores`, display name **Betspapa**, `MARKETING_VERSION` = `src/lib/appVersion.ts` (0.4.63; CI fails if they differ). iPhone and iPad.
 - Web app built with `VITE_STORE_BUILD=ios`. `isPlayStoreBuild()` is true for `play` **and** `ios`, so iOS gets the same store-safe copy as Google Play: no bookmaker names, logos, links or Load button; share text has the code only; "Expert" instead of the tip source; 18+ line on Picks. `isIosStoreBuild()` adds iOS-only gates: promo flyers off, Pro off.
 - Pro: `PRO_UI_ENABLED = PRO_SWITCH && VITE_STORE_BUILD !== 'ios'` (`src/lib/proFlag.ts`). Turning Pro on for Android does not turn it on for iOS. Google Play Billing and AdMob code paths only run on Android (`src/lib/platform.ts`).
 - No ad SDK, no tracking, no IDFA → **no App Tracking Transparency prompt** is needed.
