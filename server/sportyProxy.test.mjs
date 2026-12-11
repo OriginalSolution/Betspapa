@@ -30,11 +30,11 @@ test('the pacer spaces reads out and stops all traffic while SportyBet is coolin
   assert.deepEqual(waits, [400]);
   pacer.limited();
   assert.equal(await pacer.turn(), false);
-  clock += 75_001;
+  clock += 180_001;
   assert.equal(await pacer.turn(), true);
   pacer.limited();
   pacer.limited();
-  clock += 100_000;
+  clock += 300_000;
   assert.equal(await pacer.turn(), false, 'repeat limits back off longer');
 });
 
