@@ -3,8 +3,12 @@ d=pd.read_csv('nt_new.csv')
 T2M={'1':'home','2':'away','1X':'dc-1x','X2':'dc-x2','GG':'btts','NG':'btts-no','HS':'home-score','AS':'away-score','HS2+':'home-over15','AS2+':'away-over15',
  'Over 1.5':'over15','Over 2.5':'over25','Over 3.5':'over35','Under 1.5':'under15','Under 2.5':'under25','Under 3.5':'under35'}
 d['market']=d.best_tip.map(T2M); d=d[d.market.notna()&d.best_res.isin(['Won','Lost'])].copy()
-youth=re.compile(r'(\bU\d{2}\b|women|\bW\b|reserve|\bII\b|\bB\b|youth|akatemia|primavera)',re.I)
-d=d[~(d.league.astype(str).str.contains(youth)|d.home.astype(str).str.contains(youth)|d.away.astype(str).str.contains(youth))]
+# B teams are matched on the team name only (name ends in " B", e.g. "Barcelona B"); a "B" in a league name is a league or
+# group ("Serie B", "Primera B", "Girone B"), and the old \bB\b dropped those leagues.
+youth=re.compile(r'(\bU\d{2}\b|women|\bW\b|reserve|\bII\b|youth|akatemia|primavera)',re.I)
+bteam=re.compile(r'\sB\s*$',re.I)
+d=d[~(d.league.astype(str).str.contains(youth)|d.home.astype(str).str.contains(youth)|d.away.astype(str).str.contains(youth)
+      |d.home.astype(str).str.contains(bteam)|d.away.astype(str).str.contains(bteam))]
 def norm(s): s=unicodedata.normalize('NFKD',str(s)).encode('ascii','ignore').decode().lower(); return re.sub(r'[^a-z0-9]+','',s)
 d['won']=(d.best_res=='Won').astype(int); d['odds']=d.best_odd.astype(float); d['conf']=d.best_trust.astype(float)
 d['lkey']=d.country.map(norm)+'|'+d.league.map(norm)

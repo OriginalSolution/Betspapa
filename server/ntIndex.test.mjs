@@ -3,20 +3,25 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addTips, loadBase, modelFromCounts, refreshIndex, tipRecord } from './ntIndex.mjs';
+import { addTips, isYouthTip, loadBase, modelFromCounts, refreshIndex, tipRecord } from './ntIndex.mjs';
 import { scoreTip, setScoreModel } from './ntScore.mjs';
 
 const bundled = JSON.parse(readFileSync(new URL('./models/ntScoreModel.json', import.meta.url), 'utf8'));
 
 test('the base counts reproduce the frozen model with the same shrinkage', () => {
+  // Since 12 Dec 2026 the base also holds the leagues ending in " B" (Serie B and similar) that the history's youth flag had
+  // dropped, so it no longer equals the frozen model. Every key of the frozen model must still be there, and a key may only
+  // differ where the added rows moved the market-wide rate that the shrinkage pulls toward (at most 0.022 on a band and
+  // 0.088 on a market+price ROI so far). League sample sizes (n) must be exactly as before.
   const model = modelFromCounts(loadBase());
   for (const section of ['pm', 'band', 'bro']) {
-    for (const [key, value] of Object.entries(bundled[section])) assert.ok(Math.abs(value - model[section][key]) < 2.5e-4, `${section} ${key}`);
+    for (const [key, value] of Object.entries(bundled[section])) assert.ok(Math.abs(value - model[section][key]) < 0.1, `${section} ${key}`);
   }
   for (const section of ['league', 'leagueOnly']) {
-    assert.equal(Object.keys(model[section]).length, Object.keys(bundled[section]).length);
+    assert.ok(Object.keys(model[section]).length > Object.keys(bundled[section]).length);
     for (const [key, [rate, n]] of Object.entries(bundled[section])) {
-      assert.ok(Math.abs(rate - model[section][key][0]) < 2.5e-4, key);
+      assert.ok(model[section][key], `${section} ${key} missing`);
+      assert.ok(Math.abs(rate - model[section][key][0]) < 0.1, key);
       assert.equal(model[section][key][1], n);
     }
   }
@@ -66,4 +71,30 @@ test('refreshIndex writes the model, keeps the previous file, and ntScore prefer
     if (prev === undefined) delete process.env.ENGINE_DATA_DIR; else process.env.ENGINE_DATA_DIR = prev;
     setScoreModel(null);
   }
+});
+
+test('Serie B and other leagues with a standalone B are kept, B teams are still dropped', () => {
+  const row = { league: 'Serie B', country: 'Italy', home: 'Palermo', away: 'Bari', tip: 'Over 1.5', confidence: 8, odds: 1.3, won: true };
+  for (const league of ['Serie B', 'Primera B', 'Primera B Metropolitana', 'Liga Pro Serie B', 'Esiliiga B', 'Serie C - Girone B', 'National 2 - Group B']) {
+    assert.equal(isYouthTip({ ...row, league }), false, league);
+    assert.equal(tipRecord({ ...row, league })?.lonly, league.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ''), league);
+  }
+  assert.equal(tipRecord(row).lkey, 'italy|serieb');
+  for (const team of ['Barcelona B', 'Real Madrid B', 'Benfica B', 'FC Porto B']) {
+    assert.equal(tipRecord({ ...row, league: 'Segunda Liga', home: team }), null, team);
+    assert.equal(tipRecord({ ...row, league: 'Premier League', away: team }), null, team);
+  }
+  // Clubs whose name merely contains a B are not B teams.
+  assert.ok(tipRecord({ ...row, league: '1. Division', country: 'Denmark', home: 'B 93' }));
+  assert.ok(tipRecord({ ...row, league: 'Division Intermedia', country: 'Paraguay', home: 'Independiente F.b.c.' }));
+  // The other youth, women and reserve checks still apply to league and team names.
+  for (const patch of [{ home: 'Club W' }, { league: 'Campionato Primavera - 1' }, { away: 'Ajax II' }, { home: 'Spain U21' }, { league: 'Reserve League' }]) {
+    assert.equal(tipRecord({ ...row, ...patch }), null, JSON.stringify(patch));
+  }
+});
+
+test('the base counts include Italy Serie B', () => {
+  const base = loadBase();
+  assert.ok(base.league['italy|serieb#over15']?.[1] >= 5);
+  assert.ok(base.leagueOnly['serieb#under35']?.[1] >= 5);
 });
