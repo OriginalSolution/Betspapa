@@ -28,7 +28,7 @@ export function openLegCount(state, now = Date.now()) {
     : [...(state?.master?.legs || []), ...(state?.trends || []).flatMap((slip) => slip?.legs || []), ...(state?.tiers || []).flatMap((slip) => slip?.legs || [])];
   return rows.filter((leg) => {
     const kick = Date.parse(leg?.kickoff || '');
-    return Number.isFinite(kick) && kick >= clock;
+    return Number.isFinite(kick) && kick > clock;
   }).length;
 }
 

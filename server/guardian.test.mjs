@@ -242,6 +242,13 @@ test('kicked-off legs ask for a rebook', () => {
   assert.equal(row.ok, false);
   assert.match(row.message, /kicked-off/);
   assert.ok(verdict.actions.includes('rebook'));
+  const exact = evaluateChecks({
+    ...healthyInput(now),
+    raw: {
+      trends: [{ id: '80:over15', label: '80%+ Over 1.5', legs: [{ eventId: 'sr:match:4', market: 'over15', odds: 1.25, kickoff: new Date(now).toISOString() }] }],
+    },
+  });
+  assert.equal(exact.checks.find((item) => item.id === 'kickoff').ok, false);
 });
 
 test('tiers and markets need a code on every desk, in parts the desk can hold', () => {

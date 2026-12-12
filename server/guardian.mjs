@@ -48,7 +48,7 @@ function hasOpenLegs(state, now) {
   return slipList(state).some((slip) =>
     (slip.legs || []).some((leg) => {
       const kick = Date.parse(leg.kickoff || '');
-      return Number.isFinite(kick) && kick >= now;
+      return Number.isFinite(kick) && kick > now;
     }),
   );
 }
@@ -86,7 +86,7 @@ export function inspectEngine(state, now = Date.now(), { maxAgeMs = 20 * 60 * 10
         actions.add('rerun');
       }
       const kick = Date.parse(leg.kickoff || '');
-      if (Number.isFinite(kick) && kick < now) {
+      if (Number.isFinite(kick) && kick <= now) {
         issues.push({ code: 'started-leg', level: 'warn', message: `${slip.id || 'slip'} still lists a match that has kicked off.` });
         actions.add('rerun');
       }

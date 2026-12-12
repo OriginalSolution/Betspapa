@@ -334,16 +334,18 @@ export async function bookSlips({ slips, cache = {}, book, now = Date.now(), gap
   }
 
   async function bookOne(slip, index) {
-    const clock = clockOf();
-    const open = bookableLegs(slip.legs, new Date(clock));
-    const groups = bookingGroups(slip, open);
+    const at = () => new Date(clockOf());
+    const openNow = () => bookableLegs(slip.legs, at());
+    const groups = bookingGroups(slip, openNow())
+      .map((group) => bookableLegs(group, at()))
+      .filter((group) => group.length);
     const flat = groups.flat();
     const violations = rangeViolations(flat);
     if (violations.length) {
       const message = `${slip.name}: blocked, ${violations.length} legs outside the odds range.`;
       issues.push(message);
       log('error', message);
-      results[index] = { ...slip, legs: open, key: '', books: {}, bookedAt: null };
+      results[index] = { ...slip, legs: openNow(), key: '', books: {}, bookedAt: null };
       return;
     }
     try {
@@ -352,30 +354,38 @@ export async function bookSlips({ slips, cache = {}, book, now = Date.now(), gap
       const message = error instanceof Error ? error.message : 'Range check blocked booking.';
       issues.push(`${slip.name}: ${message}`);
       log('error', message);
-      results[index] = { ...slip, legs: open, key: '', books: {}, bookedAt: null };
+      results[index] = { ...slip, legs: openNow(), key: '', books: {}, bookedAt: null };
       return;
     }
     if (!flat.length) {
-      results[index] = { ...slip, legs: open, key: '', books: {}, bookedAt: null };
+      results[index] = { ...slip, legs: openNow(), key: '', books: {}, bookedAt: null };
       return;
     }
     const many = Boolean(slip.tier) || slip.id === 'master';
     if (!many) {
-      const entry = await bookSelection(groups[0], slip.name);
-      results[index] = { ...slip, legs: open, key: entry.key, books: entry.books, bookedAt: entry.bookedAt };
+      const live = bookableLegs(groups[0], at());
+      if (!live.length) {
+        results[index] = { ...slip, legs: [], key: '', books: {}, bookedAt: null };
+        return;
+      }
+      const entry = await bookSelection(live, slip.name);
+      results[index] = { ...slip, legs: openNow(), key: entry.key, books: entry.books, bookedAt: entry.bookedAt };
       if (onProgress && hasCode(entry.books)) onProgress({ results: results.filter(Boolean), cache: { ...nextCache }, issues: issues.slice() });
       return;
     }
     const pieces = [];
     let bookedAt = null;
+    results[index] = { ...slip, legs: openNow(), key: '', books: {}, bookedAt: null };
     for (let part = 0; part < groups.length; part += 1) {
+      const live = bookableLegs(groups[part], at());
+      if (!live.length) continue;
       const label = groups.length > 1 ? `${slip.name} part ${part + 1}/${groups.length}` : slip.name;
-      const entry = await bookSelection(groups[part], label);
+      const entry = await bookSelection(live, label);
       logPawa(label, entry.books);
       pieces.push(entry.books);
       if (entry.bookedAt) bookedAt = entry.bookedAt;
       const books = mergeBooks(pieces);
-      results[index] = { ...slip, legs: open, key: selectionKey(groups[0]), books, bookedAt };
+      results[index] = { ...slip, legs: openNow(), key: selectionKey(groups[0]), books, bookedAt };
       if (onProgress && hasCode(books)) onProgress({ results: results.filter(Boolean), cache: { ...nextCache }, issues: issues.slice() });
     }
   }

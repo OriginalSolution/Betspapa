@@ -176,7 +176,7 @@ function kickoffIssues(state, now) {
   for (const slip of slipList(state)) {
     const started = (slip?.legs || []).filter((leg) => {
       const kick = Date.parse(leg?.kickoff || '');
-      return Number.isFinite(kick) && kick < now;
+      return Number.isFinite(kick) && kick <= now;
     });
     if (started.length) issues.push(`${slipName(slip)} still lists ${started.length} kicked-off ${started.length === 1 ? 'leg' : 'legs'}.`);
   }
