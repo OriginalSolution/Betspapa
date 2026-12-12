@@ -8,15 +8,22 @@ TIP2MKT={'1':'home','2':'away','1X':'dc-1x','X2':'dc-x2','12':'dc-12','GG':'btts
 def norm(s):
     s=unicodedata.normalize('NFKD',str(s)).encode('ascii','ignore').decode().lower(); return re.sub(r'[^a-z0-9]+','',s)
 d=pd.read_csv(sys.argv[1])
-# The history's youth flag came from a regex whose trailing "b" alternative also matched league names ending in " B"
-# ("Serie B", "Primera B", "Girone B"...), so those leagues were missing. Recompute it with the same regex but without that
-# alternative. Everything else is kept exactly as it was: the old flag tested the joined "home away league" text, so a team
-# ending in " B" was not caught by it either, and those rows stay as in the original base.
-OLD_YOUTH=re.compile(r"\b(u1[6-9]|u2[0-3]|under-?1[6-9]|under-?2[0-3]|primavera|youth|academy)\b" r"|\b(ii|iii|2|b|res|res\.|reserve|reserves|c)\s*$" r"| reserves?\b| ii\b| u21\b| u19\b| u18\b| u23\b", re.I)
-FIXED_YOUTH=re.compile(r"\b(u1[6-9]|u2[0-3]|under-?1[6-9]|under-?2[0-3]|primavera|youth|academy)\b" r"|\b(ii|iii|2|res|res\.|reserve|reserves|c)\s*$" r"| reserves?\b| ii\b| u21\b| u19\b| u18\b| u23\b", re.I)
+# The history's youth flag came from a regex whose trailing alternatives also matched league names ending in " B", " C" or
+# " 2" ("Serie B", "Girone C", "Ligue 2"...), so those leagues were missing. Recompute it from the same regex, but test the
+# league with a trailing " B"/" C"/" 2" removed. Reserve and B teams are still filtered by team name (a team ending in
+# " B", " II" or " III"). Everything else is kept as it was: the old flag tested the joined "home away league" text, so a
+# reserve team was only caught when its marker sat at the end of that text.
+YOUTH_WORDS=r"\b(u1[6-9]|u2[0-3]|under-?1[6-9]|under-?2[0-3]|primavera|youth|academy)\b"
+FIXED_YOUTH=re.compile(YOUTH_WORDS + r"|\b(ii|iii|2|res|res\.|reserve|reserves|c)\s*$" r"| reserves?\b| ii\b| u21\b| u19\b| u18\b| u23\b", re.I)
+RESERVE_TEAM=re.compile(r"\s(?:B|II|III)\s*$", re.I)
 _h=d.home.fillna('').astype(str); _a=d.away.fillna('').astype(str); _l=d.league.fillna('').astype(str)
-_blob_no_league_b=_h+' '+_a+' '+_l.str.replace(r'\s+B\s*$','',regex=True)
-d['youth_fixed']=_blob_no_league_b.str.contains(FIXED_YOUTH).astype(int)
+_league_core=_l.str.replace(r'\s+(?:B|C|2)\s*$','',regex=True, flags=re.I)
+_team_reserve=_h.str.contains(RESERVE_TEAM)|_a.str.contains(RESERVE_TEAM)
+# Rows kept by the 12 Dec " B" fix stay exactly as they were (including the B-team rows the old flag happened to keep).
+# The reserve/B team check applies to the rows this step adds back (leagues ending in " C" or " 2").
+_kept_before=~(_h+' '+_a+' '+_l.str.replace(r'\s+B\s*$','',regex=True)).str.contains(FIXED_YOUTH)
+_kept_now=~(_h+' '+_a+' '+_league_core).str.contains(FIXED_YOUTH)&~_team_reserve
+d['youth_fixed']=(~(_kept_before|_kept_now)).astype(int)
 d=d[(d.date<='2026-12-03')&(d.youth_fixed==0)&(d.women==0)].copy()
 d['market']=d.best_tip.map(TIP2MKT); d=d[d.market.notna()].copy()
 d['won']=d.best_won.astype(float); d['odds']=d.best_odd.astype(float); d['conf']=d.best_trust/10
