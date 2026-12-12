@@ -18,7 +18,17 @@ export const TIP_MARKETS = {
   'HS2+': 'home-over15', 'AS2+': 'away-over15', 'Over 1.5': 'over15', 'Over 2.5': 'over25', 'Over 3.5': 'over35',
   'Under 1.5': 'under15', 'Under 2.5': 'under25', 'Under 3.5': 'under35',
 };
-const YOUTH = /(\bU\d{2}\b|women|\bW\b|reserve|\bII\b|\bB\b|youth|akatemia|primavera)/i;
+// Youth, women, reserve and B teams. A B team is a side whose name ends in " B" ("Barcelona B", "Real Madrid B"), checked on the
+// team names only. A standalone "B" in a league name is a league or group ("Serie B", "Primera B", "Esiliiga B", "Girone B",
+// "Group B"), so league names are not tested for it; the old /\bB\b/ dropped Italy's and Brazil's Serie B and similar leagues.
+const YOUTH = /(\bU\d{2}\b|women|\bW\b|reserve|\bII\b|youth|akatemia|primavera)/i;
+const B_TEAM = /\sB\s*$/i;
+
+/** True when a tip row is youth, women, reserve or a B team and must stay out of the index. */
+export function isYouthTip(row) {
+  if (YOUTH.test(`${row.league} ${row.home} ${row.away}`)) return true;
+  return B_TEAM.test(String(row.home ?? '')) || B_TEAM.test(String(row.away ?? ''));
+}
 
 export function loadBase() {
   return JSON.parse(readFileSync(BASE_URL, 'utf8'));
@@ -37,7 +47,7 @@ export function tipRecord(row) {
   const odds = Number(row?.odds);
   const conf = Number(row?.confidence);
   if (!market || !Number.isFinite(odds) || odds <= 1 || !Number.isFinite(conf)) return null;
-  if (YOUTH.test(`${row.league} ${row.home} ${row.away}`)) return null;
+  if (isYouthTip(row)) return null;
   const lonly = foldName(row.league);
   return { market, won: row.won ? 1 : 0, odds, cb: confBucket(conf), ob: oddsBand(odds), lkey: `${foldName(row.country)}|${lonly}`, lonly };
 }
