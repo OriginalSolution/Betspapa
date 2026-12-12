@@ -1,10 +1,12 @@
 /** Server-side bookmaker client. Curl sends no browser Origin, same as the Android native client. */
 import { spawn } from 'node:child_process';
+import { betikaJson, isBetikaShare } from './betikaHttp.mjs';
 import { curlFeedGate, reportCurl, socksFor } from './sportyProxy.mjs';
 
 export const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36';
 
 export async function requestJson(method, url, { body, headers = {}, timeout = 25 } = {}) {
+  if (isBetikaShare(url)) return betikaJson(method, url, { body, headers, timeout });
   const gated = await curlFeedGate(method, url);
   if (gated) return gated;
   const headerList = { Accept: 'application/json', ...headers };
