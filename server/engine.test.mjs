@@ -114,6 +114,8 @@ test('an empty cycle keeps the last booked board until those legs kick off', () 
   assert.match(kept.issues[0], /last booked board/);
   const afterKick = preserveBoard(previous, empty, new Date('2026-11-10T19:00:00.000Z'));
   assert.equal(boardHasCodes(afterKick), false);
+  const atKick = preserveBoard(previous, empty, new Date('2026-11-10T18:00:00.000Z'));
+  assert.equal(boardHasCodes(atKick), false);
   const fresh = { books: { sportybet: { parts: [{ code: 'NEW1' }] } }, master: null, trends: [], legs: [] };
   assert.equal(preserveBoard(previous, fresh, new Date('2026-11-10T12:00:00.000Z')).books.sportybet.parts[0].code, 'NEW1');
   const many = {
@@ -156,6 +158,12 @@ test('a cycle with no master codes keeps the previous master codes', () => {
     master: { ...partial.master, books: { sportybet: { parts: [{ code: 'NEW1' }] } } },
   }, new Date('2026-11-10T12:00:00.000Z'));
   assert.equal(booked.master.books.sportybet.parts[0].code, 'NEW1');
+  const started = holdMasterCodes(previous, {
+    ...partial,
+    master: { id: 'master', legs: [], books: {} },
+  }, new Date('2026-11-10T18:00:00.000Z'));
+  assert.notEqual(started.master?.books?.sportybet?.parts?.[0]?.code, 'MASTER1');
+  assert.equal((started.master?.legs || []).length, 0);
 });
 
 test('a missing snapshot token is logged once and the booked board stays on disk', async () => {

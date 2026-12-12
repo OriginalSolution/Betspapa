@@ -44,7 +44,7 @@ export function isRealFixture(event) {
 export function isOpenToday(event, now = new Date()) {
   const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const kick = new Date(event?.kickoff).getTime();
-  return Number.isFinite(kick) && kick >= now.getTime() && kick >= start && kick < start + 86_400_000 && EVENT_ID.test(String(event?.eventId || ''));
+  return Number.isFinite(kick) && kick > now.getTime() && kick >= start && kick < start + 86_400_000 && EVENT_ID.test(String(event?.eventId || ''));
 }
 
 function scores(row) {

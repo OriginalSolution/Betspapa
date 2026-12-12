@@ -119,7 +119,7 @@ export function restartSnapshot(full, now = new Date()) {
   const clock = now instanceof Date ? now.getTime() : Number(now);
   const keep = (slip) => {
     if (!slip) return null;
-    const future = (slip.legs || []).filter((leg) => Date.parse(leg.kickoff) >= clock);
+    const future = (slip.legs || []).filter((leg) => Date.parse(leg.kickoff) > clock);
     const futureIds = new Set(future.map((leg) => leg.eventId));
     const slim = slimSlip(slip, { includeLegs: false });
     if (!slim) return null;
@@ -201,20 +201,39 @@ export function boardHasCodes(state) {
 
 function stillOpen(slip, now) {
   if (!slip) return slip;
+  const clock = now instanceof Date ? now.getTime() : Number(now);
   const legs = (slip.legs || []).filter((leg) => {
-    const kick = new Date(leg.kickoff).getTime();
-    return Number.isFinite(kick) && kick >= now.getTime();
+    const kick = Date.parse(leg.kickoff || '');
+    return Number.isFinite(kick) && kick > clock;
   });
-  return { ...slip, legs, legCount: legs.length };
+  const openIds = new Set(legs.map((leg) => leg.eventId));
+  const books = {};
+  for (const [desk, book] of Object.entries(slip.books || {})) {
+    if (!book || typeof book !== 'object') continue;
+    const parts = [];
+    for (const part of book.parts || []) {
+      const listed = Array.isArray(part?.matches) ? part.matches : [];
+      if (listed.length) {
+        const matches = listed.filter((id) => openIds.has(id));
+        if (!matches.length) continue;
+        parts.push({ ...part, matches, legs: matches.length });
+        continue;
+      }
+      if (!legs.length) continue;
+      parts.push(part);
+    }
+    books[desk] = { ...book, parts };
+  }
+  return { ...slip, legs, legCount: legs.length, books };
 }
 
 function keptBoard(previous, next, now, note) {
   const master = stillOpen(previous.master, now);
   const trends = (previous.trends || []).map((trend) => stillOpen(trend, now)).filter((trend) => (trend?.legs || []).length || slipHasCode(trend));
   const tierRows = (previous.tiers || []).map((tier) => stillOpen(tier, now)).filter((tier) => (tier?.legs || []).length || slipHasCode(tier));
-  const legs = (previous.legs || []).filter((leg) => {
-    const kick = new Date(leg.kickoff).getTime();
-    return Number.isFinite(kick) && kick >= now.getTime();
+    const legs = (previous.legs || []).filter((leg) => {
+    const kick = Date.parse(leg.kickoff || '');
+    return Number.isFinite(kick) && kick > now.getTime();
   });
   const openLegs = (master?.legs || []).length || trends.some((trend) => (trend.legs || []).length) || tierRows.some((tier) => (tier.legs || []).length);
   if (!openLegs) return next;
@@ -536,7 +555,7 @@ export function createEngine(options = {}) {
     } else log('log', issues.find((line) => line.startsWith('80%+ occurrence')) || '');
     const before = state;
     const beforeOpen = [before.master, ...(before.trends || []), ...(before.tiers || [])].some((slip) =>
-      (slip?.legs || []).some((leg) => new Date(leg.kickoff).getTime() >= now.getTime()),
+      (slip?.legs || []).some((leg) => Date.parse(leg.kickoff || '') > now.getTime()),
     );
     const preview = projectBoard({
       ...state,
@@ -638,10 +657,11 @@ export function createEngine(options = {}) {
       cycleNotes: issues,
       issues: issues.slice(0, 40),
     };
-    const publishing = holdMasterCodes(before, next, now);
-    const keptSource = preserveBoard(before, publishing, now);
+    const publishedAt = options.now ? options.now() : new Date();
+    const publishing = holdMasterCodes(before, next, publishedAt);
+    const keptSource = preserveBoard(before, publishing, publishedAt);
     snapshotBoard(keptSource);
-    const kept = projectBoard(keptSource, now);
+    const kept = projectBoard(keptSource, publishedAt);
     if (gen !== activeGen) return publicState(state, now);
     remember(kept, now, gen, { publish: true, force: true });
     return publicState(kept, now);
@@ -719,7 +739,7 @@ export function createEngine(options = {}) {
       if (!remote || !boardHasCodes(remote)) return false;
       const open = [remote.master, ...(remote.trends || []), ...(remote.tiers || [])]
         .filter(Boolean)
-        .some((slip) => (slip.legs || []).some((leg) => new Date(leg.kickoff).getTime() >= (options.now ? options.now() : new Date()).getTime()));
+        .some((slip) => (slip.legs || []).some((leg) => Date.parse(leg.kickoff || '') > (options.now ? options.now() : new Date()).getTime()));
       if (!open) {
         log('log', 'Skipped a finished board. Finished matches are not shown.');
         return false;

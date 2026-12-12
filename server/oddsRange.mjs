@@ -193,7 +193,8 @@ export function rangeReason(market, price, leg) {
 export function legOpen(leg, now = Date.now()) {
   const clock = now instanceof Date ? now.getTime() : Number(now);
   const kick = Date.parse(leg?.kickoff || '');
-  return Number.isFinite(kick) && kick >= clock;
+  // Kickoff itself is already started. A leg is bookable only while kickoff is still ahead.
+  return Number.isFinite(kick) && kick > clock;
 }
 
 function keptPrices(slip, leg) {

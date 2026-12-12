@@ -10,6 +10,8 @@ const leg = (id, market, odds = 1.3) => ({ eventId: `sr:match:${id}`, market, od
 test('drops legs under 1.20 and started games, keeps exactly 1.20', () => {
   const legs = bookableLegs([leg(1, 'over15', 1.05), leg(2, 'over15', 1.2), { ...leg(3, 'home'), kickoff: '2026-11-13T09:00:00.000Z' }], now);
   assert.deepEqual(legs.map((row) => row.eventId), ['sr:match:2']);
+  const atKick = bookableLegs([{ ...leg(4, 'over15', 1.25), kickoff: now.toISOString() }], now);
+  assert.deepEqual(atKick, []);
 });
 
 test('a tier code is capped and labelled once, without a second 80% prefix', () => {
@@ -304,4 +306,60 @@ test('master and trend codes never put the same match on one slip', async () => 
     const ids = part.map((leg) => leg.eventId);
     assert.equal(new Set(ids).size, ids.length);
   }
+});
+
+test('a leg whose kickoff has arrived is not sent to a bookmaker', async () => {
+  const kick = '2026-12-12T04:00:00.000Z';
+  const sent = [];
+  const out = await bookSlips({
+    slips: [{
+      id: '80:over15',
+      name: '80%+ Over 1.5',
+      legs: [{ eventId: 'sr:match:8', market: 'over15', odds: 1.25, rate: 0.9, sample: '9/10', kickoff: kick, match: 'Late vs Early', status: 'open' }],
+    }],
+    now: () => Date.parse(kick),
+    book: async (legs) => {
+      sent.push(legs.map((leg) => leg.eventId));
+      return {};
+    },
+  });
+  assert.deepEqual(sent, []);
+  assert.equal(out.results[0].legs.length, 0);
+});
+
+test('a later part is not booked once its kickoff has passed', async () => {
+  let clock = Date.parse('2026-12-12T03:50:00.000Z');
+  const sent = [];
+  const soon = Array.from({ length: 50 }, (_, index) => ({
+    eventId: `sr:match:${index + 1}`,
+    market: 'over15',
+    odds: 1.25,
+    rate: 0.95,
+    sample: '10/10',
+    kickoff: '2026-12-12T06:00:00.000Z',
+    match: `Early ${index} vs Late`,
+    status: 'open',
+  }));
+  const started = {
+    eventId: 'sr:match:99',
+    market: 'over15',
+    odds: 1.25,
+    rate: 0.9,
+    sample: '9/10',
+    kickoff: '2026-12-12T04:00:00.000Z',
+    match: 'Started vs Gone',
+    status: 'open',
+  };
+  const out = await bookSlips({
+    slips: [{ id: 'tier:90', tier: '90', name: '90%+', legs: [...soon, started] }],
+    now: () => clock,
+    book: async (legs) => {
+      sent.push(legs.map((leg) => leg.eventId));
+      clock = Date.parse('2026-12-12T04:00:00.000Z');
+      return {};
+    },
+  });
+  assert.equal(sent.flat().includes('sr:match:99'), false);
+  assert.equal(out.results[0].legs.some((leg) => leg.eventId === 'sr:match:99'), false);
+  assert.equal(out.results[0].legs.length, 50);
 });
