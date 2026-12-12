@@ -98,3 +98,25 @@ test('the base counts include Italy Serie B', () => {
   assert.ok(base.league['italy|serieb#over15']?.[1] >= 5);
   assert.ok(base.leagueOnly['serieb#under35']?.[1] >= 5);
 });
+
+test('the base counts include leagues ending in " 2" or " C" (Ligue 2, Serie C, Primera C)', () => {
+  const base = loadBase();
+  for (const key of ['france|ligue2', 'brazil|seriec', 'argentina|primerac', 'italy|seriecgironec', 'southkorea|kleague2']) {
+    const tips = Object.entries(base.league).filter(([k]) => k.startsWith(`${key}#`)).reduce((sum, [, row]) => sum + row[1], 0);
+    assert.ok(tips >= 100, `${key} has ${tips} tips`);
+  }
+  // Leagues restored by the earlier " B" fix are still there.
+  assert.ok(base.league['italy|serieb#over15']?.[1] >= 5);
+});
+
+test('leagues ending in " 2" or " C" are kept by the refresh filter, reserve teams are not', () => {
+  const row = { league: 'Ligue 2', country: 'France', home: 'Metz', away: 'Laval', tip: 'Under 2.5', confidence: 8, odds: 1.4, won: true };
+  for (const league of ['Ligue 2', 'Serie C', 'Primera C', 'K League 2', 'Serie C - Girone C']) {
+    assert.equal(isYouthTip({ ...row, league }), false, league);
+    assert.ok(tipRecord({ ...row, league }), league);
+  }
+  for (const team of ['Barcelona B', 'Real Madrid B', 'Ajax II', 'LKS Lodz II']) {
+    assert.equal(tipRecord({ ...row, home: team }), null, team);
+    assert.equal(tipRecord({ ...row, away: team }), null, team);
+  }
+});
