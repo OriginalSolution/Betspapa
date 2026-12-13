@@ -348,6 +348,24 @@ const LATE_READ_AFTER_MS = 150 * 60 * 1000;
 const LATE_READ_EVERY_MS = 20 * 60 * 1000;
 const LATE_READ_UNTIL_MS = 36 * 60 * 60 * 1000;
 
+const SETTLED_AFTER_MS = LATE_READ_UNTIL_MS;
+const UNRESOLVED_RETRY_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * A code that was read back fine and whose last game finished more than 36 h ago (the late reads stop there)
+ * has nothing left to learn from SportyBet: every leg is graded and stored, so the hourly full read skips it.
+ * A leg still open is checked for a week after its last kick-off, in case a postponed game finally settles.
+ */
+export function settledForGood(row, clock) {
+  if (!row?.readOk || row.seed || !row.code) return false;
+  const last = Number(row.lastKick) || 0;
+  if (!last || clock - last <= SETTLED_AFTER_MS) return false;
+  const legs = row.legs || [];
+  if (!legs.length) return false;
+  const open = legs.some((leg) => (leg.gradeStatus || 'open') === 'open');
+  return !open || clock - last > UNRESOLVED_RETRY_MS;
+}
+
 export function createBanker(options = {}) {
   const now = options.now || (() => Date.now());
   const request = options.request;
@@ -895,7 +913,8 @@ export function createBanker(options = {}) {
 
   async function readAll() {
     ensureSeed();
-    const rows = Object.values(state.codes).filter((row) => !row.superseded);
+    const clock = now();
+    const rows = Object.values(state.codes).filter((row) => !row.superseded && !settledForGood(row, clock));
     await mapPool(rows, 3, (row) => readOne(row));
     state.readAt = new Date(now()).toISOString();
     state.driftReadAt = state.readAt;

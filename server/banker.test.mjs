@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { rulesFor, SHIELD_GA_RATIO, U45_LEG_MAX, U45_O25_XG } from './bankerConfig.mjs';
-import { createBanker } from './banker.mjs';
+import { createBanker, settledForGood } from './banker.mjs';
 import { defenceFor } from './bankerDefence.mjs';
 import { dropReason, isCupLeague, tableClash } from './bankerFilters.mjs';
 import { gradeBanker, mismatchNote } from './bankerGrade.mjs';
@@ -549,3 +549,36 @@ test('form histories are reused inside a tick window and reloaded for a team the
   assert.equal(loads, first + 2, 'past the window the set is rebuilt');
 });
 
+
+test('the full read-back skips codes that settled long ago and keeps reading live and recent ones', async () => {
+  const day = 86_400_000;
+  const leg = (kick, status) => ({ eventId: 'sr:match:9', home: 'A', away: 'B', kickMs: kick, gradeStatus: status });
+  const row = (code, kick, status, extra = {}) => ({
+    code, strategy: 'classic', slot: 'daily', day: '2026-11-01', week: '2026-10-26', readOk: true, superseded: false, seed: false,
+    frozen: true, legs: [leg(kick, status)], firstKick: kick, lastKick: kick, ...extra,
+  });
+  assert.equal(settledForGood(row('OLDWON', clock - 5 * day, 'won'), clock), true);
+  assert.equal(settledForGood(row('RECENT', clock - 12 * 3600_000, 'won'), clock), false);
+  assert.equal(settledForGood(row('OPEN3D', clock - 3 * day, 'open'), clock), false);
+  assert.equal(settledForGood(row('OPEN9D', clock - 9 * day, 'open'), clock), true);
+  assert.equal(settledForGood(row('FAILED', clock - 5 * day, 'won', { readOk: false }), clock), false);
+  const dir = mkdtempSync(join(tmpdir(), 'banker-readall-'));
+  mkdirSync(join(dir, 'banker'), { recursive: true });
+  const rows = [row('OLDWON', clock - 5 * day, 'won'), row('RECENT', clock - 12 * 3600_000, 'won'), row('OPEN3D', clock - 3 * day, 'open'), row('OPEN9D', clock - 9 * day, 'open')];
+  writeFileSync(join(dir, 'banker', 'state.json'), JSON.stringify({
+    codes: Object.fromEntries(rows.map((item) => [item.code, item])),
+    order: {},
+  }));
+  const asked = new Set();
+  const request = async (method, url) => {
+    asked.add(String(url));
+    return { bizCode: 19000, message: 'missing' };
+  };
+  const banker = createBanker({ dir, request, now: () => clock, book: false, nerdyFeed: null });
+  await banker.refresh();
+  const urls = [...asked].join(' ');
+  assert.match(urls, /RECENT/);
+  assert.match(urls, /OPEN3D/);
+  assert.doesNotMatch(urls, /OLDWON/);
+  assert.doesNotMatch(urls, /OPEN9D/);
+});
