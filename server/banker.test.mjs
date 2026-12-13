@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -492,5 +492,60 @@ test('Record keeps last week when the week tab rolls on Monday', () => {
   // A part under the 5-pick minimum (like the old 4-leg D9RZ3B) is not shown in the app.
   const short = view.strategies.find((row) => row.id === 'classic').week.parts.filter((part) => part.legCount < 5);
   assert.equal(short.length, 0);
+});
+
+
+test('banker store writes are spaced by saveMinIntervalMs and flushSave writes the latest state', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'banker-save-'));
+  const banker = createBanker({ dir, now: () => clock, book: false, saveMinIntervalMs: 600_000 });
+  const read = () => JSON.parse(readFileSync(banker.file, 'utf8'));
+  assert.equal(read().pending.length, 0);
+  banker.state.pending.push({ kind: 'booked', code: 'TESTCODE' });
+  banker.drain();
+  banker.state.sent = { ...banker.state.sent, marker: 1 };
+  banker.drain();
+  assert.equal(read().sent.marker, undefined, 'second write is held back inside the interval');
+  banker.flushSave();
+  assert.equal(read().sent.marker, 1, 'flushSave writes the latest state');
+});
+
+test('banker store writes on every save when saveMinIntervalMs is not set', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'banker-save-'));
+  const banker = createBanker({ dir, now: () => clock, book: false });
+  banker.state.pending.push({ kind: 'booked', code: 'TESTCODE' });
+  assert.equal(banker.drain().length, 1);
+  assert.equal(JSON.parse(readFileSync(banker.file, 'utf8')).pending.length, 0);
+});
+
+test('form histories are reused inside a tick window and reloaded for a team the catalogue adds', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'banker-form-'));
+  let clockNow = clock;
+  let loads = 0;
+  let events = [{ eventId: 'sr:match:1', homeId: 'sr:competitor:101', awayId: 'sr:competitor:102' }];
+  const banker = createBanker({
+    dir,
+    now: () => clockNow,
+    book: false,
+    nerdyFeed: null,
+    request: async () => { throw new Error('offline'); },
+    coverage: () => events,
+    loadHistories: async (ids) => {
+      loads += 1;
+      return { histories: new Map(ids.map((id) => [Number(id), []])) };
+    },
+  });
+  await banker.tick();
+  const first = loads;
+  assert.ok(first >= 1);
+  clockNow += 5_000;
+  await banker.tick();
+  assert.equal(loads, first, 'same teams, inside the window: no reload');
+  events = [...events, { eventId: 'sr:match:2', homeId: 'sr:competitor:103', awayId: 'sr:competitor:104' }];
+  clockNow += 5_000;
+  await banker.tick();
+  assert.equal(loads, first + 1, 'a new team in the catalogue reloads at once');
+  clockNow += 60_000;
+  await banker.tick();
+  assert.equal(loads, first + 2, 'past the window the set is rebuilt');
 });
 

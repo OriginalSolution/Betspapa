@@ -417,8 +417,26 @@ export function createBanker(options = {}) {
     return need;
   }
 
+  // The histories only move when a team plays, so one set serves every slot in a tick. It is rebuilt after
+  // FORM_HISTORIES_TTL_MS, or at once when the catalogue lists a team that is not in it yet.
+  const FORM_HISTORIES_TTL_MS = 30_000;
+  function formHistoriesFresh(clock) {
+    if (!formHistories || !(formHistoriesAt > 0)) return false;
+    if (formHistoriesAt === clock) return true;
+    if (clock < formHistoriesAt || clock - formHistoriesAt >= FORM_HISTORIES_TTL_MS) return false;
+    try {
+      for (const event of (typeof options.coverage === 'function' ? options.coverage() || [] : [])) {
+        for (const value of [event.homeId, event.awayId]) {
+          const uid = teamUid(value);
+          if (Number.isFinite(uid) && !formHistories.has(uid)) return false;
+        }
+      }
+    } catch { /* coverage is best-effort */ }
+    return true;
+  }
+
   async function ensureFormHistories(clock) {
-    if (formHistoriesAt === clock && formHistories) return formHistories;
+    if (formHistoriesFresh(clock)) return formHistories;
     if (typeof options.loadHistories !== 'function') {
       formHistories = new Map();
       formHistoriesAt = clock;
@@ -469,7 +487,12 @@ export function createBanker(options = {}) {
   }
 
   let sizeLoggedAt = 0;
-  function save() {
+  let lastSaveAt = 0;
+  let saveTimer = null;
+  let saveDirty = false;
+  function writeNow() {
+    saveDirty = false;
+    lastSaveAt = Date.now();
     try {
       const info = writeState(file, state);
       const stamp = Date.now();
@@ -480,6 +503,38 @@ export function createBanker(options = {}) {
     } catch (error) {
       log.error?.(`[codes] Could not save: ${error instanceof Error ? error.message : error}`);
     }
+  }
+
+  /**
+   * The store is ~90 MB, so every write costs about a second of CPU. With options.saveMinIntervalMs set,
+   * writes are spaced that far apart and the latest state goes out on a trailing timer. Unset means every save writes.
+   */
+  function save() {
+    const gap = Number(options.saveMinIntervalMs) || 0;
+    const wait = lastSaveAt + gap - Date.now();
+    if (gap <= 0 || wait <= 0) {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      writeNow();
+      return;
+    }
+    saveDirty = true;
+    if (saveTimer) return;
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      if (saveDirty) writeNow();
+    }, wait);
+    saveTimer.unref?.();
+  }
+
+  function flushSave() {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    if (saveDirty) writeNow();
   }
 
   function ensureSeed() {
@@ -2834,5 +2889,5 @@ export function createBanker(options = {}) {
     save();
   }
 
-  return { sureHistory, sureSummary, ultimate: { plan: ultimatePlan, book: queuedUltimate, drop: dropUltimate, status: ultimateStatus, store: ultimateStore }, refreshGrades, lateReads, nerdyStatus: () => (nerdyFeed ? nerdyFeed.status() : null), view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, ensureExtraStrategies: queuedExtraStrategies, ensureMasterSlips: queuedMasterSlips, drain, file, get state() { return state; } };
+  return { sureHistory, sureSummary, ultimate: { plan: ultimatePlan, book: queuedUltimate, drop: dropUltimate, status: ultimateStatus, store: ultimateStore }, refreshGrades, lateReads, nerdyStatus: () => (nerdyFeed ? nerdyFeed.status() : null), view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, ensureExtraStrategies: queuedExtraStrategies, ensureMasterSlips: queuedMasterSlips, drain, flushSave, file, get state() { return state; } };
 }

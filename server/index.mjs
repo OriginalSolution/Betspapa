@@ -350,6 +350,8 @@ const banker = createBanker({
   dir: dataDir,
   request: requestJson,
   book: process.env.NODE_TEST_CONTEXT ? false : undefined,
+  // The code store is large; spacing its writes keeps the server's CPU for requests. 0 writes on every save.
+  saveMinIntervalMs: Number(process.env.BANKER_SAVE_MIN_MS ?? 20_000),
   fetchImpl: fetch,
   results,
   coverage: () => getCachedEvents(),
