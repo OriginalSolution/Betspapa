@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   NT_BLOCKED, NT_BOOST, NT_DCX2_STRICT, NT_PREFERRED, ntBlockedReason, ntBoost, ntDcx2StrictReason,
 } from './ntRules.mjs';
-import { pickStrategy, buildIndexes, extraPriceOf, nerdyUsableTip, nerdyComboPicks } from './extraStrategies.mjs';
+import { pickStrategy, buildIndexes, extraPriceOf, nerdyUsableTip, nerdyComboPicks, ntLegRuleReason } from './extraStrategies.mjs';
 import { setScoreModel } from './ntScore.mjs';
 
 // Flat index: every scored market is expected at 0.82, so the 0.68 floor and the item-4 expected floor (0.80) both pass.
@@ -133,4 +133,13 @@ test('standing rules still hold: DC 12 and the weaker side never come back throu
   assert.equal(nerdyUsableTip(event, tip('dc-12', 9, 'Primeira Liga'), extraPriceOf), null);
   assert.equal(nerdyUsableTip(event, tip('dc-1x', 9, 'Primeira Liga'), extraPriceOf), null, 'dc-1x backs the lower-table home side');
   assert.equal(nerdyUsableTip(event, tip('dc-x2', 9, 'Primeira Liga'), extraPriceOf).market, 'dc-x2');
+});
+
+test('booked legs: ntLegRuleReason strips rule-violating legs (used by the one-shot re-book)', () => {
+  assert.ok(ntLegRuleReason({ market: 'dc-x2', league: 'Premier League', country: 'England', confidence: 0.9, odds: 1.4 }));
+  assert.equal(ntLegRuleReason({ market: 'dc-x2', league: 'Premier League', country: '', confidence: 0.9, odds: 1.4 }), '');
+  assert.ok(ntLegRuleReason({ market: 'dc-x2', league: 'Division 1', country: 'Saudi Arabia', confidence: 0.73, odds: 1.23 }), 'confidence under 8 at 1.23');
+  assert.equal(ntLegRuleReason({ market: 'dc-x2', league: 'Division 1', country: 'Saudi Arabia', confidence: 0.85, odds: 1.23 }), '');
+  assert.equal(ntLegRuleReason({ market: 'dc-x2', league: 'Division 1', country: 'Saudi Arabia', confidence: 0.73, odds: 1.4 }), '');
+  assert.equal(ntLegRuleReason({ market: 'home', league: 'Division 1', country: 'Saudi Arabia', confidence: 0.5, odds: 1.2 }), '');
 });

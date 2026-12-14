@@ -71,7 +71,7 @@ import {
 } from './extraStrategies.mjs';
 import { loadDaySnapshots } from './oddsSnapshots.mjs';
 import { createNerdyFeed, NT_STRATEGY, NT_MAX_LEGS } from './nerdyTips.mjs';
-import { NT_FAMILY, NT_CAPPED_STRATEGIES, NT_COMBOS, NT_COMBO_STRATEGY, NT_BEST_STRATEGY, NT_MARKET_STRATEGIES, NT_MARKET_IDS, nerdyComboPicks } from './extraStrategies.mjs';
+import { NT_FAMILY, NT_CAPPED_STRATEGIES, NT_COMBOS, NT_COMBO_STRATEGY, NT_BEST_STRATEGY, NT_MARKET_STRATEGIES, NT_MARKET_IDS, nerdyComboPicks, ntLegRuleReason } from './extraStrategies.mjs';
 import { LADDER_STRATEGY, TREBLE_STRATEGY, TREBLE_SIZE, ladderGroups, ladderPickKey, rankLadder, trebleGroups } from './nerdyLadder.mjs';
 import { teamUid } from './occurrence.mjs';
 import { hasDuplicateEvents, packCleanParts, CODES_PART, MIN_SLIP_LEGS, planPackedRebook, slipHasStarted, shouldPublishEmpty } from './packSlips.mjs';
@@ -1078,7 +1078,7 @@ export function createBanker(options = {}) {
       // A booked NerdyTips slip is not re-judged on table or form data that a thin or rate-limited board may lack;
       // its legs passed every rule when it was booked. Only a leg whose own price left the band is removed.
       const legs = NT_FAMILY.includes(strategy)
-        ? source.filter((leg) => !(recheck.oddsDropped || []).includes(leg))
+        ? source.filter((leg) => !(recheck.oddsDropped || []).includes(leg) && !(ntReplan && ntLegRuleReason(leg)))
         : guardPublishedLegs(recheck.legs, { kind: 'pool', catalogue: tables, minFloor, maxCap, histories, now: clock });
       if (legs.length !== source.length) {
         logLegDrops(strategy, `live ${row.code} drop (standings)`, recheck.standingDropped, (item) => item?.reason || 'standing rule');
@@ -2544,7 +2544,7 @@ export function createBanker(options = {}) {
 
   const FORCE_REBOOK_STAMP = 'floor-drift-2026-12-02';
   /** Bump this to re-book the day's unstarted NerdyTips-family codes once (after a rule change). Set 14 Dec 2026 for server/ntRules.mjs. */
-  const NT_RULES_REBOOK_STAMP = 'nt-rules-2026-12-14';
+  const NT_RULES_REBOOK_STAMP = 'nt-rules-2026-12-14b';
 
   async function rebookAllUnstarted() {
     if (!bookEnabled || !request) return false;

@@ -1906,6 +1906,16 @@ export function ntOwnerRuleReason(event, tip, market, confidence, price) {
   return '';
 }
 
+/**
+ * The same owner rules for a leg that is already on a booked slip (leg.confidence is 0-1, leg.league / leg.country as stored).
+ * Used only by the one-shot NerdyTips rules re-book (banker.mjs, ntReplan) to strip rule-violating legs from unstarted codes.
+ */
+export function ntLegRuleReason(leg) {
+  if (!leg?.market) return '';
+  const event = { tournament: leg.league || '', league: leg.league || '', country: leg.country || '' };
+  return ntOwnerRuleReason(event, { league: leg.league || '' }, leg.market, Math.round(Number(leg.confidence) * 100) / 10, leg.odds);
+}
+
 /** Item 5 ranking boost for a leg (0 or ntRules NT_BOOST); added to the ranking score only, after every filter has passed. */
 function ntBoostFor(event, tip, market) {
   return ntBoost(ntRuleKey(event, tip, market));
