@@ -14,5 +14,6 @@ if ! flock -n 9; then echo "=== $(date -u +%FT%TZ) $JOB busy, skipped" >> "$LOG"
 {
   echo "=== $(date -u +%FT%TZ) $JOB start ($(cat DEPLOYED_COMMIT 2>/dev/null || echo '?'))"
   ENGINE_DATA_DIR="$DATA" PATH=/usr/local/bin:/usr/bin:/bin timeout 3600 /usr/bin/node scripts/jobs/run.mjs "$JOB"
-  echo "=== $(date -u +%FT%TZ) $JOB exit $?"
+  RC=$?
+  echo "=== $(date -u +%FT%TZ) $JOB exit $RC"
 } >> "$LOG" 2>&1
