@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Crontab entry point for the Betspapa autonomous jobs:  bash /opt/betspapa/app/scripts/jobs/cron.sh <job>
 # Runs from /opt/betspapa/app, one at a time per job (flock), logs to $ENGINE_DATA_DIR/jobs/logs/<job>.log.
-# Disable one job: touch /opt/betspapa/data/jobs/disabled/<job>  (all jobs: .../disabled/all). See HANDOFF 5.13.
+# Disable one job: touch /opt/betspapa/data/jobs/disabled/<job>  (all jobs: .../disabled/all). See HANDOFF 5b.
 set -u
 JOB="${1:?job name}"
 DATA="${ENGINE_DATA_DIR:-/opt/betspapa/data}"

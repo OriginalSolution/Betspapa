@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Betspapa autonomous jobs runner (VPS cron, no AI agent). See HANDOFF §5.13 and server/jobs.mjs.
+ * Betspapa autonomous jobs runner (VPS cron, no AI agent). See HANDOFF §5b and server/jobs.mjs.
  *   node scripts/jobs/run.mjs <job>     job: settle | refresh-index | sure-history | ultimate | qc | watchdog | weekly
  *   node scripts/jobs/run.mjs status    print the last run of every job
  * Env: ENGINE_DATA_DIR (default /opt/betspapa/data), BETSPAPA_LOCAL_API (default http://127.0.0.1:5700),

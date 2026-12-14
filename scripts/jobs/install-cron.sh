@@ -11,7 +11,7 @@ trap 'rm -f "$TMP"' EXIT
 crontab -l 2>/dev/null | awk '/^# BEGIN betspapa-jobs/{skip=1;next} /^# END betspapa-jobs/{skip=0;next} !skip' > "$TMP" || true
 if [ "$MODE" = "install" ]; then
   cat >> "$TMP" <<EOF
-# BEGIN betspapa-jobs (managed by /opt/betspapa/app/scripts/jobs/install-cron.sh, see HANDOFF 5.13; times GMT)
+# BEGIN betspapa-jobs (managed by /opt/betspapa/app/scripts/jobs/install-cron.sh, see HANDOFF 5b; times GMT)
 0 3 * * * $R settle
 0,30 5 * * * $R qc
 30 6 * * * $R refresh-index

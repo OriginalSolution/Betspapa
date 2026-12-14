@@ -6,7 +6,7 @@
  *   logs/<job>.log     stdout/stderr of the cron wrapper
  *   disabled/<job>     touch to skip a job (disabled/all skips every job)
  * Problems also go to $ENGINE_DATA_DIR/incidents.jsonl (the guardian's file) with code "job:<name>".
- * See HANDOFF §5.13.
+ * See HANDOFF §5b.
  */
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
