@@ -2311,6 +2311,9 @@ export function createBanker(options = {}) {
     }
   }
 
+  /** The last NerdyTips 50 pass: which day, how many tips matched a fixture, and whether it was forced (see NT_RULES_REBOOK_STAMP). */
+  let lastNtPass = null;
+
   async function ensureExtraStrategies(day, opts = {}) {
     if (!bookEnabled || !request) return;
     const clock = now();
@@ -2358,6 +2361,8 @@ export function createBanker(options = {}) {
     const priceOf = (event, market) => extraPriceOf(event, market);
     const combined = [];
     for (const row of SHIPPED_EXTRA) {
+      // ntOnly: re-run only the NerdyTips family (NerdyTips 50 books Asc/Desc/Conf, Best, by-market, Combos, Ladder and Treble in its own pass).
+      if (opts.ntOnly && row.id !== NT_STRATEGY) continue;
       if (row.id === 'safety' || row.id === LADDER_STRATEGY || row.id === TREBLE_STRATEGY || row.id === NT_COMBO_STRATEGY || row.id === NT_BEST_STRATEGY || NT_MARKET_IDS.includes(row.id) || NT_CAPPED_STRATEGIES.includes(row.id) || SURE_STRATEGIES.includes(row.id)) continue;
       let picked;
       let board = fixtures;
@@ -2371,6 +2376,7 @@ export function createBanker(options = {}) {
         }
         if (!prepared.ready) continue;
         board = fixtures.filter((event) => prepared.tips.has(event.eventId));
+        lastNtPass = { day: id, matched: prepared.tips.size, force: Boolean(opts.force), at: clock };
         try {
           picked = pickStrategy(row.id, board, indexes, { now: clock, requireOdds: true, priceOf, keepSkipped: true, nerdy: prepared });
           logOnce(`[codes] nerdytips ${id}: ${prepared.rows ?? '?'} rows, ${prepared.tipped ?? '?'} with a tip, ${prepared.tips.size} matched to a fixture, ${picked.picks.length} pass the rules`);
@@ -2495,6 +2501,7 @@ export function createBanker(options = {}) {
       await bookPackedDaily(row.id, id, picked.picks || [], extraSkipWhy(picked, row.name), { ...opts, confirmEmpty: fixtures.length > 0 });
       combined.push(...(picked.picks || []));
     }
+    if (opts.ntOnly) return;
     await ensureSureStrategies(id, fixtures, sureIndexes, clock, { ...opts, boxMatches });
     const safety = buildSafetySlip(combined);
     await bookPackedDaily('safety', id, safety, safety.length ? '' : 'no 90%+ legs from Fortress home, Late goals, or Women’s & youth', { ...opts, confirmEmpty: fixtures.length > 0 });
@@ -2502,6 +2509,8 @@ export function createBanker(options = {}) {
 
 
   const FORCE_REBOOK_STAMP = 'floor-drift-2026-12-02';
+  /** Bump this to re-book the day's unstarted NerdyTips-family codes once (after a rule change). Set 14 Dec 2026 for server/ntRules.mjs. */
+  const NT_RULES_REBOOK_STAMP = 'nt-rules-2026-12-14';
 
   async function rebookAllUnstarted() {
     if (!bookEnabled || !request) return false;
@@ -2738,6 +2747,23 @@ export function createBanker(options = {}) {
         if (done !== false) {
           state.forceRebookStamp = FORCE_REBOOK_STAMP;
           save();
+        }
+      }
+      // One-shot (owner rules of 14 Dec 2026, server/ntRules.mjs): re-book today's unstarted NerdyTips-family codes through the
+      // normal booking path with force, so they follow the new rules. Runs once per stamp, only before the 21:00 GMT day roll,
+      // and only counts as done when the pass really matched NerdyTips tips to fixtures (an empty board after a restart retries).
+      if (bookEnabled && request && state.ntRulesRebookStamp !== NT_RULES_REBOOK_STAMP && !dueDaily(clock)) {
+        const today = isoDay(clock);
+        try {
+          lastNtPass = null;
+          await queuedExtraStrategies(today, { force: true, ntOnly: true });
+          if (lastNtPass && lastNtPass.day === today && lastNtPass.force && lastNtPass.matched > 0) {
+            state.ntRulesRebookStamp = NT_RULES_REBOOK_STAMP;
+            save();
+            log.info?.(`[codes] nerdytips family re-booked for ${today} under the 14 Dec owner rules (${lastNtPass.matched} tips matched)`);
+          }
+        } catch (error) {
+          log.error?.(`[codes] nerdytips rules re-book: ${error instanceof Error ? error.message : error}`);
         }
       }
       const week = dueWeek(clock);
