@@ -89,8 +89,10 @@ test('lean day: a short pool books one SHORT S35 code and one SHORT S36 code wit
   await engine.ensureExtraStrategies('2026-12-11');
   const day = engine.view().dailies['2026-12-11'];
   assert.equal(day.sure80.parts.length, 1);
-  assert.equal(day.sure100.parts.length, 1);
-  for (const part of [day.sure80.parts[0], day.sure100.parts[0]]) {
+  // S36 would book the very same legs (one SportyBet code), so it points at S35's SHORT code instead of a twin.
+  assert.equal(day.sure100.parts.length, 0);
+  assert.match(day.sure100.empty, /^Same legs as 80% Sure Code 1 · SHORT \(S001\): 10 legs at 9\.\d\d total odds/);
+  for (const part of [day.sure80.parts[0]]) {
     assert.equal(part.short, true);
     assert.match(part.label, /SHORT/);
     assert.equal(part.legCount, 10, 'every qualifier, nothing added');
@@ -99,10 +101,11 @@ test('lean day: a short pool books one SHORT S35 code and one SHORT S36 code wit
   }
   assert.equal(day.sure80.empty, '');
   // An unchanged pass keeps the same codes.
-  const codes = [day.sure80.parts[0].code, day.sure100.parts[0].code];
+  const codes = [day.sure80.parts[0].code];
   await engine.ensureExtraStrategies('2026-12-11');
   const again = engine.view().dailies['2026-12-11'];
-  assert.deepEqual([again.sure80.parts[0].code, again.sure100.parts[0].code], codes);
+  assert.deepEqual([again.sure80.parts[0].code], codes);
+  assert.equal(again.sure100.parts.length, 0);
   const summary = engine.sureSummary();
   assert.equal(summary.find((row) => row.id === 'sure80').codes[0].short, true);
 });
@@ -154,4 +157,36 @@ test('S35 adds a new code beside the booked ones when more qualifiers arrive, wi
   assert.ok(parts[1].totalOdds >= 25);
   const seen = new Set();
   for (const part of parts) for (const leg of part.legs) { assert.ok(!seen.has(leg.eventId)); seen.add(leg.eventId); }
+});
+
+test('same legs give the same SportyBet code: S36 never takes over S35\'s SHORT code, and an old shared row heals', async () => {
+  const board = Array.from({ length: 10 }, (_, i) => fixture(i));
+  const engine = createBanker({
+    dir: mkdtempSync(join(tmpdir(), 'sure-')),
+    now: () => NOW,
+    book: true,
+    request: async () => ({}),
+    extraBoard: async () => board,
+    statsHistory: async () => history(board.length),
+    // The same legs always come back with the same code, as on SportyBet.
+    bookAgree: async (group) => {
+      const code = 'Z' + group.map((leg) => leg.eventId.slice(-3)).sort().join('').slice(0, 5);
+      return [{ code, football: true, footballCode: code, legs: group }];
+    },
+  });
+  await engine.ensureExtraStrategies('2026-12-11');
+  const day = engine.view().dailies['2026-12-11'];
+  assert.equal(day.sure80.parts.length, 1);
+  assert.equal(engine.state.codes[day.sure80.parts[0].code].strategy, 'sure80');
+  assert.equal(day.sure100.parts.length, 0);
+  assert.match(day.sure100.empty, /Same legs as 80% Sure/);
+  // Old state: the shared code was owned by S36 and listed under both strategies.
+  const code = day.sure80.parts[0].code;
+  engine.state.codes[code].strategy = 'sure100';
+  engine.state.order['sure100:daily:2026-12-11'] = [code];
+  await engine.ensureExtraStrategies('2026-12-11');
+  const healed = engine.view().dailies['2026-12-11'];
+  assert.equal(healed.sure80.parts.length, 1);
+  assert.equal(engine.state.codes[code].strategy, 'sure80');
+  assert.equal(healed.sure100.parts.length, 0);
 });
