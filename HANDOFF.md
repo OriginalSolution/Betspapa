@@ -674,6 +674,25 @@ Owner's ask (11 Dec): "learn from the busts and wins and adjust our strategies",
 
 **Standing rules.** Do not raise the poll rate. Do not add another SportyBet caller without going through the shared catalogue limits. Before any alert change, read `/api/admin/push-diagnostics` first: if `feed.rateLimited` is true the fault is the IP, not the code. Owner-facing options (the free relay above first; a paid live feed such as API-Football Pro, a worker split, notification-type messages) are in the 10 Dec report and need the owner's yes to spend.
 
+## 5a. NerdyTips owner rules of 14 Dec 2026 (weekly review, owner yes 09:06 GMT)
+
+**Where:** `server/ntRules.mjs` is the ONE config. Constants `NT_RULES_ENABLED` (master switch, set false to reverse everything), `NT_BLOCKED`, `NT_DCX2_STRICT`, `NT_BOOST`, `NT_PREFERRED`, each with its date and evidence. The learning loop (`ntIndex.mjs`, nightly refresh, weekly review) never writes it; changing it needs the owner's yes. Tests: `server/ntRules.test.mjs`. Source: `/opt/betspapa/data/learn/reviews/weekly-2026-12-14.json` (+ .md) on the VPS.
+
+**Wiring (server/extraStrategies.mjs):** `ntOwnerRuleReason(event, tip, market, confidence, price)` (items 1-4) and `ntBoostFor` (item 5). Used by: S28 `nerdySkipReason` (so S29 Ladder and S30 Treble, which are built from S28 picks, inherit it), S31-S33 `nerdyCappedSkipReason`, S34 `nerdyComboPicks`, and S37 / nerdym-* through `nerdyUsableTip(event, tip, priceOf)` (a ruled-out best tip falls to the next best tip, like DC 12 and the weaker-side rule; if none is usable the match stays out). `nerdyUsableTip` has a new optional third argument `priceOf`; without it only the hard exclusions apply.
+
+**The rules:**
+1. Never dc-x2 in England Premier League (9/9 busted in 30 days).
+2. Never dc-1x in Germany Bundesliga (9/9). 2. Bundesliga and Austria's Bundesliga are NOT blocked.
+3. Never under35 in Spain Primera Federacion (8/8).
+4. dc-x2 priced 1.20-1.29 (below 1.30) needs index expected hit rate >= 80% AND NerdyTips confidence >= 8.0 (index promised 78% and hit 56% over 32 legs; SCORE_MIN 68% filtered nothing). In the settled 7-day data these events went 4/4 at confidence 8+ and 0/2 below it (small sample, revisit with more data). Price 1.30 and up follows the normal SCORE_MIN rule.
+5. Preferred pairs get +0.015 on the RANKING score only (S28 order, hence Ladder/Treble rungs; S37 and nerdym-* order). Applied after every filter, so it never admits a leg that failed SCORE_MIN, the item-4 bar, an exclusion, or the table rules: dc-1x in 2. Bundesliga (Germany), First Division (United Arab Emirates), Challenge League (Switzerland), Division 1 (Saudi Arabia), Ekstraklasa (Poland); home in Bulgarian Cup (Bulgaria) and Saudi Pro League; over15 in Ligue 2 (France); dc-x2 in Ligue 1 (France) and LaLiga (Spain); over25 in Division Profesional (Bolivia). The countries for the ambiguous names were taken from the settled fixtures (First Division = Dibba Al-Hisn / Al-Dhaid, UAE; Division 1 = Al Anwar / Al Ula, Saudi Arabia).
+
+**Matching:** folded league name AND country (`foldName`, aliases UAE/KSA). A rule that names a country does not match when the fixture's country is unknown (a block never fires on a guess, a boost never applies).
+
+**Unchanged standing rules:** top-5 v top-5 and bottom-3 v bottom-3 exclusion, never DC 12, stronger side first for team-to-score / DNB / DC. The new rules only add exclusions or a rank nudge.
+
+**Dry run (settled NerdyTips-family legs, 11-13 Dec, 134 unique event+market):** rule 1 removes 1 event (Sunderland v Nottingham Forest, won; other "Premier League"s such as Kenya, Israel, Kuwait are untouched); rule 2 removes 2 (both busted); rule 3 removes 1 (busted); rule 4 removes 4 of 6 dc-x2 1.20-1.29 events (2 busted, 2 won); rule 5 boosts 15 events, all of which won, so it only re-orders. **To reverse:** set `NT_RULES_ENABLED = false` in `server/ntRules.mjs`, or delete one entry; redeploy; rebook if needed.
+
 ## 6. Owner standing rules
 
 These rules apply to **picks, trends, slips, and every Codes strategy except the NerdyTips family (S28–S34) and 80% Sure / 100-odds Sure (S35–S36, own rules in §5.6)**. For S28–S34 the owner’s only standing rule is the top-5 v top-5 / bottom-3 v bottom-3 exclusion; everything else in that family comes from the league-index research in §5.4. He will say when to add other standing rules to those codes.
