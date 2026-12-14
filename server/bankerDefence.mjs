@@ -1,12 +1,12 @@
 /** Shield defence: venue goals conceded against the league average on the same split. */
 
-function uidKey(value) {
+export function uidKey(value) {
   if (value == null || value === '') return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : String(value);
 }
 
-function iterTables(payload) {
+export function iterTables(payload) {
   const found = [];
   const seen = new Set();
   const walk = (obj) => {
@@ -21,7 +21,7 @@ function iterTables(payload) {
   return found;
 }
 
-function rowTeam(row) {
+export function rowTeam(row) {
   const team = row?.team || {};
   return {
     uk: uidKey(team.uid),

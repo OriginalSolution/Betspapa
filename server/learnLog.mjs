@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { gradePick, matchNumber, finalScore, halfScore, voidReason } from './results.mjs';
 import { bankerNeedsTimeline, gradeBanker, timelineEvents } from './bankerGrade.mjs';
+import { tableSplitMarkdown } from './tableSplit.mjs';
 
 export const LEARN_DIR = 'learn';
 const BOOKED = 'booked-legs.jsonl';
@@ -380,6 +381,8 @@ export function reviewMarkdown(review) {
     lines.push('');
   }
   lines.push('## Bad-luck busts', '', ...(review.badLuckBusts.length ? review.badLuckBusts.map((b) => `- ${b.day} ${b.strategy}: ${b.match} ${b.market}: ${b.flags.map((f) => `${f.kind} ${f.minute}`).join(', ')}`) : ['None flagged.']), '');
+  if (review.tableSplit) lines.push(...tableSplitMarkdown(review.tableSplit));
+  else if (review.tableSplitError) lines.push('## Table positions and split tables', '', 'This section failed to build this run: ' + review.tableSplitError.split('\n')[0], '');
   lines.push('## Suggested rule changes (owner approves; nothing is applied)', '', ...review.suggestions.map((s) => `- ${s}`), '');
   return lines.join('\n');
 }
