@@ -9,6 +9,11 @@
  *   node scripts/sure-history-push.mjs --dry-run       build and print counts, push nothing
  *   node scripts/sure-history-push.mjs --no-book       store only (no booking pass on the server)
  *   node scripts/sure-history-push.mjs --out FILE      also write the payload to FILE
+ *   node scripts/sure-history-push.mjs --from-disk     VPS mode (scripts/jobs/run.mjs sure-history): fixtures from the API's kept
+ *                                                      catalogue ($ENGINE_DATA_DIR/fixtures-catalogue.json, no extra SportyBet call)
+ *   SURE_SOCKS=socks5h://127.0.0.1:41080               retry Sportradar 403/429 through that SOCKS proxy (VPS: WARP, read-only use)
+ *   ADMIN_COOKIE                                       ready operator session cookie (the VPS job signs a 15-min one, server/jobs.mjs)
+ *   ADMIN_EMAIL / ADMIN_PASSWORD                       operator login from the environment
  *
  * Fixtures come from SportyBet's public catalogue (loadUpcomingEvents, the same read the app uses). Youth,
  * reserve, women's, SRL and amateur fixtures are skipped first (sureFilterReason), so their teams are not fetched.
@@ -21,7 +26,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { loadHistories } from '../server/history.mjs';
 import { teamUid } from '../server/occurrence.mjs';
-import { loadUpcomingEvents } from '../server/upcoming.mjs';
+import { loadUpcomingEvents, warmStartEvents } from '../server/upcoming.mjs';
+import { socksFetch } from '../server/jobs.mjs';
 import { sureFilterReason } from '../server/sureStrategies.mjs';
 import { compactRow } from '../server/sureHistory.mjs';
 
@@ -35,7 +41,11 @@ const out = (obj) => console.log(JSON.stringify(obj));
 
 const step = (text) => console.error(`[sure-history ${new Date().toISOString().slice(11, 19)}] ${text}`);
 step('reading fixtures');
-const events = await loadUpcomingEvents();
+const events = flag('--from-disk') ? warmStartEvents() : await loadUpcomingEvents();
+if (flag('--from-disk') && !events.length) {
+  out({ ok: false, error: 'no kept fixtures catalogue younger than 6 h in ENGINE_DATA_DIR' });
+  process.exit(2);
+}
 step(`${events.length} fixtures read`);
 const from = Date.now();
 const to = from + hours * 3600_000;
@@ -51,7 +61,8 @@ if (!ids.length) {
 }
 const started = Date.now();
 step(`reading history for ${ids.length} teams`);
-const loaded = await loadHistories(ids, { scoresOnly: true, log: () => {} });
+const fetchImpl = process.env.SURE_SOCKS ? socksFetch(process.env.SURE_SOCKS) : fetch;
+const loaded = await loadHistories(ids, { scoresOnly: true, log: () => {}, fetchImpl });
 const teams = {};
 let rows = 0;
 for (const [uid, list] of loaded.histories) {
@@ -77,9 +88,10 @@ async function authHeaders() {
   for (const name of ['SURE_HISTORY_TOKEN', 'ULTIMATE_POOL_TOKEN', 'ENGINE_RUN_TOKEN']) {
     if ((process.env[name] || '').length >= 16) return { Authorization: `Bearer ${process.env[name]}` };
   }
-  let email;
-  let password;
-  try {
+  if (process.env.ADMIN_COOKIE) return { Cookie: process.env.ADMIN_COOKIE };
+  let email = process.env.ADMIN_EMAIL || '';
+  let password = process.env.ADMIN_PASSWORD || '';
+  if (!email || !password) try {
     email = readFileSync(`${SECRETS}/email.txt`, 'utf8').trim();
     password = readFileSync(`${SECRETS}/password.txt`, 'utf8').trim();
   } catch {
