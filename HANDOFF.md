@@ -744,6 +744,8 @@ Owner's ask (11 Dec): "learn from the busts and wins and adjust our strategies",
 # END betspapa-jobs
 ```
 
+**Live state (14 Dec 2026).** PR #337 merged (merge commit a5c230f), deployed 09:54 GMT; rollback of that deploy: `cd /opt/betspapa && mv app app.bad && mv releases/app-20261214-095446 app && pm2 reload betspapa-api` (the crontab would then call a missing `scripts/jobs/cron.sh`: first run `install-cron.sh --remove`, or `touch /opt/betspapa/data/jobs/disabled/all`). Crontab installed 09:55 GMT; the crontab before it is backed up at `/root/crontab.bak-20261214-betspapa-jobs`. Every job was run once by hand from the deployed app at 09:55-10:03 GMT: watchdog ok, ultimate attention (2 usable legs), qc fail (only the 4 master legs at 1.18-1.19, see below), settle ok (0 newly settled, 1673 waiting), refresh-index ok (2826 tips), weekly ok, sure-history ok (218/218 teams through WARP; S35 C43G3W SHORT). `GET /api/admin/jobs` answers 200 with a session and 401 without.
+
 **Disable / remove.** One job: `touch /opt/betspapa/data/jobs/disabled/<job>` (remove the file to re-enable; `disabled/all` skips every job). Everything: `bash /opt/betspapa/app/scripts/jobs/install-cron.sh --remove` (only our block goes). Run one by hand: `bash /opt/betspapa/app/scripts/jobs/cron.sh <job>` (logged) or `cd /opt/betspapa/app && ENGINE_DATA_DIR=/opt/betspapa/data node scripts/jobs/run.mjs <job>`.
 
 **What still needs the build box or an agent.**
