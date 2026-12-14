@@ -83,14 +83,60 @@ test('S35 splits the day into codes of 25+ odds and S36 books one ~100 code; bot
   assert.ok(rulesFor('sure80').join(' ').includes('25 total odds'));
 });
 
-test('a short pool books no S36 code and no padded S35 code', async () => {
+test('lean day: a short pool books one SHORT S35 code and one SHORT S36 code with every qualifier, never padded', async () => {
   const board = Array.from({ length: 10 }, (_, i) => fixture(i));
   const engine = engineFor(board, []);
   await engine.ensureExtraStrategies('2026-12-11');
   const day = engine.view().dailies['2026-12-11'];
+  assert.equal(day.sure80.parts.length, 1);
+  assert.equal(day.sure100.parts.length, 1);
+  for (const part of [day.sure80.parts[0], day.sure100.parts[0]]) {
+    assert.equal(part.short, true);
+    assert.match(part.label, /SHORT/);
+    assert.equal(part.legCount, 10, 'every qualifier, nothing added');
+    assert.ok(part.totalOdds < 25, 'below the target');
+    assert.match(part.highRiskWhy, /SHORT code: only 10 legs qualified \(9\.\d\d total odds, below the/);
+  }
+  assert.equal(day.sure80.empty, '');
+  // An unchanged pass keeps the same codes.
+  const codes = [day.sure80.parts[0].code, day.sure100.parts[0].code];
+  await engine.ensureExtraStrategies('2026-12-11');
+  const again = engine.view().dailies['2026-12-11'];
+  assert.deepEqual([again.sure80.parts[0].code, again.sure100.parts[0].code], codes);
+  const summary = engine.sureSummary();
+  assert.equal(summary.find((row) => row.id === 'sure80').codes[0].short, true);
+});
+
+test('lean day: fewer than 2 qualifiers publishes nothing', async () => {
+  const engine = engineFor([fixture(0)], []);
+  await engine.ensureExtraStrategies('2026-12-11');
+  const day = engine.view().dailies['2026-12-11'];
   assert.equal(day.sure80.parts.length, 0);
   assert.equal(day.sure100.parts.length, 0);
-  assert.match(day.sure80.empty, /without padding|0 qualified|qualified/);
+  assert.match(day.sure80.empty, /SHORT code needs at least 2|0 qualified/);
+});
+
+test('a SHORT S35 code is replaced by a full code when the pool later reaches 25 odds', async () => {
+  const board = Array.from({ length: 10 }, (_, i) => fixture(i));
+  const engine = engineFor(board, []);
+  await engine.ensureExtraStrategies('2026-12-11');
+  const shortCode = engine.view().dailies['2026-12-11'].sure80.parts[0];
+  assert.equal(shortCode.short, true);
+  board.push(...Array.from({ length: 20 }, (_, i) => fixture(10 + i)));
+  await engine.ensureExtraStrategies('2026-12-11');
+  const parts = engine.view().dailies['2026-12-11'].sure80.parts;
+  assert.ok(parts.length >= 1);
+  assert.ok(parts.every((part) => !part.short && part.totalOdds >= 25), 'only full codes remain');
+  assert.ok(!parts.some((part) => part.code === shortCode.code));
+});
+
+test('S35 leftover legs after a full code are not published as a SHORT code', async () => {
+  const board = Array.from({ length: 26 }, (_, i) => fixture(i));
+  const engine = engineFor(board, []);
+  await engine.ensureExtraStrategies('2026-12-11');
+  const parts = engine.view().dailies['2026-12-11'].sure80.parts;
+  assert.equal(parts.length, 1);
+  assert.ok(!parts[0].short);
 });
 
 test('S35 adds a new code beside the booked ones when more qualifiers arrive, without touching them', async () => {

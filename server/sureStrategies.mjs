@@ -41,6 +41,8 @@ export const SURE100_MIN_ACCEPT = 90;
 export const SURE_BUSY_FIXTURES = 300;
 export const SURE_KICK_MARGIN_MS = 30 * 60_000;
 export const SURE_MAX_CODES_PER_MATCH = 2;
+/** Lean day: when the pool cannot reach the target, one SHORT code books every qualifier (never padded) if at least this many qualify. */
+export const SURE_SHORT_MIN_LEGS = 2;
 export const SURE_MARKETS = ['home-score', 'away-score', 'over15', 'over25', '2up-home', '2up-away'];
 /** Never booked on S35/S36 (owner): NG, double chance, DNB / AH 0 / AH +0.5, market 60180, Unders. */
 export const SURE_BANNED_RE = /btts-no|^dc-|dnb|ahc|hcp|60180|under/i;
@@ -363,8 +365,10 @@ export function productOf(legs) {
 /**
  * 80% Sure codes: walk the ranked qualifiers and close a code as soon as it reaches 25 total odds (at most 25 legs).
  * As many codes as reach 25; the remainder that cannot reach 25 is not booked (no padding).
+ * Lean day (owner, 14 Dec 2026, "Lean days still publish"): with `allowShort` and no full code possible, one SHORT code
+ * holds every qualifier (at least SURE_SHORT_MIN_LEGS, at most 25 legs, still never padded) and is labelled "Code N · SHORT".
  */
-export function sure80Groups(ranked, { exclude = new Set(), firstRung = 1 } = {}) {
+export function sure80Groups(ranked, { exclude = new Set(), firstRung = 1, allowShort = false } = {}) {
   const groups = [];
   const used = new Set();
   let current = [];
@@ -380,14 +384,18 @@ export function sure80Groups(ranked, { exclude = new Set(), firstRung = 1 } = {}
       current = [];
     }
   }
+  if (!groups.length && allowShort && current.length >= SURE_SHORT_MIN_LEGS) {
+    groups.push({ rung: firstRung, label: `Code ${firstRung} · SHORT`, short: true, legs: current });
+  }
   return groups;
 }
 
 /**
  * 100-odds Sure: one code from the ranked qualifiers, stopping once total odds reach about 100 (95 or more),
- * at most 25 legs. Short pool: no code (it is never extended into the next day).
+ * at most 25 legs. Short pool: no full code, and it is never extended into the next day. With `allowShort` a short pool
+ * books one SHORT code with every qualifier (at least SURE_SHORT_MIN_LEGS, at most 25 legs, never padded).
  */
-export function sure100Group(ranked, { usage = new Map() } = {}) {
+export function sure100Group(ranked, { usage = new Map(), allowShort = false } = {}) {
   const legs = [];
   const used = new Set();
   for (const leg of ranked || []) {
@@ -398,6 +406,7 @@ export function sure100Group(ranked, { usage = new Map() } = {}) {
     if (productOf(legs) >= SURE100_TARGET - 1e-9) return [{ rung: 1, label: '~100 odds', legs }];
     if (legs.length >= SURE_CODE_MAX_LEGS) break;
   }
+  if (allowShort && legs.length >= SURE_SHORT_MIN_LEGS) return [{ rung: 1, label: '~100 odds · SHORT', short: true, legs }];
   return [];
 }
 
@@ -432,13 +441,13 @@ export function sureRules(id) {
   if (id === SURE80) {
     return [
       legs, data, fit, filters,
-      'Codes: the day’s qualifiers, best first, are split into as many codes as reach 25 total odds, each with at most 25 legs. What is left over and cannot reach 25 is not booked; nothing is padded.',
+      'Codes: the day’s qualifiers, best first, are split into as many codes as reach 25 total odds, each with at most 25 legs. What is left over and cannot reach 25 is not booked; nothing is padded. Lean day: when the day’s qualifiers cannot reach 25 in total, one SHORT code holds every qualifier (at least 2) and says how many legs and total odds it has; it is replaced by a full code if the pool later reaches 25.',
       risk, stable,
     ];
   }
   return [
     legs, data, fit, filters,
-    '100-odds Sure: one code from the same qualifiers, best first, stopping once total odds reach about 100 (95 or more), with at most 25 legs. If today’s pool cannot reach that, no code is booked; it is never extended into the next day.',
+    '100-odds Sure: one code from the same qualifiers, best first, stopping once total odds reach about 100 (95 or more), with at most 25 legs. If today’s pool cannot reach that, one SHORT code holds every qualifier (at least 2, at most 25 legs) with its total odds shown; it is never padded and never extended into the next day.',
     risk, stable,
   ];
 }

@@ -110,7 +110,7 @@ function Logos({ part }: { part: CodePart }) {
 
 function codeText(part: CodePart, extra = ''): string {
   if (!canSeeCode(part.code, part.firstKick)) return 'Early code · Pro';
-  return `${part.code} · ${part.legCount} legs · ${oddsText(part.totalOdds)}${extra}`;
+  return `${part.code} · ${part.legCount} legs · ${oddsText(part.totalOdds)}${part.short ? ' · SHORT' : ''}${extra}`;
 }
 
 function EarlyCode({ code, firstKick }: { code: string; firstKick?: string }) {

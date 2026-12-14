@@ -35,7 +35,7 @@ export type CodePart = {
   /** NerdyTips Ladder: this code holds the top N tips. */
   rung?: number;
   label?: string;
-  /** Ultimate: fewer than 30 legs qualified, so this slip is SHORT (no padding). */
+  /** Ultimate slip under 30 legs, or an S35/S36 lean-day code that cannot reach its odds target: SHORT (every qualifier, never padded). */
   short?: boolean;
   legs: CodeLeg[];
   legCount: number;
