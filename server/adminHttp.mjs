@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { jobsText, jobsView } from './jobs.mjs';
 import {
   adminEmail,
   clearCookie,
@@ -210,6 +212,15 @@ export async function handleAdminApi(req, res, url, ctx) {
   }
   if (url.pathname === '/api/admin/push-diagnostics' && req.method === 'GET') {
     sendJson(res, 200, pushDiagnostics(ctx));
+    return true;
+  }
+  if (url.pathname === '/api/admin/jobs' && req.method === 'GET') {
+    // Autonomous VPS jobs (scripts/jobs/run.mjs): last run, status, summary. ?format=text for a plain table.
+    const view = jobsView(process.env.ENGINE_DATA_DIR || join(process.cwd(), 'data', 'engine'));
+    if (url.searchParams.get('format') === 'text') {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' });
+      res.end(jobsText(view));
+    } else sendJson(res, 200, view);
     return true;
   }
   if (url.pathname === '/api/admin/health' && req.method === 'GET') {

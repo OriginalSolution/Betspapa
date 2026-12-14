@@ -123,3 +123,25 @@ export function refreshIndex({ dataDir, rows, through }) {
   const out = writeModel(dataDir, model, { baseThrough: base.through, through: through || '', tipsAdded: added, baseRows: base.rows });
   return { added, ...out, leagues: Object.keys(model.league).length };
 }
+
+/**
+ * refreshIndex, but never go backwards: when the new run folded in fewer settled tips than the model it replaces
+ * (meta.tipsAdded), the previous model is copied back and the meta records the rejected run. Used by learn.mjs.
+ */
+export function refreshIndexGuarded({ dataDir, rows, through }) {
+  const metaFile = join(dataDir, 'learn', 'ntScoreModel.meta.json');
+  let prevMeta = null;
+  try {
+    prevMeta = JSON.parse(readFileSync(metaFile, 'utf8'));
+  } catch {
+    prevMeta = null;
+  }
+  const prevAdded = Number(prevMeta?.tipsAdded);
+  const out = refreshIndex({ dataDir, rows, through });
+  if (prevMeta && Number.isFinite(prevAdded) && out.added < prevAdded && out.previous) {
+    copyFileSync(out.previous, out.file);
+    writeFileSync(metaFile, JSON.stringify({ ...prevMeta, keptAt: new Date().toISOString(), rejected: { tipsAdded: out.added, restoredFrom: out.previous } }, null, 1));
+    return { ...out, kept: true, prevAdded };
+  }
+  return { ...out, kept: false, prevAdded: Number.isFinite(prevAdded) ? prevAdded : null };
+}
