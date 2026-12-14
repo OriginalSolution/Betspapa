@@ -705,6 +705,7 @@ export function createBanker(options = {}) {
       const name = strategyById(strategy.id)?.name || strategy.id;
       return { parts: [], empty: `${name} has dailies only. There is no week code.` };
     }
+    if (state.empty[key]?.sameAs) return { parts: [], empty: state.empty[key].sameAs };
     if (state.empty[key]?.closest) return { parts: [], empty: `0 qualified. Closest miss: ${state.empty[key].closest.match}, ${state.empty[key].closest.reason}.` };
     if (strategy.id === ULTIMATE_STRATEGY) return { parts: [], empty: slot === 'week' ? 'Ultimate has dailies only. There is no week code.' : 'Waiting for the day’s Ultimate pool (it arrives by 09:00 GMT; codes book about 09:20 GMT).' };
     if (slot === 'daily' && (isPackedDaily(strategy.id) || strategy.id === AGREE_STRATEGY || strategy.id === STATS_STRATEGY)) {
@@ -1255,7 +1256,7 @@ export function createBanker(options = {}) {
       const groupMin = group.short && group.legs.length < MIN_SLIP_LEGS ? Math.min(minLegs, SURE_SHORT_MIN_LEGS) : minLegs;
       let placed = [];
       try {
-        const out = await placeAgree(group.legs, { minLegs: groupMin });
+        const out = await placeAgree(group.legs, { minLegs: groupMin, short: group.short === true });
         placed = Array.isArray(out) ? out : out ? [out] : [];
       } catch (error) {
         log.error?.(`[codes] ${strategy} rung ${group.rung}: ${error instanceof Error ? error.message : error}`);
@@ -1878,7 +1879,7 @@ export function createBanker(options = {}) {
    * Football.com code. Other slips take a Football.com code for the legs Football.com offers when at
    * least MIN_SLIP_LEGS remain. Never invents a code: every code is read back on Football.com.
    */
-  async function footballFor(code, sent, { minLegs = MIN_SLIP_LEGS, tag = 'codes', read = null } = {}) {
+  async function footballFor(code, sent, { minLegs = MIN_SLIP_LEGS, tag = 'codes', read = null, short = false } = {}) {
     const none = { football: false, footballCode: '' };
     const legs = (sent || []).map(deskLeg).filter((leg) => leg?.eventId && leg.marketId && leg.outcomeId);
     if (!code || !legs.length || !request) return none;
@@ -1894,7 +1895,9 @@ export function createBanker(options = {}) {
     }
     const missing = legs.filter((leg) => !offered.includes(leg));
     const fixedSize = Number(minLegs) > 0 && Number(minLegs) < MIN_SLIP_LEGS;
-    if (missing.length && (fixedSize || offered.length < MIN_SLIP_LEGS)) {
+    // A SHORT S35/S36 code (lean day) takes a partial Football.com code from as few as SURE_SHORT_MIN_LEGS offered legs.
+    const floor = short ? Math.min(SURE_SHORT_MIN_LEGS, MIN_SLIP_LEGS) : MIN_SLIP_LEGS;
+    if (missing.length && ((fixedSize && !short) || offered.length < floor)) {
       logOnce(`[codes] ${tag} ${code}: Football.com offers ${offered.length} of ${legs.length} legs (missing ${missing.slice(0, 5).map(deskLegName).join(', ')}); no Football.com code`);
       return none;
     }
@@ -1945,7 +1948,7 @@ export function createBanker(options = {}) {
     if (clock - (Number(row.fbTriedAt) || 0) < FOOTBALL_RETRY_MS) return;
     if (!footballSpend()) return;
     row.fbTriedAt = clock;
-    const fb = await footballFor(row.code, row.legs, { minLegs: Number(row.minLegs) || MIN_SLIP_LEGS, tag: row.strategy || 'codes', read: read?.footballRead || null });
+    const fb = await footballFor(row.code, row.legs, { minLegs: Number(row.minLegs) || MIN_SLIP_LEGS, tag: row.strategy || 'codes', read: read?.footballRead || null, short: row.short === true });
     if (!fb.football) return;
     row.football = true;
     row.footballCode = fb.footballCode;
@@ -1954,7 +1957,7 @@ export function createBanker(options = {}) {
     logOnce(`[codes] ${row.strategy} ${row.code}: Football.com code ${fb.footballCode} added${fb.footballLegs ? ` (${fb.footballLegs} of ${(row.legs || []).length} legs)` : ''}`);
   }
 
-  async function placeAgree(group, { minLegs = MIN_SLIP_LEGS } = {}) {
+  async function placeAgree(group, { minLegs = MIN_SLIP_LEGS, short = false } = {}) {
     const bookable = (group || []).map((leg) => ({ ...leg, market: leg.market || leg.grade || '' }));
     if (typeof options.bookAgree === 'function') {
       const placed = await options.bookAgree(bookable);
@@ -2058,7 +2061,7 @@ export function createBanker(options = {}) {
       if (!good) continue;
       const fb = finalRead?.football?.ok
         ? { football: true, footballCode: finalRead.football.code }
-        : await footballFor(code, used, { minLegs, tag, read: finalRead?.footballRead || null });
+        : await footballFor(code, used, { minLegs, tag, read: finalRead?.footballRead || null, short });
       placed.push({
         code,
         ...fb,
@@ -2263,6 +2266,14 @@ export function createBanker(options = {}) {
     const confirmEmpty = fixtures.length > 0;
     const force = Boolean(opts.force);
     const key80 = slotKey(SURE80, 'daily', id);
+    const key100 = slotKey(SURE100, 'daily', id);
+    // Two strategies booking the same legs get the same SportyBet share code, and state.codes is keyed by code. Each
+    // strategy keeps only codes it owns, so a shared code can never show under the other strategy's name.
+    for (const [key, owner] of [[key80, SURE80], [key100, SURE100]]) {
+      const order = state.order[key] || [];
+      const own = order.filter((code) => state.codes[code]?.strategy === owner);
+      if (own.length !== order.length) { state.order[key] = own; save(); logOnce(`[codes] ${owner} ${id}: dropped ${order.length - own.length} code(s) owned by another strategy from its list`); }
+    }
     const live80 = liveRowsForKey(key80);
     const healthy80 = live80.filter((row) => row.seed || slipHasStarted(row, clock) || !hasUnavailableLeg(row, clock));
     // Lean day: an open SHORT code does not hold its legs or its rung, so a full code can replace it when the pool grows.
@@ -2294,12 +2305,33 @@ export function createBanker(options = {}) {
       for (const leg of row.legs || []) usage.set(leg.eventId, (usage.get(leg.eventId) || 0) + 1);
     }
     for (const [eventId, n] of usage) if (n >= SURE_MAX_CODES_PER_MATCH) logOnce(`[codes] ${SURE100}: ${eventId} already on ${n} 80% Sure codes`);
+    // S36 SHORT with exactly the legs of an S35 code is the same SportyBet code: it says so instead of booking a twin.
+    const own100 = (state.order[key100] || []).filter((code) => state.codes[code]?.strategy === SURE100);
+    if (own100.length !== (state.order[key100] || []).length) { state.order[key100] = own100; save(); }
+    const sameAsText = (row) => `Same legs as 80% Sure ${row.label || `Code ${row.rung || 1}`} (${row.code}): ${(row.legs || []).length} legs at ${Number(row.totalOdds || 0).toFixed(2)} total odds. It is one SHORT code, shown on S35.`;
+    const sigOf = (legs) => (legs || []).map((leg) => `${leg.eventId}|${leg.market || leg.grade || ''}`).sort().join(',');
+    const planned100 = sure100Group(result.legs, { usage, allowShort: true })[0];
+    const twin = planned100?.short ? liveRowsForKey(key80).find((row) => sigOf(row.legs) === sigOf(planned100.legs)) : null;
+    if (twin && !own100.length) {
+      state.empty[key100] = { sameAs: sameAsText(twin), at: new Date(clock).toISOString() };
+      save();
+      return;
+    }
+    if (state.empty[key100]?.sameAs && !twin) { delete state.empty[key100]; save(); }
     try {
       await commitLadder({
         strategy: SURE100,
         groupsOf: (order) => sure100Group(order, { usage, allowShort: true }),
         independent: true,
-        accept: (placed, group) => (placed.legs || []).length <= SURE_CODE_MAX_LEGS && (group?.short ? (placed.legs || []).length >= SURE_SHORT_MIN_LEGS : productOdds(placed.legs || []) >= SURE100_MIN_ACCEPT - 1e-9),
+        accept: (placed, group) => {
+          const owner = state.codes[placed.code];
+          if (owner && owner.strategy !== SURE100) {
+            state.empty[key100] = { sameAs: sameAsText(owner), at: new Date(clock).toISOString() };
+            save();
+            return false;
+          }
+          return (placed.legs || []).length <= SURE_CODE_MAX_LEGS && (group?.short ? (placed.legs || []).length >= SURE_SHORT_MIN_LEGS : productOdds(placed.legs || []) >= SURE100_MIN_ACCEPT - 1e-9);
+        },
         id,
         ranked: result.legs,
         emptyClosest: { match: strategyById(SURE100)?.name || SURE100, reason: `${short}; today’s pool does not reach about 100 total odds within 25 legs (a SHORT code needs at least ${SURE_SHORT_MIN_LEGS} qualifying legs), and it is not extended into tomorrow` },
