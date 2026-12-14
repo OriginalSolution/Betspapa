@@ -10,6 +10,7 @@ import { priceInRange } from './oddsRange.mjs';
 import { SCORE_MIN, scoreTip, scoredMarket } from './ntScore.mjs';
 import { teamUid } from './occurrence.mjs';
 import { isDc12 } from './dc12.mjs';
+import { ntBlockedReason, ntBoost, ntDcx2StrictReason } from './ntRules.mjs';
 import { labelFor } from './occurrence.mjs';
 import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
 import { STANDING_RULE, dcBacksLeader } from './standingsFilter.mjs';
@@ -1885,6 +1886,31 @@ export function nerdyScoreOf(event, tip, price) {
   return scoreTip({ market: tip.market, confidence: tip.confidence, odds: price, league: tip.league || event.tournament || event.league, country: event.country });
 }
 
+/** The league name the NerdyTips rules (server/ntRules.mjs) match on: NerdyTips' own name first, then the fixture's. */
+function ntRuleKey(event, tip, market) {
+  return { market, league: tip?.league || event?.tournament || event?.league || '', country: event?.country || '' };
+}
+
+/**
+ * Owner rules of 14 Dec 2026 (server/ntRules.mjs) for one candidate leg: the hard exclusions (items 1-3) and the stricter
+ * dc-x2 1.20-1.29 bar (item 4). Returns the reason, or '' when the leg may stay. 'confidence' is NerdyTips 0-10.
+ */
+export function ntOwnerRuleReason(event, tip, market, confidence, price) {
+  const blocked = ntBlockedReason(ntRuleKey(event, tip, market));
+  if (blocked) return blocked;
+  const odds = Number(price);
+  if (odds > 1.01 && market === 'dc-x2' && scoredMarket(market)) {
+    const scored = nerdyScoreOf(event, { market, confidence, league: tip?.league }, odds);
+    return ntDcx2StrictReason({ market, price: odds, expected: scored?.p, confidence });
+  }
+  return '';
+}
+
+/** Item 5 ranking boost for a leg (0 or ntRules NT_BOOST); added to the ranking score only, after every filter has passed. */
+function ntBoostFor(event, tip, market) {
+  return ntBoost(ntRuleKey(event, tip, market));
+}
+
 export function nerdySkipReason(event, tip, priceOf, now = 0) {
   if (!tip) return 'no NerdyTips tip';
   const market = tip.market;
@@ -1893,6 +1919,8 @@ export function nerdySkipReason(event, tip, priceOf, now = 0) {
   if (now && kick && kick <= now + NT_KICK_MARGIN_MS) return 'kicks off within 15 minutes';
   const price = priceOn(event, market, priceOf);
   if (!(price > 1.05)) return 'no SportyBet Ghana price';
+  const ownerRule = ntOwnerRuleReason(event, tip, market, tip.confidence, price);
+  if (ownerRule) return ownerRule;
   if (!scoredMarket(market)) return 'no history for this market';
   const scored = nerdyScoreOf(event, tip, price);
   if (!scored) return 'no history for this market';
@@ -1912,7 +1940,7 @@ export function pickNerdyTips(event, _indexes, _cutMs, priceOf, options = {}) {
     reason: `NerdyTips best tip “${tip.tip}”, confidence ${tip.confidence}/10. History index: ${Math.round(scored.p * 100)}% expected hit rate, from ${basis}.`,
   });
   pick.free = true;
-  pick.score = scored.p;
+  pick.score = Math.min(1, scored.p + ntBoostFor(event, tip, tip.market));
   pick.roiPrior = scored.roi;
   return pick;
 }
@@ -1934,7 +1962,7 @@ export function nerdyCappedSkipReason(event, tip, priceOf, now = 0) {
   const price = priceOn(event, tip.market, priceOf);
   if (!(price > 1.01)) return 'no SportyBet Ghana price';
   if (price > NT_CAPPED_MAX_ODDS + 1e-9) return `priced ${price.toFixed(2)}, over ${NT_CAPPED_MAX_ODDS.toFixed(2)}`;
-  return '';
+  return ntOwnerRuleReason(event, tip, tip.market, tip.confidence, price);
 }
 
 function pickNerdyCapped(strategy) {
@@ -1961,15 +1989,18 @@ function pickNerdyCapped(strategy) {
  * is read from the other All Matches columns (1X2, Total Goals, BTTS) by NerdyTips trust. A match whose best tip is not a
  * bookable market at all stays out, as everywhere in the family.
  */
-function ntTipAllowed(event, market) {
-  return Boolean(market) && !isDc12(market) && market !== 'draw' && sideAllowed(market, event.hpos, event.apos).keep;
+function ntTipAllowed(event, market, tip = null, confidence = 0, priceOf = null) {
+  if (!market || isDc12(market) || market === 'draw' || !sideAllowed(market, event.hpos, event.apos).keep) return false;
+  // Owner rules of 14 Dec 2026 (server/ntRules.mjs): a ruled-out best tip falls to the next best tip, like the rules above.
+  const price = typeof priceOf === 'function' ? priceOn(event, market, priceOf) : 0;
+  return !ntOwnerRuleReason(event, tip, market, confidence, price);
 }
 
-export function nerdyUsableTip(event, tip) {
+export function nerdyUsableTip(event, tip, priceOf = null) {
   if (!tip || !tip.market) return null;
-  if (ntTipAllowed(event, tip.market)) return tip;
+  if (ntTipAllowed(event, tip.market, tip, tip.confidence, priceOf)) return tip;
   const others = Object.values(tip.cols || {})
-    .filter((col) => col?.market && col.market !== tip.market && ntTipAllowed(event, col.market))
+    .filter((col) => col?.market && col.market !== tip.market && ntTipAllowed(event, col.market, tip, col.trust, priceOf))
     .sort((a, b) => Number(b.trust) - Number(a.trust));
   const best = others[0];
   if (!best) return null;
@@ -1978,6 +2009,8 @@ export function nerdyUsableTip(event, tip) {
 
 function nerdyUnusableWhy(event, tip) {
   if (!tip?.market) return 'NerdyTips tip is not a bookable market';
+  const blocked = ntBlockedReason(ntRuleKey(event, tip, tip.market));
+  if (blocked) return blocked + ' and no other tip is usable';
   if (isDc12(tip.market)) return 'best tip is Double chance 12 and no other tip is usable';
   const side = sideAllowed(tip.market, event.hpos, event.apos);
   return side.keep ? 'no usable tip' : `best tip backs the weaker side (${side.reason}) and no other tip is usable`;
@@ -1992,7 +2025,7 @@ function nerdyRating(event, tip, price) {
 
 export function nerdyBestSkipReason(event, rawTip, priceOf, now = 0) {
   if (!rawTip) return 'no NerdyTips tip';
-  const tip = nerdyUsableTip(event, rawTip);
+  const tip = nerdyUsableTip(event, rawTip, priceOf);
   if (!tip) return nerdyUnusableWhy(event, rawTip);
   const kick = kickMsOf(event);
   if (now && kick && kick <= now + NT_KICK_MARGIN_MS) return 'kicks off within 15 minutes';
@@ -2005,7 +2038,7 @@ export function nerdyBestSkipReason(event, rawTip, priceOf, now = 0) {
 function pickNerdyBest(event, _indexes, _cutMs, priceOf, options = {}) {
   const raw = options?.nerdy?.tips?.get?.(event.eventId);
   if (nerdyBestSkipReason(event, raw, priceOf, options?.nerdy?.now || 0)) return null;
-  const tip = nerdyUsableTip(event, raw);
+  const tip = nerdyUsableTip(event, raw, priceOf);
   const price = priceOn(event, tip.market, priceOf);
   const rating = nerdyRating(event, tip, price);
   const pick = pickShape(event, tip.market, {
@@ -2015,7 +2048,7 @@ function pickNerdyBest(event, _indexes, _cutMs, priceOf, options = {}) {
   });
   pick.free = true;
   pick.freeCap = NT_BEST_MAX_ODDS;
-  pick.score = rating.p;
+  pick.score = rating.p ? Math.min(1, rating.p + ntBoostFor(event, tip, tip.market)) : 0;
   pick.roiPrior = rating.roi;
   return pick;
 }
@@ -2023,7 +2056,7 @@ function pickNerdyBest(event, _indexes, _cutMs, priceOf, options = {}) {
 export function nerdyMarketSkipReason(strategy, event, rawTip, priceOf, now = 0) {
   if (!rawTip) return 'no NerdyTips tip';
   const group = NT_MARKET_BY_ID.get(strategy);
-  const tip = nerdyUsableTip(event, rawTip);
+  const tip = nerdyUsableTip(event, rawTip, priceOf);
   if (!tip) return nerdyUnusableWhy(event, rawTip);
   if (!group.markets.includes(tip.market)) return 'another market';
   const kick = kickMsOf(event);
@@ -2037,7 +2070,7 @@ function pickNerdyMarket(strategy) {
   return (event, _indexes, _cutMs, priceOf, options = {}) => {
     const raw = options?.nerdy?.tips?.get?.(event.eventId);
     if (nerdyMarketSkipReason(strategy, event, raw, priceOf, options?.nerdy?.now || 0)) return null;
-    const tip = nerdyUsableTip(event, raw);
+    const tip = nerdyUsableTip(event, raw, priceOf);
     const price = priceOn(event, tip.market, priceOf);
     const rating = nerdyRating(event, tip, price);
     const pick = pickShape(event, tip.market, {
@@ -2046,7 +2079,7 @@ function pickNerdyMarket(strategy) {
       reason: `NerdyTips ${tip.nextBest ? 'next best tip' : 'best tip'} “${tip.tip}”, confidence ${tip.confidence}/10${rating.p ? `, league-index rating ${Math.round(rating.p * 100)}%` : ''}.`,
     });
     pick.free = true;
-    pick.score = rating.p;
+    pick.score = rating.p ? Math.min(1, rating.p + ntBoostFor(event, tip, tip.market)) : 0;
     pick.roiPrior = rating.roi;
     return pick;
   };
@@ -2093,6 +2126,7 @@ export function nerdyComboPicks(events, indexes, { now = 0, priceOf, nerdy } = {
       if (!market || (combo.markets && !combo.markets.includes(market))) continue;
       const price = priceOn(event, market, priceOf);
       if (!(price > 1.01) || price > NT_CAPPED_MAX_ODDS + 1e-9) continue;
+      if (ntOwnerRuleReason(event, tip, market, Number(col.trust), price)) continue;
       const pick = pickShape(event, market, {
         strategy: NT_COMBO_STRATEGY,
         confidence: Math.max(0, Math.min(1, Number(col.trust) / 10)),
