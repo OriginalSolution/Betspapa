@@ -1112,7 +1112,7 @@ export function createBanker(options = {}) {
       }
       return [];
     }
-    if (plan.unchanged && !stripped && !force) return [];
+    if (plan.unchanged && !stripped && (!force || ntReplan)) return [];
     const placedAll = [];
     for (const group of plan.groups) {
       try {
@@ -1233,7 +1233,7 @@ export function createBanker(options = {}) {
       const shrunk = poolSize < (Number(row.poolSize) || 0);
       const bad = hasBadLeg(row);
       if (!target) { if (shrunk && !bad) keep.set(rung, row); else dropped.push(row); continue; }
-      if (!force && (sig(target) === sig(row.legs) || sig(target) === row.targetSig)) { keep.set(rung, row); continue; }
+      if ((!force || ntReplan) && (sig(target) === sig(row.legs) || sig(target) === row.targetSig)) { keep.set(rung, row); continue; }
       if (!force && shrunk && !bad) { keep.set(rung, row); continue; }
       dropped.push(row);
     }
@@ -2345,6 +2345,8 @@ export function createBanker(options = {}) {
 
   /** The last NerdyTips 50 pass: which day, how many tips matched a fixture, and whether it was forced (see NT_RULES_REBOOK_STAMP). */
   let lastNtPass = null;
+  /** True while the NerdyTips rules re-book pass runs: force bypasses the stable day, but a code whose legs already match the target is kept (so a retry after a rate-limited booking only re-books what is still wrong). */
+  let ntReplan = false;
 
   async function ensureExtraStrategies(day, opts = {}) {
     if (!bookEnabled || !request) return;
@@ -2781,22 +2783,33 @@ export function createBanker(options = {}) {
           save();
         }
       }
-      // One-shot (owner rules of 14 Dec 2026, server/ntRules.mjs): re-book today's unstarted NerdyTips-family codes through the
-      // normal booking path with force, so they follow the new rules. Runs once per stamp, only before the 21:00 GMT day roll,
-      // and only counts as done when the pass really matched NerdyTips tips to fixtures (an empty board after a restart retries).
-      if (bookEnabled && request && state.ntRulesRebookStamp !== NT_RULES_REBOOK_STAMP && !dueDaily(clock)) {
-        const today = isoDay(clock);
+      // Owner rules of 14 Dec 2026 (server/ntRules.mjs): re-book today's unstarted NerdyTips-family codes through the normal
+      // booking path. NerdyTips codes are one-per-day (stable), so this passes force, which bypasses the stable day; ntReplan keeps
+      // every code whose legs already match, so each pass only re-books what is still wrong. SportyBet rate-limits the share
+      // booking (a code can fail with "did not return a code"), so the pass is repeated every 6 minutes, up to 6 passes, and only
+      // before the 20:45 GMT NerdyTips booking window. Passes that matched no NerdyTips tips (empty board after a restart) do not count.
+      const ntRebook = state.ntRulesRebook && state.ntRulesRebook.stamp === NT_RULES_REBOOK_STAMP ? state.ntRulesRebook : { stamp: NT_RULES_REBOOK_STAMP, runs: 0, lastAt: 0, day: '' };
+      const todayGmt = isoDay(clock);
+      if (ntRebook.day !== todayGmt && ntRebook.stamp === NT_RULES_REBOOK_STAMP && ntRebook.day) ntRebook.runs = 6;
+      const beforeWindow = !dueDaily(clock) && (clock % 86_400_000) < (20 * 60 + 45) * 60_000;
+      if (bookEnabled && request && ntRebook.runs < 6 && beforeWindow && clock - ntRebook.lastAt >= 6 * 60_000) {
         try {
           lastNtPass = null;
-          await queuedExtraStrategies(today, { force: true, ntOnly: true });
-          if (lastNtPass && lastNtPass.day === today && lastNtPass.force && lastNtPass.matched > 0) {
-            state.ntRulesRebookStamp = NT_RULES_REBOOK_STAMP;
-            save();
-            log.info?.(`[codes] nerdytips family re-booked for ${today} under the 14 Dec owner rules (${lastNtPass.matched} tips matched)`);
+          ntReplan = true;
+          ntRebook.lastAt = clock;
+          await queuedExtraStrategies(todayGmt, { force: true, ntOnly: true });
+          if (lastNtPass && lastNtPass.day === todayGmt && lastNtPass.force && lastNtPass.matched > 0) {
+            ntRebook.runs += 1;
+            ntRebook.day = todayGmt;
+            log.info?.(`[codes] nerdytips family re-book pass ${ntRebook.runs}/6 for ${todayGmt} under the 14 Dec owner rules (${lastNtPass.matched} tips matched)`);
           }
         } catch (error) {
           log.error?.(`[codes] nerdytips rules re-book: ${error instanceof Error ? error.message : error}`);
+        } finally {
+          ntReplan = false;
         }
+        state.ntRulesRebook = ntRebook;
+        save();
       }
       const week = dueWeek(clock);
       if (week) {
