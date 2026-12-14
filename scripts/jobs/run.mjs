@@ -208,7 +208,7 @@ async function watchdog() {
 }
 
 async function weekly() {
-  const out = await child(['scripts/learn.mjs', 'weekly'], { timeoutMs: 10 * 60_000 });
+  const out = await child(['scripts/learn.mjs', 'weekly'], { timeoutMs: 45 * 60_000 });
   if (out.code !== 0) return { status: 'fail', summary: 'learn.mjs weekly exited ' + out.code + ': ' + out.stderr.trim().slice(-300) };
   const lines = out.stdout.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
   return { status: 'ok', summary: 'review written to learn/reviews (suggestions only, no rule changed): ' + lines.slice(0, 2).join(' ').slice(0, 300) };
