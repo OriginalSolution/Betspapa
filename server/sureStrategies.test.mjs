@@ -132,6 +132,18 @@ test('80% Sure codes close at 25 total odds, at most 25 legs, no padding', () =>
   }
   assert.deepEqual(groups.map((group) => group.label), ['Code 1', 'Code 2']);
   assert.equal(sure80Groups(legs(10)).length, 0);
+  // Lean day: allowShort books every qualifier as one SHORT code (at least 2), never padded; full codes win when possible.
+  const lean = sure80Groups(legs(10), { allowShort: true });
+  assert.equal(lean.length, 1);
+  assert.equal(lean[0].short, true);
+  assert.equal(lean[0].label, 'Code 1 · SHORT');
+  assert.equal(lean[0].legs.length, 10);
+  assert.equal(sure80Groups(legs(1), { allowShort: true }).length, 0);
+  assert.equal(sure80Groups(legs(2), { allowShort: true })[0].legs.length, 2);
+  assert.ok(!sure80Groups(legs(40), { allowShort: true }).some((group) => group.short));
+  // A leftover after full codes is not a SHORT code.
+  assert.equal(sure80Groups(legs(18), { allowShort: true }).length, 1);
+  assert.ok(!sure80Groups(legs(18), { allowShort: true })[0].short);
   const more = sure80Groups(legs(40), { exclude: new Set(groups[0].legs.map((leg) => leg.eventId)), firstRung: 3 });
   assert.equal(more[0].rung, 3);
   assert.ok(!more[0].legs.some((leg) => groups[0].legs.includes(leg)));
@@ -141,6 +153,12 @@ test('100-odds Sure stops near 100, and skips a short pool', () => {
   const [group] = sure100Group(legs(30));
   assert.ok(productOf(group.legs) >= 95 && productOf(group.legs) < 125);
   assert.equal(sure100Group(legs(12)).length, 0);
+  const lean = sure100Group(legs(12), { allowShort: true });
+  assert.equal(lean.length, 1);
+  assert.equal(lean[0].short, true);
+  assert.equal(lean[0].legs.length, 12);
+  assert.equal(sure100Group(legs(1), { allowShort: true }).length, 0);
+  assert.ok(!sure100Group(legs(30), { allowShort: true })[0].short);
   const usage = new Map([['sr:match:100', 2]]);
   const [again] = sure100Group(legs(30), { usage });
   assert.ok(!again.legs.some((leg) => leg.eventId === 'sr:match:100'));

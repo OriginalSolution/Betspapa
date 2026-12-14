@@ -86,7 +86,7 @@ import { toSelection } from './selection.mjs';
 import { bookBody, bookShare, readCode, readDesk, sameSelections, selectionKey } from './bankerRead.mjs';
 import { assemble, priceStillOk, productOdds, unstartedLegOutsideBand } from './bankerRules.mjs';
 import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
-import { SURE80, SURE100, SURE_STRATEGIES, SURE_CODE_MIN_TOTAL, SURE_CODE_MAX_LEGS, SURE100_MIN_ACCEPT, SURE_MAX_CODES_PER_MATCH, pickSureDay, sure80Groups, sure100Group, sureSkipWhy } from './sureStrategies.mjs';
+import { SURE80, SURE100, SURE_STRATEGIES, SURE_CODE_MIN_TOTAL, SURE_CODE_MAX_LEGS, SURE100_MIN_ACCEPT, SURE_MAX_CODES_PER_MATCH, SURE_SHORT_MIN_LEGS, pickSureDay, sure80Groups, sure100Group, sureSkipWhy } from './sureStrategies.mjs';
 import { ULTIMATE_STRATEGY, ULT_SLIP_MIN, ULT_SLIP_RUNG, selectPool, ultimateGroups, ultimateLabel } from './ultimate.mjs';
 import { createUltimateStore } from './ultimateStore.mjs';
 import { createSureHistoryStore, extraMatchesFor } from './sureHistory.mjs';
@@ -648,6 +648,14 @@ export function createBanker(options = {}) {
     if (riskyLegs) reasons.push(`${riskyLegs} borderline ${riskyLegs === 1 ? 'leg' : 'legs'} marked HIGH RISK`);
     const lost = legs.find((leg) => leg.gradeStatus === 'lost');
     const ultimate = row.strategy === ULTIMATE_STRATEGY;
+    const sureShort = row.short === true && SURE_STRATEGIES.includes(row.strategy);
+    if (sureShort) {
+      // S35/S36 lean day: the under-25 flag is replaced by the SHORT note (every qualifier, nothing padded).
+      reasons.length = 0;
+      const target = row.strategy === SURE100 ? 'about 100' : String(SURE_CODE_MIN_TOTAL);
+      reasons.push(`SHORT code: only ${legs.length} ${legs.length === 1 ? 'leg' : 'legs'} qualified (${Number(row.totalOdds || 0).toFixed(2)} total odds, below the ${target} target)`);
+      if (riskyLegs) reasons.push(`${riskyLegs} borderline ${riskyLegs === 1 ? 'leg' : 'legs'} marked HIGH RISK`);
+    }
     if (ultimate) {
       // Ultimate: the odds-under-25 flag does not apply; SHORT slips and Ra's flagged legs do.
       reasons.length = 0;
@@ -662,7 +670,7 @@ export function createBanker(options = {}) {
       tier: row.tier || '',
       rung: Number(row.rung) > 0 ? Number(row.rung) : undefined,
       label: ultimate ? ultimateLabel(row.rung, legs.length) : row.label || undefined,
-      short: ultimate && Number(row.rung) > ULT_SLIP_RUNG && legs.length < ULT_SLIP_MIN ? true : undefined,
+      short: sureShort || (ultimate && Number(row.rung) > ULT_SLIP_RUNG && legs.length < ULT_SLIP_MIN) ? true : undefined,
       legs: legs.map((leg) => publicLeg(leg, options.crestFor)),
       legCount: legs.length,
       totalOdds: row.totalOdds,
@@ -1187,6 +1195,7 @@ export function createBanker(options = {}) {
     const groups = groupsOf(order);
     if (!groups.length && !confirmEmpty) return [];
     const wanted = new Map(groups.map((group) => [group.rung, group.legs]));
+    const shortRungs = new Set(groups.filter((group) => group.short).map((group) => group.rung));
     const lockedRows = live.filter((row) => row.seed || slipHasStarted(row, clock));
     const openRows = live.filter((row) => !(row.seed || slipHasStarted(row, clock)));
     // A pass that finds nothing never removes a code that is already booked: an empty pass is usually a thin or stale
@@ -1211,7 +1220,13 @@ export function createBanker(options = {}) {
     for (const row of openRows) {
       const rung = Number(row.rung) || (row.legs || []).length;
       // Stable day: only a code with an unavailable unstarted leg is replaced; every other booked code stays.
-      if (stable) { if (hasUnavailableLeg(row, clock)) dropped.push(row); else keep.set(rung, row); continue; }
+      if (stable) {
+        // A SHORT S35/S36 code (lean day) is replaced when the pool now reaches a full code, or when more qualifiers joined it.
+        const want = wanted.get(rung);
+        const grown = row.short === true && want && (!shortRungs.has(rung) || want.length > (row.legs || []).length);
+        if (hasUnavailableLeg(row, clock) || grown) dropped.push(row); else keep.set(rung, row);
+        continue;
+      }
       const target = wanted.get(rung);
       // A pool that has shrunk since this code was booked (a thin board) must not replace live legs with fewer choices.
       const shrunk = poolSize < (Number(row.poolSize) || 0);
@@ -1236,9 +1251,11 @@ export function createBanker(options = {}) {
         if (previous) { keep.set(group.rung, previous); const at = dropped.indexOf(previous); if (at >= 0) dropped.splice(at, 1); }
         continue;
       }
+      // A tiny SHORT code (under the normal 5-leg minimum) is booked with its own small minimum.
+      const groupMin = group.short && group.legs.length < MIN_SLIP_LEGS ? Math.min(minLegs, SURE_SHORT_MIN_LEGS) : minLegs;
       let placed = [];
       try {
-        const out = await placeAgree(group.legs, { minLegs });
+        const out = await placeAgree(group.legs, { minLegs: groupMin });
         placed = Array.isArray(out) ? out : out ? [out] : [];
       } catch (error) {
         log.error?.(`[codes] ${strategy} rung ${group.rung}: ${error instanceof Error ? error.message : error}`);
@@ -1265,7 +1282,8 @@ export function createBanker(options = {}) {
         part: groups.findIndex((item) => item.rung === group.rung) + 1,
         rung: strategy === LADDER_STRATEGY || independent ? group.rung : undefined,
         label: group.label || undefined,
-        minLegs: minLegs !== MIN_SLIP_LEGS ? minLegs : undefined,
+        minLegs: groupMin !== MIN_SLIP_LEGS ? groupMin : undefined,
+        short: group.short ? true : undefined,
         targetSig: sig(group.legs),
         poolSize,
         frozen: false,
@@ -2247,19 +2265,23 @@ export function createBanker(options = {}) {
     const key80 = slotKey(SURE80, 'daily', id);
     const live80 = liveRowsForKey(key80);
     const healthy80 = live80.filter((row) => row.seed || slipHasStarted(row, clock) || !hasUnavailableLeg(row, clock));
-    const exclude = force ? new Set() : new Set(healthy80.flatMap((row) => (row.legs || []).map((leg) => leg.eventId)));
-    const firstRung = force ? 1 : Math.max(0, ...live80.map((row) => Number(row.rung) || 0)) + 1;
+    // Lean day: an open SHORT code does not hold its legs or its rung, so a full code can replace it when the pool grows.
+    const openShort = (row) => row.short === true && !row.seed && !slipHasStarted(row, clock);
+    const exclude = force ? new Set() : new Set(healthy80.filter((row) => !openShort(row)).flatMap((row) => (row.legs || []).map((leg) => leg.eventId)));
+    const firstRung = force ? 1 : Math.max(0, ...live80.filter((row) => !openShort(row)).map((row) => Number(row.rung) || 0)) + 1;
+    // A SHORT S35 code is only for a day with no full (or started) code; a leftover after full codes is not published.
+    const allowShort80 = !live80.some((row) => !openShort(row));
     const short = `${result.legs.length} legs qualified (${pool.toFixed(2)} combined odds)`;
     try {
       await commitLadder({
         strategy: SURE80,
-        groupsOf: (order) => sure80Groups(order, { exclude, firstRung }),
+        groupsOf: (order) => sure80Groups(order, { exclude, firstRung, allowShort: allowShort80 }),
         independent: true,
         addNew: true,
-        accept: (placed) => (placed.legs || []).length <= SURE_CODE_MAX_LEGS && productOdds(placed.legs || []) >= SURE_CODE_MIN_TOTAL - 1e-9,
+        accept: (placed, group) => (placed.legs || []).length <= SURE_CODE_MAX_LEGS && (group?.short ? (placed.legs || []).length >= SURE_SHORT_MIN_LEGS : productOdds(placed.legs || []) >= SURE_CODE_MIN_TOTAL - 1e-9),
         id,
         ranked: result.legs,
-        emptyClosest: { match: strategyById(SURE80)?.name || SURE80, reason: `${short}; no code reaches ${SURE_CODE_MIN_TOTAL} total odds without padding. Skipped: ${sureSkipWhy(result)}` },
+        emptyClosest: { match: strategyById(SURE80)?.name || SURE80, reason: `${short}; no code reaches ${SURE_CODE_MIN_TOTAL} total odds without padding, and a SHORT code needs at least ${SURE_SHORT_MIN_LEGS} qualifying legs. Skipped: ${sureSkipWhy(result)}` },
         force,
         confirmEmpty,
       });
@@ -2275,12 +2297,12 @@ export function createBanker(options = {}) {
     try {
       await commitLadder({
         strategy: SURE100,
-        groupsOf: (order) => sure100Group(order, { usage }),
+        groupsOf: (order) => sure100Group(order, { usage, allowShort: true }),
         independent: true,
-        accept: (placed) => (placed.legs || []).length <= SURE_CODE_MAX_LEGS && productOdds(placed.legs || []) >= SURE100_MIN_ACCEPT - 1e-9,
+        accept: (placed, group) => (placed.legs || []).length <= SURE_CODE_MAX_LEGS && (group?.short ? (placed.legs || []).length >= SURE_SHORT_MIN_LEGS : productOdds(placed.legs || []) >= SURE100_MIN_ACCEPT - 1e-9),
         id,
         ranked: result.legs,
-        emptyClosest: { match: strategyById(SURE100)?.name || SURE100, reason: `${short}; today’s pool does not reach about 100 total odds within 25 legs, and it is not extended into tomorrow` },
+        emptyClosest: { match: strategyById(SURE100)?.name || SURE100, reason: `${short}; today’s pool does not reach about 100 total odds within 25 legs (a SHORT code needs at least ${SURE_SHORT_MIN_LEGS} qualifying legs), and it is not extended into tomorrow` },
         force,
         confirmEmpty,
       });
@@ -2811,7 +2833,7 @@ export function createBanker(options = {}) {
       const today = board.strategies?.find((row) => row.id === sid)?.today || {};
       return {
         id: sid,
-        codes: (today.parts || []).map((part) => ({ code: part.code, link: part.link, legs: part.legCount, totalOdds: part.totalOdds, highRisk: Boolean(part.highRisk), footballCode: part.footballCode || '', footballLegs: part.footballLegs ?? null, status: part.status })),
+        codes: (today.parts || []).map((part) => ({ code: part.code, link: part.link, label: part.label || '', short: Boolean(part.short), legs: part.legCount, totalOdds: part.totalOdds, highRisk: Boolean(part.highRisk), footballCode: part.footballCode || '', footballLegs: part.footballLegs ?? null, status: part.status })),
         empty: today.empty || '',
       };
     });
