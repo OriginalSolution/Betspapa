@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { acquireLock, appendIncident, checkMaster, inBlackout, isDisabled, jobsText, jobsView, nerdyOneLegMisses, pushVerdict, recordRun } from './jobs.mjs';
+import { localAdminCookie, acquireLock, appendIncident, checkMaster, inBlackout, isDisabled, jobsText, jobsView, nerdyOneLegMisses, pushVerdict, recordRun } from './jobs.mjs';
+import { verifySession } from './adminAuth.mjs';
 import { TIP_MARKETS, refreshIndexGuarded } from './ntIndex.mjs';
 
 const TIP = Object.keys(TIP_MARKETS)[0];
@@ -104,4 +105,15 @@ test('refreshIndexGuarded keeps the previous model when a run folds in fewer tip
   const more = refreshIndexGuarded({ dataDir: dir, rows: many });
   assert.equal(more.kept, false);
   assert.ok(existsSync(join(dir, 'learn', 'ntScoreModel.meta.json')));
+});
+
+test('localAdminCookie signs a session the API accepts, and expires', () => {
+  const env = { ADMIN_PASSWORD_HASH: 'scrypt$abc$def' };
+  const now = Date.parse('2026-12-14T05:00:00Z');
+  const cookie = localAdminCookie('/nonexistent', env, now, 900);
+  assert.match(cookie, /^betspapa_admin=/);
+  const token = decodeURIComponent(cookie.split('=').slice(1).join('='));
+  assert.equal(verifySession(token, env.ADMIN_PASSWORD_HASH, now + 60_000), true);
+  assert.equal(verifySession(token, env.ADMIN_PASSWORD_HASH, now + 901_000), false);
+  assert.equal(localAdminCookie('/nonexistent', {}, now), null);
 });

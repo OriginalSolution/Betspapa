@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { JOBS, acquireLock, adminCookie, adminCredentials, appendIncident, checkMaster, inBlackout, isDisabled, jobsText, jobsView, nerdyOneLegMisses, pushVerdict, recordRun } from '../../server/jobs.mjs';
+import { JOBS, acquireLock, localAdminCookie, appendIncident, checkMaster, inBlackout, isDisabled, jobsText, jobsView, nerdyOneLegMisses, pushVerdict, recordRun } from '../../server/jobs.mjs';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DATA = process.env.ENGINE_DATA_DIR || '/opt/betspapa/data';
@@ -110,11 +110,11 @@ async function refreshIndex() {
 }
 
 async function sureHistory() {
-  const creds = adminCredentials();
-  if (!creds) return { status: 'fail', summary: 'no operator login in env.json' };
+  const cookie = localAdminCookie();
+  if (!cookie) return { status: 'fail', summary: 'no admin session secret in env.json' };
   const out = await child(['scripts/sure-history-push.mjs', '--from-disk'], {
     timeoutMs: 15 * 60_000,
-    env: { BETSPAPA_API: API, SURE_SOCKS: SOCKS, ADMIN_EMAIL: creds.email, ADMIN_PASSWORD: creds.password },
+    env: { BETSPAPA_API: API, SURE_SOCKS: SOCKS, ADMIN_COOKIE: cookie },
   });
   const res = lastJsonLine(out.stdout);
   if (!res) return { status: 'fail', summary: 'sure-history-push exited ' + out.code + ': ' + out.stderr.trim().slice(-300) };
@@ -179,14 +179,13 @@ async function qc() {
   let master = null;
   try { master = checkMaster(await getJson(API + '/api/engine', 60_000)); } catch (error) { problems.push('/api/engine: ' + (error?.message || error)); }
   if (master && (!master.fresh || master.missing.length)) {
-    const creds = adminCredentials();
-    const cookie = creds ? await adminCookie(API, creds).catch(() => null) : null;
+    const cookie = localAdminCookie();
     if (cookie) {
       const resp = await fetch(API + '/api/admin/cycle', { method: 'POST', headers: { Cookie: cookie }, signal: AbortSignal.timeout(10 * 60_000) }).catch((error) => ({ status: String(error?.message || error) }));
       fixes.push('ran the engine booking cycle (POST /api/admin/cycle: ' + resp.status + ')');
       await sleep(60_000);
       try { master = checkMaster(await getJson(API + '/api/engine', 60_000)); } catch { /* keep the first verdict */ }
-    } else problems.push('could not log in to run a booking cycle');
+    } else problems.push('no admin session secret, could not run a booking cycle');
   }
   if (master) {
     const final = minuteOfDay() >= 325; // from 05:25 GMT missing codes are a failure

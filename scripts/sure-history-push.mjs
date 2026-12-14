@@ -12,7 +12,8 @@
  *   node scripts/sure-history-push.mjs --from-disk     VPS mode (scripts/jobs/run.mjs sure-history): fixtures from the API's kept
  *                                                      catalogue ($ENGINE_DATA_DIR/fixtures-catalogue.json, no extra SportyBet call)
  *   SURE_SOCKS=socks5h://127.0.0.1:41080               retry Sportradar 403/429 through that SOCKS proxy (VPS: WARP, read-only use)
- *   ADMIN_EMAIL / ADMIN_PASSWORD                       operator login from the environment (the VPS job passes them from env.json)
+ *   ADMIN_COOKIE                                       ready operator session cookie (the VPS job signs a 15-min one, server/jobs.mjs)
+ *   ADMIN_EMAIL / ADMIN_PASSWORD                       operator login from the environment
  *
  * Fixtures come from SportyBet's public catalogue (loadUpcomingEvents, the same read the app uses). Youth,
  * reserve, women's, SRL and amateur fixtures are skipped first (sureFilterReason), so their teams are not fetched.
@@ -87,6 +88,7 @@ async function authHeaders() {
   for (const name of ['SURE_HISTORY_TOKEN', 'ULTIMATE_POOL_TOKEN', 'ENGINE_RUN_TOKEN']) {
     if ((process.env[name] || '').length >= 16) return { Authorization: `Bearer ${process.env[name]}` };
   }
+  if (process.env.ADMIN_COOKIE) return { Cookie: process.env.ADMIN_COOKIE };
   let email = process.env.ADMIN_EMAIL || '';
   let password = process.env.ADMIN_PASSWORD || '';
   if (!email || !password) try {

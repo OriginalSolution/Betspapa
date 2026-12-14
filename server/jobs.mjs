@@ -11,6 +11,7 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
+import { COOKIE, sessionMaterial, signSession } from './adminAuth.mjs';
 
 /** Job catalogue: schedule text is informational (the VPS crontab is the source of truth, scripts/jobs/install-cron.sh). */
 export const JOBS = {
@@ -223,26 +224,16 @@ export function socksFetch(socks, fetchImpl = fetch) {
   };
 }
 
-/** Only the two operator login keys are taken from env.json; nothing else is read or printed. */
-export function adminCredentials(file = '/opt/betspapa/env.json', env = process.env) {
-  if (env.ADMIN_EMAIL && env.ADMIN_PASSWORD) return { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD };
-  const all = readJson(file, null);
-  if (!all?.ADMIN_EMAIL || !all?.ADMIN_PASSWORD) return null;
-  return { email: all.ADMIN_EMAIL, password: all.ADMIN_PASSWORD };
-}
-
-/** POST /admin/login and return the session Cookie header, or null. */
-export async function adminCookie(api, creds, fetchImpl = fetch) {
-  if (!creds) return null;
-  const response = await fetchImpl(api + '/admin/login', {
-    method: 'POST',
-    redirect: 'manual',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ email: creds.email, password: creds.password }),
-    signal: AbortSignal.timeout(30_000),
-  });
-  const cookies = (response.headers.getSetCookie?.() || []).map((line) => line.split(';')[0]).filter((line) => line.startsWith('betspapa_admin'));
-  return cookies.length ? cookies.join('; ') : null;
+/**
+ * A short-lived operator session for the jobs on the server itself, signed with the API's own session secret
+ * (ADMIN_PASSWORD_HASH, else ADMIN_PASSWORD, read from env.json, which only root can read). No login round trip,
+ * no password needed, nothing printed. Returns the Cookie header value, or null when no secret is set.
+ */
+export function localAdminCookie(file = '/opt/betspapa/env.json', env = process.env, now = Date.now(), maxAgeSeconds = 900) {
+  const source = env.ADMIN_PASSWORD_HASH || env.ADMIN_PASSWORD ? env : readJson(file, {}) || {};
+  const secret = sessionMaterial(source);
+  if (!secret) return null;
+  return COOKIE + '=' + encodeURIComponent(signSession(secret, now, maxAgeSeconds));
 }
 
 /** New code rows in results.jsonl that a NerdyTips-family code lost by exactly one leg (not only bad luck). */
