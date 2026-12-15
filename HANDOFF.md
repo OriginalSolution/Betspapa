@@ -786,6 +786,8 @@ Owner's ask (11 Dec): "learn from the busts and wins and adjust our strategies",
 
 Tests: `server/ntTableRules.test.mjs`.
 
+**Re-book bug found and fixed on 15 Dec 2026 (about 05:00 GMT).** Booked NerdyTips legs are stored without their `free` flag, so the packed re-check (`bookPackedDaily`) judged them on the normal per-market odds bands and stripped valid legs on the forced re-book: S28 A60UY9 (29 legs) became FC2T7T (11), S31-S33 A444M8 (28) became F4WKQ7 (14), plus S39. The first #344 re-book pass at 04:56 GMT did this. Fix: for NT_FAMILY live legs the re-check treats a leg without `free` as free (only a price of 1.01 or less is removed), and the rule strip still applies.
+
 ## 6. Owner standing rules
 
 These rules apply to **picks, trends, slips, and every Codes strategy except the NerdyTips family (S28–S34) and 80% Sure / 100-odds Sure (S35–S36, own rules in §5.6)**. For S28–S34 the owner’s only standing rule is the top-5 v top-5 / bottom-3 v bottom-3 exclusion; everything else in that family comes from the league-index research in §5.4. He will say when to add other standing rules to those codes.

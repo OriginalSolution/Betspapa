@@ -1076,7 +1076,14 @@ export function createBanker(options = {}) {
     const cleanedLive = live.map((row) => {
       if (row.seed || slipHasStarted(row, clock)) return row;
       const source = strategy === 'under25' ? under25OpenLegs(row, clock) : (row.legs || []);
-      const recheck = filterCodesLegs(source, { catalogue: tables, minFloor, maxCap, histories, now: clock });
+      // Booked NerdyTips legs are stored without their `free` flag, so the re-check judged them on the normal per-market
+      // bands and stripped valid legs (15 Dec 2026: S28 A60UY9 lost 16 legs on the table-rules re-book). Judge them as free legs.
+      const checked = NT_FAMILY.includes(strategy) ? source.map((leg) => (leg && leg.free === true ? leg : { ...leg, free: true })) : source;
+      const recheckRaw = filterCodesLegs(checked, { catalogue: tables, minFloor, maxCap, histories, now: clock });
+      const droppedKeys = new Set((recheckRaw.oddsDropped || []).map((leg) => `${leg?.eventId}|${leg?.market || leg?.grade || ''}`));
+      const recheck = NT_FAMILY.includes(strategy)
+        ? { ...recheckRaw, oddsDropped: source.filter((leg) => droppedKeys.has(`${leg?.eventId}|${leg?.market || leg?.grade || ''}`)) }
+        : recheckRaw;
       // A booked NerdyTips slip is not re-judged on table or form data that a thin or rate-limited board may lack;
       // its legs passed every rule when it was booked. Only a leg whose own price left the band is removed.
       const legs = NT_FAMILY.includes(strategy)
