@@ -25,7 +25,7 @@ function fixture(i, odds = {}, over = {}) {
   return {
     eventId: `sr:match:${9000 + i}`, home: `Club ${NAMES[i]}`, away: `Visitors ${NAMES[i]}`, homeId: `sr:competitor:${100 + i}`, awayId: `sr:competitor:${300 + i}`,
     tournament: 'Primeira Liga', country: 'Portugal', kickoff: KICK, kickMs: KICK_MS, hpos: 6, apos: 14, tableN: 18,
-    odds: { home: 1.4, away: 3, 'dc-1x': 1.2, 'dc-x2': 1.5, 'dc-12': 1.18, 'over-15': 1.3, 'over-25': 1.8, 'btts-yes': 1.7, ...odds }, ...over,
+    odds: { home: 1.4, away: 3, 'dc-1x': 1.2, 'dc-x2': 1.5, 'dc-12': 1.18, 'over-15': 1.25, 'over-25': 1.4, 'btts-yes': 1.35, '1up-home': 1.22, '1up-away': 1.25, 'dc1up-1x': 1.22, 'dc1up-x2': 1.24, ...odds }, ...over,
   };
 }
 
@@ -62,7 +62,7 @@ test('Best ≤1.45 keeps only tips priced 1.45 or less, ranks by rating then con
   const board = [
     fixture(0, { home: 1.2 }), // 8/10 home, rated 0.80
     fixture(1, { home: 1.44 }),
-    fixture(2, { home: 1.46 }), // over the cap
+    fixture(2, { home: 1.46, '1up-home': 1.4 }), // 1UP at 1.40 is over the 1.31 cap
     fixture(3, { 'over-15': 1.25 }), // over15 rated 0.78
     fixture(4, { 'dc-1x': 1.3 }), // DC 1X backs the home side, which is higher (6 v 14): allowed
     fixture(5, { 'dc-x2': 1.3 }), // DC X2 backs the weaker away side: ruled out
@@ -79,12 +79,12 @@ test('Best ≤1.45 keeps only tips priced 1.45 or less, ranks by rating then con
   const ids = out.picks.map((pick) => pick.eventId);
   assert.deepEqual(ids, [board[1].eventId, board[0].eventId, board[3].eventId, board[4].eventId]);
   const why = (eventId) => out.skipped.find((row) => row.event.eventId === eventId)?.reason;
-  assert.match(why(board[2].eventId), /over 1\.45/);
+  assert.match(why(board[2].eventId), /under 1\.31/);
   assert.match(why(board[5].eventId), /weaker side/);
   assert.match(why(board[6].eventId), /within 15 minutes/);
   assert.equal(why(board[7].eventId) || why(board[8].eventId) || '', '');
   assert.equal(out.dropped.length >= 2 || ids.length === 4, true);
-  assert.equal(out.picks.every((pick) => pick.odds <= 1.45 + 1e-9 && pick.free === true), true);
+  assert.equal(out.picks.every((pick) => pick.odds < 1.31 && pick.free !== true), true);
 });
 
 test('Double chance 12 is never booked: the next best column tip for the match is used instead', () => {
@@ -104,21 +104,22 @@ test('Double chance 12 is never booked: the next best column tip for the match i
   assert.equal(run('nerdym-dc', [event], [[event.eventId, dc12]]).picks.length, 0);
 });
 
-test('a by-market card takes only its own market, with no odds filter, and ranks by rating then confidence', () => {
+test('a by-market card takes only its own market, keeps the standing band, and ranks by rating then confidence', () => {
   const board = [
-    fixture(0, { home: 2.6 }), fixture(1, { home: 1.2 }), fixture(2, { home: 1.5 }),
-    fixture(3, { 'over-15': 1.3 }), fixture(4, { 'dc-1x': 1.2 }), fixture(5, { 'dc-x2': 1.5 }),
+    fixture(0, { home: 2.6, '1up-home': 1.4 }), fixture(1, { home: 1.2, '1up-home': 1.2 }), fixture(2, { home: 1.5, '1up-home': 1.28 }),
+    fixture(3, { 'over-15': 1.25 }), fixture(4, { 'dc-1x': 1.2 }), fixture(5, { 'dc-x2': 1.5 }),
   ];
   const tips = [
     [board[0].eventId, tip('home', 6)], [board[1].eventId, tip('home', 9)], [board[2].eventId, tip('home', 7)],
     [board[3].eventId, tip('over15', 9)], [board[4].eventId, tip('dc-1x', 9)], [board[5].eventId, tip('dc-x2', 9)],
   ];
   const home = run('nerdym-home', board, tips);
-  assert.deepEqual(home.picks.map((pick) => pick.eventId), [board[1].eventId, board[2].eventId, board[0].eventId]);
-  assert.equal(home.picks.find((pick) => pick.eventId === board[0].eventId).odds, 2.6);
+  assert.deepEqual(home.picks.map((pick) => pick.eventId), [board[1].eventId, board[2].eventId]);
+  assert.equal(home.picks[0].market, '1up-home');
+  assert.equal(home.picks.find((pick) => pick.eventId === board[1].eventId).odds, 1.2);
   assert.deepEqual(run('nerdym-over15', board, tips).picks.map((pick) => pick.eventId), [board[3].eventId]);
   // 1X and X2 are one card; X2 backs the weaker (away) side and is ruled out, 1X stays.
-  assert.deepEqual(run('nerdym-dc', board, tips).picks.map((pick) => pick.market), ['dc-1x']);
+  assert.deepEqual(run('nerdym-dc', board, tips).picks.map((pick) => pick.market), ['dc1up-1x']);
   assert.equal(run('nerdym-btts', board, tips).picks.length, 0);
 });
 
@@ -156,9 +157,9 @@ test('the nightly pass books Best ≤1.45 lowest to highest and one code per mar
   // 7 home tips (odds 1.40-1.46 after the first rows), 5 over15 tips, 3 btts tips, 1 pure dc-12 tip with no other column.
   const board = [];
   const plan = [];
-  [1.44, 1.2, 1.4, 1.3, 1.25, 1.35, 1.6].forEach((price, k) => { board.push(fixture(board.length, { home: price })); plan.push(['home', 9 - (k % 3)]); });
-  [1.1, 1.3, 1.15, 1.22, 1.28].forEach((price) => { board.push(fixture(board.length, { 'over-15': price })); plan.push(['over15', 8]); });
-  [1.7, 1.8, 1.9].forEach((price) => { board.push(fixture(board.length, { 'btts-yes': price })); plan.push(['btts', 7]); });
+  [1.22, 1.24, 1.26, 1.28, 1.2, 1.3, 1.4].forEach((price, k) => { board.push(fixture(board.length, { home: 1.5, '1up-home': price })); plan.push(['home', 9 - (k % 3)]); });
+  [1.22, 1.24, 1.26, 1.28, 1.3].forEach((price) => { board.push(fixture(board.length, { 'over-15': price })); plan.push(['over15', 8]); });
+  [1.4, 1.42, 1.44].forEach((price) => { board.push(fixture(board.length, { 'btts-yes': price })); plan.push(['btts', 7]); });
   board.push(fixture(board.length, { 'dc-12': 1.2 })); plan.push(['dc-12', 10]);
   const booked = [];
   const engine = createBanker({
@@ -184,12 +185,12 @@ test('the nightly pass books Best ≤1.45 lowest to highest and one code per mar
   const odds = best.parts[0].legs.map((leg) => leg.odds);
   assert.deepEqual([...odds].sort((a, b) => a - b), odds, 'listed from the lowest to the highest odds');
   assert.equal(Math.max(...odds) <= 1.45, true);
-  assert.equal(best.parts[0].legCount, 11); // 6 home at 1.45 or less + 5 over15; the 1.60 home and the btts tips are out
+  assert.equal(best.parts[0].legCount, 14); // 6 home 1UP under 1.31 + 5 over 1.5 + 3 BTTS; the 1.40 1UP is out
   assert.ok(best.parts[0].code && best.parts[0].footballCode);
 
   const home = slot('nerdym-home');
   assert.equal(home.parts.length, 1);
-  assert.equal(home.parts[0].legCount, 7, 'no odds filter: the 1.60 home tip is on the Home win card');
+  assert.equal(home.parts[0].legCount, 6, 'the 1.40 1UP is over 1.31 and stays off the Home win card');
   const over15 = slot('nerdym-over15');
   assert.equal(over15.parts.length, 1);
   assert.equal(over15.parts[0].legCount, 5);

@@ -73,6 +73,10 @@ const ODDS_KEYS = {
   'away-over25': 'away-over-25',
   '2up-home': '2up-home',
   '2up-away': '2up-away',
+  '1up-home': '1up-home',
+  '1up-away': '1up-away',
+  'dc1up-1x': 'dc1up-1x',
+  'dc1up-x2': 'dc1up-x2',
 };
 
 export function oddsKeyFor(market) {

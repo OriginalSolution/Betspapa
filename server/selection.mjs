@@ -49,6 +49,10 @@ export const SELECTIONS = {
   'away-under25': { marketId: '20', outcomeId: '13', specifier: 'total=2.5' },
   '2up-home': { marketId: '60100', outcomeId: '1', specifier: null },
   '2up-away': { marketId: '60100', outcomeId: '3', specifier: null },
+  '1up-home': { marketId: '60200', outcomeId: '1', specifier: null },
+  '1up-away': { marketId: '60200', outcomeId: '3', specifier: null },
+  'dc1up-1x': { marketId: '60110', outcomeId: '9', specifier: null },
+  'dc1up-x2': { marketId: '60110', outcomeId: '11', specifier: null },
 };
 
 const EVENT_ID = /^sr:match:\d+$/;

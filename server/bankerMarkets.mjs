@@ -135,6 +135,12 @@ export function marketLabel(marketId, desc, side, specifier = '') {
   const line = String(specifier || '');
   if (id === '60100') return `${who} 2UP`.trim();
   if (id === '60200') return `${who} 1UP`.trim();
+  if (id === '60110') {
+    const text = String(desc || '').toLowerCase();
+    if (text.includes('draw or away') || text.includes('away or draw')) return 'Draw or Away 1UP';
+    if (text.includes('home or away') || text.includes('away or home')) return 'Home or Away 1UP';
+    return 'Home or Draw 1UP';
+  }
   if (id === '18' && line.includes('1.5')) return 'Over 1.5';
   if (id === '18' && line.includes('4.5')) return String(desc || '').toLowerCase().startsWith('under') ? 'Under 4.5' : 'Over 4.5';
   if (id === '18') return 'Over 2.5';
@@ -165,6 +171,11 @@ export function gradeKey(marketId, side, specifier = '', desc = '') {
   const under = text.includes('under');
   if (id === '60100') return side === 'A' ? '2up-away' : '2up-home';
   if (id === '60200') return side === 'A' ? '1up-away' : '1up-home';
+  if (id === '60110') {
+    if (text.includes('home or away') || text.includes('away or home') || text.includes('12')) return '';
+    if (text.includes('draw or away') || text.includes('away or draw') || text.includes('x2')) return 'dc1up-x2';
+    return 'dc1up-1x';
+  }
   if (id === '1') return side === 'A' ? 'away' : side === 'H' ? 'home' : 'draw';
   if (id === '11') return side === 'A' ? 'dnb-away' : 'dnb-home';
   if (id === '10') {

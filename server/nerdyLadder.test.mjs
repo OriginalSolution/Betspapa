@@ -85,7 +85,7 @@ function history(count) {
 function fixture(i, kickoff = KICK, odds = 1.4) {
   return {
     eventId: `sr:match:${9000 + i}`, home: `Club ${NAMES[i]}`, away: `Visitors ${NAMES[i]}`, homeId: `sr:competitor:${100 + i}`, awayId: `sr:competitor:${300 + i}`,
-    tournament: 'Primeira Liga', country: 'Portugal', kickoff, hpos: 6, apos: 14, tableN: 18, odds: { home: odds },
+    tournament: 'Primeira Liga', country: 'Portugal', kickoff, hpos: 6, apos: 14, tableN: 18, odds: { home: odds, '1up-home': 1.22 },
   };
 }
 

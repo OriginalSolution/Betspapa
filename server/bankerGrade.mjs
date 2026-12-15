@@ -1,7 +1,8 @@
-/** 2UP / 1UP from the goal timeline, or a full-time win. AH −1 by exactly one goal is a void. */
+/** 2UP / 1UP from the goal timeline, or a full-time win. Double chance 1UP pays early only for one side. AH −1 by exactly one goal is a void. */
 
 export function bankerNeedsTimeline(market) {
-  return String(market || '').startsWith('2up') || String(market || '').startsWith('1up');
+  const key = String(market || '');
+  return key.startsWith('2up') || key.startsWith('1up') || key.startsWith('dc1up');
 }
 
 export function goalLeads(events, side) {
@@ -34,6 +35,19 @@ export function timelineEvents(body) {
 export function gradeBanker(market, ft, timeline) {
   const key = String(market || '');
   if (!ft || !Number.isFinite(ft.home) || !Number.isFinite(ft.away)) return 'open';
+  if (key === 'dc1up-1x' || key === 'dc1up-x2') {
+    // Early payout only if the named side leads by one. Otherwise the full-time
+    // double chance: Home or Draw wins on a home win or a draw, Draw or Away on
+    // an away win or a draw. A full-time result that already wins needs no timeline.
+    // A full-time loss stays open until the goal list covers the score.
+    const side = key === 'dc1up-x2' ? 'A' : 'H';
+    const ftWins = key === 'dc1up-x2' ? ft.away >= ft.home : ft.home >= ft.away;
+    if (ftWins) return 'won';
+    if (!Array.isArray(timeline)) return 'open';
+    const leads = goalLeads(timeline, side);
+    if (leads.goals < ft.home + ft.away) return 'open';
+    return leads.by1 ? 'won' : 'lost';
+  }
   if (key.startsWith('2up') || key.startsWith('1up')) {
     const side = key.endsWith('away') ? 'A' : 'H';
     // Early payout: a lead of 2 (or 1) at any point wins. Otherwise the leg settles

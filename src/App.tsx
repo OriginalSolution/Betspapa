@@ -129,6 +129,7 @@ function screenTitle(pathname: string, search: string): string {
       sure80: '80% Sure',
       sure100: '100-odds Sure',
       ultimate: 'Ultimate',
+      oneup: '1UP early',
     };
     const codeId = pathname.split('/')[2] || '';
     return names[codeId] || ntMarketTitle(codeId, isPlayStoreBuild()) || 'Codes';
