@@ -624,6 +624,7 @@ const BANKER = [
   { id: 'sure80', label: '80% Sure' },
   { id: 'sure100', label: '100-odds Sure' },
   { id: 'ultimate', label: 'Ultimate' },
+  { id: 'oneup', label: '1UP early' },
 ];
 
 const MASTER_ALERTS = [
@@ -631,6 +632,7 @@ const MASTER_ALERTS = [
   { id: 'master-desc', label: 'Master · Descending odds' },
   { id: 'master-special', label: 'Master · Special markets' },
   { id: 'master-serious', label: 'Master · Serious leagues only' },
+  { id: 'master-1up', label: 'Master · 1UP' },
   { id: 'master-home', label: 'Master · Home win' },
   { id: 'master-away', label: 'Master · Away win' },
   { id: 'master-dc', label: 'Master · Double chance' },

@@ -1,6 +1,6 @@
 # Betspapa hand-off
 
-Last updated **14 Dec 2026, about 10:00 GMT (Africa/Accra)** (daily jobs now run from cron on the VPS with no agent, §5b; S35/S36 lean-day SHORT codes, §5.6; earlier sections are as of 11 Dec 2026). Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
+Last updated **15 Dec 2026, about 22:10 GMT** (S53 1UP early, and NerdyTips now follows every standing rule plus 1UP; earlier sections are as of 14 Dec 2026 unless a later note says otherwise). Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
 
 **Owner:** Riddim Boss. Repo: [OriginalSolution/Betspapa](https://github.com/OriginalSolution/Betspapa), branch `main`. Ready pull requests are merged with a **merge commit**, without asking, once CI is green. Never squash. Keep this file updated in every change that alters behaviour, versions, workflows, or rules.
 
@@ -35,6 +35,24 @@ What landed on 5 Dec (PRs #272–#282): the NerdyTips family (S28–S34) is live
 - The record stores each code's own leg keys, plus `rung`, `part` and `slot`; `/api/results` codes carry `legStates`, `won`, `voidLegs` and `settledOdds`.
 - `/api/health` has a `settle` block: `lastSettledAt`, `settled24h`, `openOverdue` (open 6 h past kick-off), `conflicts` and per-source `errorRate`, `open` (resting) and `lastError`. Guardian turns **attention** when nothing has settled for 3 h while matches are due; that also logs `[results] ALERT settle stalled`, writes a `settle-stalled` incident and fires the guardian dispatch.
 - Still open: 2UP/1UP legs that did not win at full time need the Sportradar goal timeline, which may also be blocked from Render. Those stay open, not lost.
+
+**1UP early (S53) and NerdyTips standing rules (15 Dec 2026).** Joe: look at 1UP for both wins and double chance, odds under 1.31, and make every NerdyTips code follow all standing rules plus that 1UP rule. Confirmed on SportyBet Ghana the same evening (Bournemouth vs Coventry, event detail):
+
+| Market | SportyBet id | Outcomes booked |
+| --- | --- | --- |
+| 1X2 - 1UP | **60200** | 1 Home, 3 Away |
+| Double Chance - 1UP | **60110** | 9 Home or Draw, 11 Draw or Away |
+| Over/Under - Early Goals | 60180 | not this market, still not booked |
+
+Home or Away (outcome 10 on 60110) is not booked. A 1UP win pays as soon as that side leads by one, otherwise it is a full-time win. Double chance 1UP pays early only if the named side leads by one (home for Home or Draw, away for Draw or Away); if that lead never happens it settles on the full-time double chance. A full-time double-chance win does not need the timeline. A full-time loss stays open until the goal list covers the score, then won if that side led, otherwise lost.
+
+**S53 `oneup`, name "1UP early", daily.** One leg per match. Home or Away 1UP from 1.18 to under 1.31. Double chance 1UP from 1.20 to 1.30 (the standing DC cap, which is also under 1.31). A qualifying win 1UP is booked ahead of double chance 1UP. Standing rules apply: no top-5 v top-5, no bottom-3 v bottom-3, last-5 losses under 3, DC only for the side higher on an official table, slips of 5 to 50, a match once per slip. Youth, reserve, women and SRL stay out.
+
+**NerdyTips (S28–S34, S37–S52, Ladder, Treble, Combos) no longer skip the standing rules.** They were exempt: `free: true` skipped the odds bands, the last-5 check and the book-time DC table check; a missing table was kept even in a top league; S31–S33 and S37 used a flat 1.45 cap; S38–S52 had no odds filter; a win or double chance was booked as 1X2 or market 10. That exemption is gone. A home win, away win, DC 1X or DC X2 is booked as the matching 1UP market, and only when that 1UP price is inside the band above. Every other tip has to sit in `server/oddsRange.mjs`. Over 0.5 is not in that table, so it is not booked. The Treble stays the one exact small slip: 3 legs, and it is not published with fewer than 3. S35/S36 are not NerdyTips and were not changed.
+
+**Backtest, shipped either way.** Settled NerdyTips win and DC legs from 14–15 Dec whose booked (non-1UP) price was already under 1.31, graded from Sportradar goal timelines: 24 picks, 21 won, 3 lost (87.5%). Split: Home 1UP 7/7, Away 1UP 2/2, Home or Draw 1UP 6/8, Draw or Away 1UP 6/7. Three of those wins were plain-market losses rescued because the named side had led by one. The real 1UP price was not stored, so this is the short-priced subset, not every leg whose 1UP might have been under 1.31. Live board, first 200 of 878 upcoming fixtures before SportyBet returned bizCode 19411: 89 matches had a price-legal 1UP (36 a win 1UP, 53 only a double chance 1UP), before the table and last-5 cuts. Of the 254 NerdyTips legs booked for 16 Dec, the ones whose fixture was in that 200-fixture read: 52 kept on a non-win market inside its band, 7 switched to 1UP, 12 had a 1UP price outside the band, 35 were outside their standing band. 148 win or DC legs were not in that read, so their 1UP price was not checked.
+
+The Codes tab reads the strategy name from `/api/codes`, so the card appears after the API is deployed. The screen title and the Settings alert switch are in the client (`src/App.tsx`, `src/pages/SettingsPage.tsx`); those labels need a web publish and an app build. This change does not deploy the API and does not push `main`.
 
 **SportyBet results fallback counted rate limits as answers (15 Dec 2026, fix PR).** On 15 Dec about 19:00 GMT, 19 finished matches from 11:50–16:00 GMT were still open on `/api/results` (Tunisia Ligue 2 incl. CO Medenine 2-1 Stade Gabesien `sr:match:77649542`, Saudi D2, Thai, Kenyan, Ugandan, English U21, Spanish U19) although SportyBet's event detail said `Ended` with the score for every one of them. Sportradar and ESPN answer 403 to the VPS and Livescore does not list these leagues, so SportyBet is the only source. Cause: the VPS address is rate-limited by SportyBet, and `server/sportyProxy.mjs` (and SportyBet itself) answers HTTP 200 with `{"bizCode":19411}` and no `data`. `createScoreResolver` treated that 200 as a good read (`/api/health` showed `sportybet ok 117, errors 0`), got no outcome, and parked the match for an hour, again and again. Fix in `server/scoreSources.mjs`: `sportybetEventData` treats any `bizCode` other than 10000, or a body without event data, as a refusal; the refusal is a breaker failure (it now shows in `/api/health` `settle.sources.sportybet`), and the match is asked again after 10 minutes, not an hour. The lookup now goes through the VPS WARP relay first (`LIVE_RELAY_URL` + `LIVE_RELAY_KEY`, `/event?eventId=sr:match:N`, same rules as `relayConfig`), then the direct read. Tests: `server/forensic5dec.test.mjs` (19411 then a real answer grades CO Medenine 2-1 as an away loss; relay first). No grading rule changed.
 
@@ -517,6 +535,8 @@ The BTTS, 1X2 lowest-odds and Double-chance combo codes from the morning were no
 
 
 ### 5.8 NerdyTips Best ≤1.45 (S37) and NerdyTips by market (S38–S52) — added 11 Dec 2026
+
+**15 Dec 2026:** the "no odds filter" and flat 1.45 cap below are no longer how these codes book. See the 15 Dec note at the top: every NerdyTips strategy uses the standing odds bands, and a win or double chance is booked as 1UP under 1.31.
 
 Owner's words (11 Dec 2026, 06:02 GMT): "Book nerdy markets separately and also best tips from lowest to highest but not over 1.45 odds."
 

@@ -36,8 +36,8 @@ export const NT_MARKET = {
 };
 
 const SIDE = {
-  home: 'home', 'dc-1x': 'home', 'home-score': 'home', 'dnb-home': 'home', 'home-over15': 'home', 'home-over25': 'home', '1up-home': 'home', '2up-home': 'home', 'home2plus': 'home',
-  away: 'away', 'dc-x2': 'away', 'away-score': 'away', 'dnb-away': 'away', 'away-over15': 'away', 'away-over25': 'away', '1up-away': 'away', '2up-away': 'away',
+  home: 'home', 'dc-1x': 'home', 'dc1up-1x': 'home', 'home-score': 'home', 'dnb-home': 'home', 'home-over15': 'home', 'home-over25': 'home', '1up-home': 'home', '2up-home': 'home', 'home2plus': 'home',
+  away: 'away', 'dc-x2': 'away', 'dc1up-x2': 'away', 'away-score': 'away', 'dnb-away': 'away', 'away-over15': 'away', 'away-over25': 'away', '1up-away': 'away', '2up-away': 'away',
 };
 /** Which side a market backs, or null for totals and BTTS. */
 export const tippedSide = (market) => SIDE[String(market || '')] || null;

@@ -16,7 +16,7 @@ function fixture(i, tournament, country, odds = {}, over = {}) {
   return {
     eventId: `sr:match:${7000 + i}`, home: `Club ${NAMES[i]}`, away: `Visitors ${NAMES[i]}`, homeId: `sr:competitor:${100 + i}`, awayId: `sr:competitor:${300 + i}`,
     tournament, country, kickoff: new Date(KICK_MS).toISOString(), kickMs: KICK_MS, hpos: 14, apos: 6, tableN: 18,
-    odds: { home: 1.4, away: 3, 'dc-1x': 1.2, 'dc-x2': 1.25, 'dc-12': 1.18, 'over-15': 1.3, 'over-25': 1.8, 'under-35': 1.25, ...odds }, ...over,
+    odds: { home: 1.4, away: 3, 'dc-1x': 1.2, 'dc-x2': 1.25, 'dc-12': 1.18, 'over-15': 1.25, 'over-25': 1.4, 'under-35': 1.22, '1up-home': 1.22, '1up-away': 1.25, 'dc1up-1x': 1.22, 'dc1up-x2': 1.24, ...odds }, ...over,
   };
 }
 const tip = (market, confidence, league, extra = {}) => ({ market, tip: market, confidence, league, ...extra });

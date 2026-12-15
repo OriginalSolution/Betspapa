@@ -125,6 +125,9 @@ export function gradePick(market, ft, ht) {
 
 /** Banker 2UP / AH use the timeline grader. Other recorded strategy legs, including both-teams-agree, use the same full-time table as picks. */
 export function gradeRecorded(pick, ft, ht, timeline) {
+  const market = String(pick?.market || '');
+  // 1UP and Double Chance 1UP settle from the goal list even when the leg is not a Banker pick.
+  if (market.startsWith('1up') || market.startsWith('dc1up')) return gradeBanker(market, ft, timeline);
   if (!pick?.banker) return gradePick(pick?.market, ft, ht);
   if (bankerNeedsTimeline(pick.market) || String(pick.market || '').startsWith('ah-1')) {
     return gradeBanker(pick.market, ft, timeline);

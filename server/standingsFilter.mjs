@@ -78,7 +78,7 @@ export function hasLeagueTable(event) {
 export function dcMarketId(legOrMarket) {
   if (legOrMarket && typeof legOrMarket === 'object') {
     const id = String(legOrMarket.market || legOrMarket.grade || '');
-    if (id === 'dc-1x' || id === 'dc-x2') return id;
+    if (id === 'dc-1x' || id === 'dc-x2' || id === 'dc1up-1x' || id === 'dc1up-x2') return id;
     const label = String(legOrMarket.label || '').toLowerCase().replace(/\s+/g, ' ').trim();
     if (/\bdc 1x\b/.test(label) || /double chance 1x/.test(label) || label === '1x') return 'dc-1x';
     if (/\bdc x2\b/.test(label) || /double chance x2/.test(label) || label === 'x2') return 'dc-x2';
@@ -97,7 +97,8 @@ export function dcMarketId(legOrMarket) {
  */
 export function dcStandingsVerdict(market, hpos, apos, meta = {}) {
   const id = dcMarketId(market);
-  if (id !== 'dc-1x' && id !== 'dc-x2') {
+  const kind = id === 'dc1up-1x' ? 'dc-1x' : id === 'dc1up-x2' ? 'dc-x2' : id;
+  if (kind !== 'dc-1x' && kind !== 'dc-x2') {
     return { drop: false, reason: '', applies: false };
   }
   const league = meta.league || meta.tournament || '';
@@ -111,10 +112,10 @@ export function dcStandingsVerdict(market, hpos, apos, meta = {}) {
   if (!side) {
     return { drop: true, reason: 'no league table, so double chance is not booked', applies: true };
   }
-  if (id === 'dc-1x' && side !== 'home') {
+  if (kind === 'dc-1x' && side !== 'home') {
     return { drop: true, reason: 'home is not higher on the table, so DC 1X is not booked', applies: true };
   }
-  if (id === 'dc-x2' && side !== 'away') {
+  if (kind === 'dc-x2' && side !== 'away') {
     return { drop: true, reason: 'away is not higher on the table, so DC X2 is not booked', applies: true };
   }
   return { drop: false, reason: '', applies: true };

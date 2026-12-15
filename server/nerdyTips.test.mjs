@@ -92,7 +92,7 @@ function event(over = {}) {
   return {
     eventId: 'sr:match:77', matchId: 77, home: 'Alpha', away: 'Beta', homeId: 'sr:competitor:1', awayId: 'sr:competitor:2',
     country: 'England', tournament: 'Championship', kickMs: KICK, hpos: 3, apos: 12, tableN: 24, tableSource: 'live',
-    odds: { home: 1.4, away: 6, 'dc-1x': 1.25, 'dc-x2': 1.6, 'dc-12': 1.2, 'over-25': 1.45, 'under-25': 1.4, 'over-15': 1.25, 'home-over-05': 1.2 },
+    odds: { home: 1.4, away: 6, 'dc-1x': 1.25, 'dc-x2': 1.6, 'dc-12': 1.2, 'over-25': 1.45, 'under-25': 1.4, 'over-15': 1.25, 'home-over-05': 1.22, '1up-home': 1.22, '1up-away': 1.28, 'dc1up-1x': 1.22, 'dc1up-x2': 1.24 },
     ...over,
   };
 }
@@ -103,26 +103,27 @@ const MODEL = {
   league: { 'england|championship#dc-1x': [0.9, 120] }, leagueOnly: {},
 };
 
-test('NerdyTips picker takes a tip by its league-index score; the only rule left is the table clash', () => {
+test('NerdyTips picker books a win as 1UP under 1.31 and still ranks by the league index', () => {
   setScoreModel(MODEL);
   const now = KICK - 3 * 3600_000;
   const tip = (market, more = {}) => ({ market, tip: market, confidence: 8.5, league: 'Championship', ...more });
   assert.equal(nerdySkipReason(event(), tip('home'), null, now), '');
   assert.equal(nerdySkipReason(event(), tip('dc-1x'), null, now), '');
-  // no odds band, stronger-team, form or shots rule any more: a 2.40 away-side price and a table-less match still pass if the score does
-  assert.equal(nerdySkipReason(event({ odds: { home: 2.4 } }), tip('home'), null, now), '');
-  assert.equal(nerdySkipReason(event({ hpos: 15, apos: 2 }), tip('dc-1x'), null, now), '');
-  assert.equal(nerdySkipReason(event({ hpos: null, apos: null }), tip('home-score'), null, now).startsWith('league index'), true, 'a weak market is skipped by score, not by table');
+  assert.match(nerdySkipReason(event({ odds: { home: 2.4 } }), tip('home'), null, now), /no SportyBet 1UP price/);
+  assert.match(nerdySkipReason(event({ hpos: 15, apos: 2 }), tip('dc-1x'), null, now), /higher on the table/);
+  assert.match(nerdySkipReason(event({ hpos: null, apos: null }), tip('home-score'), null, now), /no league table/);
   assert.match(nerdySkipReason(event(), tip('under25'), null, now), /league index: expected hit rate 63% is under 68%/);
-  assert.equal(nerdySkipReason(event(), tip('dc-12'), null, now), 'no history for this market');
+  assert.equal(nerdySkipReason(event(), tip('dc-12'), null, now), 'not a bookable market');
   assert.equal(nerdySkipReason(event(), tip(''), null, now), 'NerdyTips tip is not a bookable market');
   assert.equal(nerdySkipReason(event(), tip('home'), null, KICK - 10 * 60_000), 'kicks off within 15 minutes');
-  assert.equal(nerdySkipReason(event({ odds: {} }), tip('home'), null, now), 'no SportyBet Ghana price');
+  assert.match(nerdySkipReason(event({ odds: {} }), tip('home'), null, now), /no SportyBet 1UP price/);
   const pick = pickNerdyTips(event(), null, KICK, null, { nerdy: { tips: new Map([['sr:match:77', tip('home')]]), now } });
   assert.equal(pick.strategy, 'nerdytips');
-  assert.equal(pick.market, 'home');
+  assert.equal(pick.market, '1up-home');
+  assert.equal(pick.ntMarket, 'home');
+  assert.equal(pick.odds, 1.22);
   assert.equal(pick.confidence, 0.85);
-  assert.equal(pick.free, true);
+  assert.equal(pick.free, undefined);
   assert.equal(pick.score, 0.75);
 });
 
@@ -142,25 +143,26 @@ test('pickStrategy ranks NerdyTips legs by league-index score and never pads wit
 
 test('Ascending, Descending and Confidence take one tip per match at 1.45 or less, ordered as named', () => {
   const now = KICK - 3 * 3600_000;
-  const mk = (n, homeOdds) => event({ eventId: `sr:match:${n}`, matchId: n, homeId: `sr:competitor:${n * 2}`, awayId: `sr:competitor:${n * 2 + 1}`, hpos: null, apos: null, odds: { home: homeOdds } });
-  const board = [mk(1, 1.40), mk(2, 1.10), mk(3, 1.45), mk(4, 1.46), mk(5, 1.25)];
+  const mk = (n, up) => event({ eventId: `sr:match:${n}`, matchId: n, homeId: `sr:competitor:${n * 2}`, awayId: `sr:competitor:${n * 2 + 1}`, hpos: 8, apos: 14, tableN: 24, odds: { home: 1.5, '1up-home': up } });
+  const board = [mk(1, 1.28), mk(2, 1.19), mk(3, 1.3), mk(4, 1.4), mk(5, 1.22)];
   const conf = { 1: 7, 2: 6, 3: 9, 4: 10, 5: 8 };
   const tips = new Map(board.map((e, i) => [e.eventId, { market: 'home', tip: 'home team wins', confidence: conf[i + 1], league: 'X' }]));
   const run = (id) => pickStrategy(id, board, buildIndexes([]), { now, requireOdds: true, priceOf: extraPriceOf, nerdy: { tips } });
   assert.deepEqual(run('nerdyasc').picks.map((p) => p.eventId), ['sr:match:2', 'sr:match:5', 'sr:match:1', 'sr:match:3']);
   assert.deepEqual(run('nerdydesc').picks.map((p) => p.eventId), ['sr:match:3', 'sr:match:1', 'sr:match:5', 'sr:match:2']);
   assert.deepEqual(run('nerdyconf').picks.map((p) => p.eventId), ['sr:match:3', 'sr:match:5', 'sr:match:1', 'sr:match:2']);
-  assert.ok(run('nerdyasc').skipped.some((row) => /over 1\.45/.test(row.reason)));
-  for (const pick of run('nerdyasc').picks) { assert.equal(pick.free, true); assert.equal(pick.freeCap, 1.45); }
+  assert.ok(run('nerdyasc').skipped.some((row) => /under 1\.31/.test(row.reason)));
+  for (const pick of run('nerdyasc').picks) { assert.equal(pick.market, '1up-home'); assert.equal(pick.free, undefined); assert.ok(pick.odds < 1.31); }
 });
 
 test('NerdyTips code rules name the one standing rule and the history index', () => {
   const text = rulesForExtra('nerdytips').join(' ');
-  assert.match(text, /top-5 v top-5 \/ bottom-3 v bottom-3/);
+  assert.match(text, /top-5 v top-5/);
+  assert.match(text, /1UP/);
   assert.match(text, /163,734/);
   assert.match(text, /no other source fills a gap|nothing else/i);
   assert.match(rulesForExtra('nerdyasc').join(' '), /lowest SportyBet Ghana price/);
-  assert.match(rulesForExtra('nerdydesc').join(' '), /1\.45 or less/);
+  assert.match(rulesForExtra('nerdydesc').join(' '), /standing band/);
   assert.match(rulesForExtra('nerdyconf').join(' '), /highest NerdyTips confidence/);
 });
 

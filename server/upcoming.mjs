@@ -15,7 +15,7 @@ const PAGE_SIZE = 100;
 const MAX_PAGES = 20;
 const CACHE_TTL_MS = 5 * 60_000;
 const STALE_MS = 60 * 60_000;
-export const CATALOGUE_MARKETS = '1,10,11,18,19,20,29,31,32,60,68,90,857,60100';
+export const CATALOGUE_MARKETS = '1,10,11,18,19,20,29,31,32,60,68,90,857,60100,60110,60200';
 const EXTRA_MARKETS = '166,800063';
 
 /** Catalogue kept on disk so a restart during an upstream outage still has the week's fixtures. */
@@ -23,7 +23,7 @@ const CATALOGUE_KEEP_MS = 6 * 60 * 60_000;
 /** A kicked-off fixture stays in a kept catalogue this long, then only the live list can carry it. */
 const KICKED_OFF_KEEP_MS = 3 * 60 * 60_000;
 /** Smaller market groups for when the full request times out upstream. The first group carries 1X2. */
-export const MARKET_GROUPS = ['1,10,11,18', '19,20,29,31', '32,60,68,90', '857,60100'];
+export const MARKET_GROUPS = ['1,10,11,18', '19,20,29,31', '32,60,68,90', '857,60100,60110,60200'];
 
 const cache = { loadedAt: 0, events: [], pending: null, catalogue: null, coolUntil: 0 };
 export const RATE_LIMIT_WAITS = [1500, 4000];
@@ -170,6 +170,14 @@ export function parseOdds(markets = []) {
       else if (id === '60100') {
         if (oid === '1' || desc === 'home' || desc.startsWith('home')) odds['2up-home'] = value;
         if (oid === '3' || desc === 'away' || desc.startsWith('away')) odds['2up-away'] = value;
+      }
+      else if (id === '60200') {
+        if (oid === '1' || desc === 'home' || desc.startsWith('home')) odds['1up-home'] = value;
+        if (oid === '3' || desc === 'away' || desc.startsWith('away')) odds['1up-away'] = value;
+      }
+      else if (id === '60110') {
+        if (oid === '9') odds['dc1up-1x'] = value;
+        if (oid === '11') odds['dc1up-x2'] = value;
       }
       else if (id === '800063') {
         if (desc === '4+' || oid.endsWith('00000004')) odds['cards-over-35'] = value;

@@ -99,7 +99,7 @@ export const HIGH_RISK_WARNING = 'High risk: a week code, or under 25 total odds
 
 export const SPORTY_SHARE = 'https://www.sportybet.com/api/gh/orders/share';
 export const FOOTBALL_SHARE = 'https://www.football.com/api/gh/orders/share';
-export const BOOK_MARKETS = new Set(['1', '10', '11', '16', '18', '19', '20', '60100', '60200', '800054', '857']);
+export const BOOK_MARKETS = new Set(['1', '10', '11', '16', '18', '19', '20', '60100', '60110', '60200', '800054', '857']);
 
 /**
  * Codes already booked for 23–29 Nov 2026. They are shown after a live
@@ -158,6 +158,7 @@ export const STRATEGIES = [
   ...NT_NEW_ROWS,
   { id: 'sure80', code: 'S35', name: '80% Sure', week: false },
   { id: 'sure100', code: 'S36', name: '100-odds Sure', week: false },
+  { id: 'oneup', code: 'S53', name: '1UP early', week: false },
   { id: 'ultimate', code: 'ULT', name: 'Ultimate', week: false },
   ...allMasterBoards(),
 ];

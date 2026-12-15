@@ -27,7 +27,7 @@ function fixture(i) {
     hpos: 6,
     apos: 14,
     tableN: 18,
-    odds: { home: 1.4, 'dc-1x': 1.25 },
+    odds: { home: 1.4, 'dc-1x': 1.25, '1up-home': 1.22, 'dc1up-1x': 1.22 },
   };
 }
 
@@ -81,7 +81,7 @@ function desk({ drift = new Set(), absent = new Set(), footballRead = 'partial',
           markets: [{
             id: sel.marketId,
             specifier: sel.specifier || '',
-            outcomes: [{ id: sel.outcomeId, odds: '1.40', isActive: drift.has(sel.eventId) ? 0 : 1, desc: 'Home' }],
+            outcomes: [{ id: sel.outcomeId, odds: '1.22', isActive: drift.has(sel.eventId) ? 0 : 1, desc: 'Home' }],
           }],
         })),
       },
@@ -128,12 +128,16 @@ test('extra-strategy picks (market name only, no marketId) are booked and read b
   assert.ok(reads.length >= 2, 'read back on SportyBet and Football.com');
 });
 
-test('NerdyTips legs priced under the normal band still book (free legs keep their flag through the desks)', async () => {
+test('a NerdyTips home tip books as 1UP only when that price is under 1.31', async () => {
   const events = [0, 1, 2, 3, 4, 5].map(fixture);
-  for (const event of events) event.odds = { home: 1.12 };
-  const { parts, lines } = await runNerdyTips(events);
-  assert.equal(parts.length, 1, lines.filter((line) => /drop|skip/.test(line)).join('\n'));
-  assert.equal(parts[0].legs.length, 6);
+  for (const event of events) event.odds = { home: 1.12, '1up-home': 1.12 };
+  const low = await runNerdyTips(events);
+  assert.equal(low.parts.length, 0, low.lines.filter((line) => /drop|skip/.test(line)).join('\n'));
+  const priced = [0, 1, 2, 3, 4, 5].map(fixture);
+  const booked = await runNerdyTips(priced);
+  assert.equal(booked.parts.length, 1, booked.lines.filter((line) => /drop|skip/.test(line)).join('\n'));
+  assert.equal(booked.parts[0].legs.length, 6);
+  assert.equal(booked.parts[0].legs.every((leg) => leg.market === '1up-home' && leg.odds < 1.31), true);
 });
 
 test('a leg that is suspended on the read-back is dropped and logged, the rest still book', async () => {
@@ -153,7 +157,7 @@ test('per-leg drop reasons are logged when the rules remove legs', async () => {
   const { parts, lines } = await runNerdyTips(events);
   assert.equal(parts.length, 1);
   assert.equal(parts[0].legs.length, 5);
-  assert.ok(lines.some((line) => /nerdytips skip Home Alpha vs Away Alpha: no SportyBet Ghana price/.test(line)), lines.join('\n'));
+  assert.ok(lines.some((line) => /nerdytips skip Home Alpha vs Away Alpha: no SportyBet 1UP price/.test(line)), lines.join('\n'));
   assert.ok(lines.some((line) => /nerdytips 2026-11-29: 6 rows, 6 with a tip, 6 matched to a fixture, 5 pass the rules/.test(line)), lines.join('\n'));
 });
 
@@ -271,7 +275,8 @@ test('a booked NerdyTips code stays the day\'s code when new tips arrive; only a
   await engine.ensureExtraStrategies('2026-11-29', { force: false });
   const again = engine.view().strategies.find((entry) => entry.id === 'nerdytips').today.parts;
   assert.equal(again[0].code, first);
-  assert.equal(sim.calls.filter((call) => call.method === 'POST').length, posts, 'nothing was booked again');
+  // 1UP early is not a one-per-day code, so the extra qualifying match rebooks that slip. NerdyTips 50 does not.
+  assert.equal(sim.calls.filter((call) => call.method === 'POST').length, posts + 1, 'NerdyTips 50 was not booked again');
   // A leg is suspended on the read-back: the code is replaced.
   drift.add(events[1].eventId);
   await engine.refresh();

@@ -19,13 +19,13 @@ export const LAST_FIVE_RULE =
 /** Markets that back one named side. */
 const HOME_MARKETS = new Set([
   'home', 'dc-1x', 'dnb-home', 'home-dnb',
-  '2up-home', '1up-home',
+  '2up-home', '1up-home', 'dc1up-1x',
   'home-over05', 'home-over15', 'home-over25', 'home-under15', 'home-under25',
   'home-score',
 ]);
 const AWAY_MARKETS = new Set([
   'away', 'dc-x2', 'dnb-away', 'away-dnb',
-  '2up-away', '1up-away',
+  '2up-away', '1up-away', 'dc1up-x2',
   'away-over05', 'away-over15', 'away-over25', 'away-under15', 'away-under25',
   'away-score',
 ]);

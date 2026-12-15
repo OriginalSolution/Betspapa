@@ -9,8 +9,8 @@
  * is "level". Fewer than 5 venue games on either side is "unknown".
  */
 
-const HOME = new Set(['home', 'dc-1x', 'dnb-home', 'home-score', 'home-over15', 'home-over25', 'home-under15', 'home-clean', 'fh-home', '2up-home', '1up-home', 'ah-1-home']);
-const AWAY = new Set(['away', 'dc-x2', 'dnb-away', 'away-score', 'away-over15', 'away-over25', 'away-under15', 'away-clean', 'fh-away', '2up-away', '1up-away', 'ah-1-away']);
+const HOME = new Set(['home', 'dc-1x', 'dnb-home', 'home-score', 'home-over15', 'home-over25', 'home-under15', 'home-clean', 'fh-home', '2up-home', '1up-home', 'dc1up-1x', 'ah-1-home']);
+const AWAY = new Set(['away', 'dc-x2', 'dnb-away', 'away-score', 'away-over15', 'away-over25', 'away-under15', 'away-clean', 'fh-away', '2up-away', '1up-away', 'dc1up-x2', 'ah-1-away']);
 
 export const FAV_GAP = 0.25;
 export const FAV_MIN_GAMES = 5;

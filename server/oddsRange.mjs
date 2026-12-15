@@ -83,6 +83,8 @@ export const ODDS_RANGES = {
   '2up-away': { min: 1.18, max: 1.5 },
   '1up-home': { min: 1.18, max: 1.5 },
   '1up-away': { min: 1.18, max: 1.5 },
+  'dc1up-1x': { min: 1.2, max: 1.3 },
+  'dc1up-x2': { min: 1.2, max: 1.3 },
   'draw-or-under25': { min: 1.18, max: 1.5 },
   'draw-either-half': { min: 1.18, max: 1.5 },
 };
@@ -153,6 +155,11 @@ export function freePriceOk(leg, price) {
   return !(Number.isFinite(cap) && cap > 1 && value > cap + 1e-9);
 }
 
+function exclusiveCap(leg) {
+  const cap = Number(leg?.oddsCapExclusive);
+  return Number.isFinite(cap) && cap > 1 ? cap : 0;
+}
+
 export function priceInRange(market, price, leg) {
   if (isFreeLeg(leg)) return freePriceOk(leg, price);
   const range = rangeFor(market);
@@ -161,6 +168,8 @@ export function priceInRange(market, price, leg) {
   if (!Number.isFinite(value) || value <= 1) return false;
   if (value > HARD_CAP + 1e-9) return false;
   if (value + 1e-9 < range.min) return false;
+  const tighter = exclusiveCap(leg);
+  if (tighter && !(value < tighter - 1e-9)) return false;
   const cap = ceiling(range, leg, market);
   if (cap.max == null) return value <= HARD_CAP + 1e-9;
   if (cap.exclusive) return value < cap.max - 1e-9;
@@ -354,6 +363,8 @@ export function priceAllowed(market, price, { minFloor, maxCap, leg } = {}) {
   if (!Number.isFinite(value) || value <= 1) return false;
   if (isFreeLeg(leg)) return freePriceOk(leg, value);
   if (value > HARD_CAP + 1e-9) return false;
+  const tighter = exclusiveCap(leg);
+  if (tighter && !(value < tighter - 1e-9)) return false;
   const range = rangeFor(market);
   let min = range ? range.min : MIN_ODDS;
   if (Number.isFinite(Number(minFloor)) && Number(minFloor) > 1) min = Math.max(min, Number(minFloor));

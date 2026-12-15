@@ -311,6 +311,8 @@ export function priceStillOk(strategy, leg, cap = CAPPED_CAP) {
   const odds = Number(leg?.odds);
   if (isFreeLeg(leg)) return freePriceOk(leg, odds);
   if (Number.isFinite(odds) && odds > HARD_CAP + 1e-9) return false;
+  const oneUpCap = Number(leg?.oddsCapExclusive);
+  if (Number.isFinite(oneUpCap) && oneUpCap > 1 && !(odds < oneUpCap - 1e-9)) return false;
   if (strategy === 'under45') {
     if (!(odds > 1) || odds > U45_LEG_MAX + 1e-9) return false;
     const line = String(leg?.specifier || '');
@@ -325,6 +327,6 @@ export function priceStillOk(strategy, leg, cap = CAPPED_CAP) {
   if ((strategy === 'ladder' || strategy === 'shield') && String(leg?.marketId) === '18' && !(odds < SHIELD_O25_MAX_EXCL)) return false;
   const market = leg?.market || leg?.grade || '';
   const s1s5 = strategy === 'classic' || strategy === 'gold' || strategy === 'shield' || strategy === 'ladder' || strategy === 'capped';
-  if (market) return priceAllowed(market, odds, { minFloor: s1s5 ? MIN_LEG : undefined, maxCap: strategy === 'capped' ? cap : undefined, leg: null });
+  if (market) return priceAllowed(market, odds, { minFloor: s1s5 ? MIN_LEG : undefined, maxCap: strategy === 'capped' ? cap : undefined, leg });
   return odds >= (s1s5 ? MIN_LEG : 1.18) - 1e-9;
 }

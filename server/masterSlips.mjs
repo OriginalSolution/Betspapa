@@ -29,6 +29,7 @@ export const MASTER_MARKET_FAMILIES = [
   { id: 'team2plus', code: 'T2+', name: 'Team 2+', markets: ['home-over15', 'away-over15'] },
   { id: 'score', code: 'TTS', name: 'Team to score', markets: ['home-score', 'away-score'] },
   { id: '2up', code: '2UP', name: '2UP', markets: ['2up-home', '2up-away'] },
+  { id: '1up', code: '1UP', name: '1UP', markets: ['1up-home', '1up-away', 'dc1up-1x', 'dc1up-x2'] },
   { id: 'draw-or-under25', code: 'DU25', name: 'Draw or Under 2.5', markets: ['draw-or-under25'] },
   { id: 'draw-either-half', code: 'DEH', name: 'Draw in either half', markets: ['draw-either-half'] },
   { id: 'fh-over05', code: 'FH05', name: 'First-half over 0.5', markets: ['fh-over05'] },

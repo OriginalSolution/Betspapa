@@ -293,6 +293,10 @@ const TREND_LABELS = {
   'draw-either-half': 'Draw in either half',
   '2up-home': 'Home 2UP',
   '2up-away': 'Away 2UP',
+  '1up-home': 'Home 1UP',
+  '1up-away': 'Away 1UP',
+  'dc1up-1x': 'Home or Draw 1UP',
+  'dc1up-x2': 'Draw or Away 1UP',
   'home-over15': 'Home 2+',
   'away-over15': 'Away 2+',
 };
