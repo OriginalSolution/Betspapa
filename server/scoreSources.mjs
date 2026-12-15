@@ -28,6 +28,8 @@ const SB_EVENT = (id) => `https://www.sportybet.com/api/gh/factsCenter/event?eve
 export const SPORTYBET_LOOKUPS = 40;
 const SB_AFTER_MS = 150 * 60 * 1000;
 const SB_RETRY_MS = 60 * 60 * 1000;
+/** A throttled SportyBet read (bizCode 19411, or no event data) is not an answer: that match is asked again after 10 minutes. */
+const SB_REFUSED_RETRY_MS = 10 * 60 * 1000;
 const FINAL_IDS = new Set([100, 110, 120]);
 const VOID_IDS = new Map([[60, 'Postponed'], [61, 'Postponed'], [70, 'Cancelled'], [90, 'Abandoned'], [91, 'Walkover'], [95, 'Walkover']]);
 /** A match still "not started" this long after its kick-off was not played that day: void, as a bookmaker settles it. */
@@ -177,6 +179,25 @@ export function sportybetOutcome(detail, kickMs, clock) {
   return ft ? { kind: 'final', ft, ht: halves[0] || null, source, extra: false } : { kind: 'pending', source };
 }
 
+/**
+ * The VPS live relay (relay/server.mjs, pm2 app betspapa-live-relay) reads SportyBet's event detail through the
+ * WARP exit, not the VPS address that SportyBet rate-limits. Same rules as relayConfig in push.mjs: https anywhere,
+ * plain http only to this machine. Off (null) when LIVE_RELAY_URL or LIVE_RELAY_KEY is missing.
+ */
+export function sportybetRelay(env = process.env) {
+  const url = String(env?.LIVE_RELAY_URL || '').trim().replace(/\/+$/, '');
+  const key = String(env?.LIVE_RELAY_KEY || '').trim();
+  if (!url || !key || !/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$))/.test(url)) return null;
+  return { url, key };
+}
+
+/** SportyBet's event detail, or null when the body is a refusal (bizCode 19411 rate limit, local back-off, no data). */
+export function sportybetEventData(body) {
+  if (!body || typeof body !== 'object') return null;
+  if (body.bizCode != null && Number(body.bizCode) !== 10000) return null;
+  return body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data : null;
+}
+
 export function nameTokens(name) {
   const text = String(name || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ');
   const all = text.split(/\s+/).filter(Boolean);
@@ -288,7 +309,7 @@ export function combineOutcomes(outcomes) {
   return { kind: 'pending' };
 }
 
-export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(), breaker = createBreaker({ now }), log = console, matchLookups = 40, sportybetLookups = SPORTYBET_LOOKUPS } = {}) {
+export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(), breaker = createBreaker({ now }), log = console, matchLookups = 40, sportybetLookups = SPORTYBET_LOOKUPS, relay = sportybetRelay() } = {}) {
   const cache = new Map();
   // A match SportyBet could not settle is not asked again for an hour, so the lookups rotate through the backlog.
   const sbTried = new Map();
@@ -320,6 +341,34 @@ export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(),
       log.error?.(`[results] ${source} ${key}: ${error instanceof Error ? error.message : error}`);
       return null;
     }
+  }
+
+  /**
+   * One SportyBet event detail: the WARP relay first (when configured), then the direct read. A 200 that carries
+   * bizCode 19411 or no data is a refusal, not an answer: it throws, so the breaker counts it and the match is
+   * asked again soon. Until 15 Dec 2026 a refusal counted as a good read and parked the match for an hour, so
+   * small-league legs (Tunisia Ligue 2, Saudi D2, Thai, Ugandan, English U21) stayed open all evening.
+   */
+  async function sportybetEvent(id) {
+    let reason = '';
+    if (relay) {
+      try {
+        const response = await fetchImpl(`${relay.url}/event?eventId=${encodeURIComponent(`sr:match:${id}`)}`, { headers: { 'x-relay-key': relay.key }, signal: AbortSignal.timeout(20_000) });
+        if (!response.ok) throw new Error(`relay ${response.status}`);
+        const body = await response.json();
+        const data = sportybetEventData(body);
+        if (data) return data;
+        reason = `relay bizCode ${body?.bizCode ?? 'no data'}`;
+      } catch (error) {
+        reason = error instanceof Error ? error.message : String(error);
+      }
+    }
+    const response = await fetchImpl(SB_EVENT(id), { headers: HEADERS, signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) throw new Error(`sportybet ${response.status}${reason ? `; ${reason}` : ''}`);
+    const body = await response.json();
+    const data = sportybetEventData(body);
+    if (!data) throw new Error(`sportybet bizCode ${body?.bizCode ?? 'no data'}${reason ? `; ${reason}` : ''}`);
+    return data;
   }
 
   /** Sportradar's day feed is by UTC day offset from today. */
@@ -379,11 +428,14 @@ export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(),
         sbTried.set(Number(match.id), clock);
         if (sbTried.size > 5000) sbTried.delete(sbTried.keys().next().value);
         try {
-          const body = await getJson('sportybet', SB_EVENT(match.id));
-          const one = sportybetOutcome(body && typeof body.data === 'object' ? body.data : null, match.kickMs, clock);
+          const data = await sportybetEvent(match.id);
+          breaker.success('sportybet');
+          const one = sportybetOutcome(data, match.kickMs, clock);
           if (one) outcomes.push(one);
-        } catch {
-          /* counted by the breaker */
+        } catch (error) {
+          breaker.failure('sportybet', error);
+          // Refused or failed: not an answer, so ask again in 10 minutes rather than an hour.
+          sbTried.set(Number(match.id), clock - SB_RETRY_MS + SB_REFUSED_RETRY_MS);
         }
       }
       verdicts.set(Number(match.id), combineOutcomes(outcomes));

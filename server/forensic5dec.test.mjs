@@ -11,6 +11,8 @@ import {
   livescoreOutcome,
   matchByNames,
   sportradarOutcome,
+  sportybetEventData,
+  sportybetRelay,
 } from './scoreSources.mjs';
 import { frozenPrice, isLockedCode, keepAfterFailedRead, readScore } from './banker.mjs';
 
@@ -294,4 +296,59 @@ test('SportyBet lookups rotate through a backlog instead of asking the same unli
   clock.value += 10 * 60_000;
   await resolver.resolveMany(matches);
   assert.deepEqual(asked.sort(), [1, 2, 3, 4]);
+});
+
+test('a rate-limited SportyBet read (200 with bizCode 19411) is an error, not an answer, and the match is asked again in 10 minutes', async () => {
+  const clock = { value: Date.parse('2026-12-15T13:00:00.000Z') + 4 * 3600_000 };
+  let limited = true;
+  let asked = 0;
+  const fetchImpl = async (url) => {
+    if (String(url).includes('sportybet.com/api/gh/factsCenter/event')) {
+      asked += 1;
+      if (limited) return { ok: true, status: 200, json: async () => ({ bizCode: 19411, innerMsg: 'Rate Limit Exceeded' }) };
+      // CO Medenine 2-1 Stade Gabesien, Tunisia Ligue 2, 15 Dec 2026 (sr:match:77649542): halves 1:1 and 1:0.
+      return { ok: true, status: 200, json: async () => ({ bizCode: 10000, data: { matchStatus: 'Ended', status: 3, setScore: '2:1', gameScore: ['1:1', '1:0'] } }) };
+    }
+    return { ok: false, status: 403, json: async () => ({}) };
+  };
+  const resolver = createScoreResolver({ fetchImpl, now: () => clock.value, log: { error() {} }, relay: null });
+  const rec = results(resolver, clock);
+  const leg = { ...pick(77649542, 'away', { home: 'CO Medenine', away: 'Stade Gabesien' }), kickoff: '2026-12-15T13:00:00.000Z' };
+  rec.recordBanker({ code: { id: 'banker:nerdym-away:8U2JPV', strategy: 'nerdym-away', code: '8U2JPV' }, picks: [leg] });
+  await rec.settle();
+  let row = Object.values(rec.record.picks)[0];
+  assert.equal(row.status, 'open');
+  assert.equal(resolver.status().sportybet.errors, 1, 'a 19411 body counts as a failed read');
+  assert.equal(resolver.status().sportybet.ok, 0);
+  limited = false;
+  clock.value += 11 * 60_000;
+  await rec.settle();
+  row = Object.values(rec.record.picks)[0];
+  assert.equal(asked, 2, 'asked again after 10 minutes, not an hour');
+  assert.equal(row.status, 'lost');
+  assert.equal(row.ft, '2-1');
+  assert.equal(row.source, 'sportybet');
+});
+
+test('SportyBet event detail goes through the WARP relay first, then the direct read', async () => {
+  const clock = { value: KICK + 4 * 3600_000 };
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    const text = String(url);
+    if (text.startsWith('http://127.0.0.1:5710/event')) {
+      calls.push('relay');
+      assert.equal(init.headers['x-relay-key'], 'k1');
+      assert.match(text, /eventId=sr%3Amatch%3A91/);
+      return { ok: true, status: 200, json: async () => ({ bizCode: 10000, data: { matchStatus: 'Ended', setScore: '0:2', gameScore: ['0:1', '0:1'] } }) };
+    }
+    if (text.includes('sportybet.com')) calls.push('direct');
+    return { ok: false, status: 403, json: async () => ({}) };
+  };
+  const resolver = createScoreResolver({ fetchImpl, now: () => clock.value, log: { error() {} }, relay: sportybetRelay({ LIVE_RELAY_URL: 'http://127.0.0.1:5710', LIVE_RELAY_KEY: 'k1' }) });
+  const verdicts = await resolver.resolveMany([{ id: 91, home: 'SC Moknine', away: 'CS Korba', kickMs: KICK }]);
+  assert.deepEqual(calls, ['relay']);
+  assert.equal(verdicts.get(91).kind, 'final');
+  assert.deepEqual(verdicts.get(91).ft, { home: 0, away: 2 });
+  assert.equal(sportybetRelay({ LIVE_RELAY_URL: 'http://evil.example:5710', LIVE_RELAY_KEY: 'k' }), null, 'plain http only to this machine');
+  assert.equal(sportybetEventData({ bizCode: 19411, message: 'Betspapa is backing off' }), null);
 });
