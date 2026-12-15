@@ -58,3 +58,22 @@ test('gradeMarket', () => {
   assert.equal(gradeMarket('under35', 2, 1), 'won');
   assert.equal(gradeMarket('over25', 1, 1), 'bust');
 });
+
+test('re-book strips a stored leg that has kickMs but no kickoff string', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'ntleg-'));
+  mkdirSync(join(dir, 'learn'), { recursive: true });
+  writeFileSync(join(dir, 'learn', 'nt-table-positions.jsonl'), JSON.stringify({ eventId: 'sr:match:1', status: 'ok', tableN: 22, hpos: 15, apos: 11, hposS: 14, aposS: 3, cup: false }) + '\n');
+  const prev = process.env.ENGINE_DATA_DIR;
+  process.env.ENGINE_DATA_DIR = dir;
+  try {
+    const { ntLegRuleReason } = await import('./extraStrategies.mjs');
+    const leg = { eventId: 'sr:match:1', home: 'Cray Wanderers', away: 'Leatherhead FC', market: 'home', odds: 1.51, confidence: 0.62, league: 'Isthmian League, Pr. Div', kickMs: KICK };
+    assert.match(ntLegRuleReason(leg), /table rule 15 Dec \(1\)/);
+    assert.equal(ntLegRuleReason({ ...leg, kickMs: Date.parse('2026-12-16T18:00:00Z') }), '');
+  } finally {
+    if (prev === undefined) delete process.env.ENGINE_DATA_DIR; else process.env.ENGINE_DATA_DIR = prev;
+  }
+});

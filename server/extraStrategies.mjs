@@ -1953,7 +1953,10 @@ export function ntTableDecision(event, tip, market, confidence, price, record = 
  */
 export function ntLegRuleReason(leg) {
   if (!leg?.market) return '';
-  const event = { eventId: leg.eventId, home: leg.home, away: leg.away, kickoff: leg.kickoff, tournament: leg.league || '', league: leg.league || '', country: leg.country || '' };
+  // Booked legs are stored with kickMs and no kickoff string; without kickMs the 15 Dec table rules saw day 1970 and
+  // never stripped a violating leg (15 Dec 2026: S47 kept Cray, Hanwell and Halesowen home tips).
+  const event = { eventId: leg.eventId, home: leg.home, away: leg.away, kickoff: leg.kickoff, kickMs: Number.isFinite(leg.kickMs) ? leg.kickMs : undefined, tournament: leg.league || leg.tournament || '', league: leg.league || leg.tournament || '', country: leg.country || '' };
+  if (event.kickMs === undefined) delete event.kickMs;
   return ntOwnerRuleReason(event, { league: leg.league || '' }, leg.market, Math.round(Number(leg.confidence) * 100) / 10, leg.odds);
 }
 
