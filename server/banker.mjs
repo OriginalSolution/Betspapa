@@ -1086,8 +1086,14 @@ export function createBanker(options = {}) {
         : recheckRaw;
       // A booked NerdyTips slip is not re-judged on table or form data that a thin or rate-limited board may lack;
       // its legs passed every rule when it was booked. Only a leg whose own price left the band is removed.
+      // Owner standing rule for NerdyTips: top-5 v top-5 and bottom-3 v bottom-3 are excluded. The re-check logged such legs
+      // ("live B9086X drop (standings) AL Kawkab ... top-5 v top-5") but kept them (15 Dec 2026). During the rules re-book,
+      // drop a booked leg only when the table is known and it is a real clash; a missing table never drops a booked leg.
+      const clashKeys = new Set(ntReplan && NT_FAMILY.includes(strategy)
+        ? (recheckRaw.standingDropped || []).filter((row) => /^(top-5 v top-5|bottom-3 v bottom-3)$/.test(String(row?.reason || ''))).map((row) => `${row?.event?.eventId}|${row?.event?.market || row?.event?.grade || ''}`)
+        : []);
       const legs = NT_FAMILY.includes(strategy)
-        ? source.filter((leg) => !(recheck.oddsDropped || []).includes(leg) && !(ntReplan && ntLegRuleReason(leg)))
+        ? source.filter((leg) => !(recheck.oddsDropped || []).includes(leg) && !(ntReplan && ntLegRuleReason(leg)) && !clashKeys.has(`${leg?.eventId}|${leg?.market || leg?.grade || ''}`))
         : guardPublishedLegs(recheck.legs, { kind: 'pool', catalogue: tables, minFloor, maxCap, histories, now: clock });
       if (legs.length !== source.length) {
         logLegDrops(strategy, `live ${row.code} drop (standings)`, recheck.standingDropped, (item) => item?.reason || 'standing rule');
@@ -1257,7 +1263,10 @@ export function createBanker(options = {}) {
       // Stable day: no new rung beside the booked ones; only a dropped (unavailable) rung is re-booked.
       if (stable && !addNew && !dropped.some((row) => (Number(row.rung) || (row.legs || []).length) === group.rung)) continue;
       // On a thin pass no new smaller code is added beside the live ones; only a code that went bad is replaced.
-      if (thin && live.length && !dropped.some((row) => (Number(row.rung) || (row.legs || []).length) === group.rung)) continue;
+      // Rules re-book of the ladder: when the top rung was the NerdyTips 50 code and the pool lost a leg (29 -> 28), the old
+      // top rung is gone and the new top rung (28) was blocked as "thin", so the ladder lost its top rung (15 Dec 2026).
+      const ladderTopOnReplan = ntReplan && strategy === LADDER_STRATEGY && group === groups[groups.length - 1];
+      if (thin && live.length && !ladderTopOnReplan && !dropped.some((row) => (Number(row.rung) || (row.legs || []).length) === group.rung)) continue;
       if (group.rung <= lockedMax) {
         const previous = openRows.find((row) => (Number(row.rung) || (row.legs || []).length) === group.rung);
         if (previous) { keep.set(group.rung, previous); const at = dropped.indexOf(previous); if (at >= 0) dropped.splice(at, 1); }
@@ -2568,7 +2577,7 @@ export function createBanker(options = {}) {
 
   const FORCE_REBOOK_STAMP = 'floor-drift-2026-12-02';
   /** Bump this to re-book the day's unstarted NerdyTips-family codes once (after a rule change). Set 14 Dec 2026 for server/ntRules.mjs. */
-  const NT_RULES_REBOOK_STAMP = 'nt-table-rules-2026-12-15';
+  const NT_RULES_REBOOK_STAMP = 'nt-kawkab-clash-2026-12-15';
 
   async function rebookAllUnstarted() {
     if (!bookEnabled || !request) return false;
