@@ -102,3 +102,87 @@ export function ntBoost(tip) {
   if (!NT_RULES_ENABLED) return 0;
   return NT_PREFERRED.some((row) => matches(row, tip || {})) ? NT_BOOST : 0;
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * Table-position rules of 15 Dec 2026 (weekly review table-split section, PR #341). Owner: "Yes to todays games" (15 Dec 2026),
+ * so they apply to matches kicking off on 15 Dec 2026 (GMT) ONLY and expire after that day unless the owner approves them later.
+ * Switch: NT_TABLE_RULES (false reverses all four). Positions: server/ntTablePositions.mjs (learn/nt-table-positions.jsonl).
+ * A match with no usable table (status other than 'ok': no table, early season, unverified, not fetched) or a cup game is left
+ * exactly as it was. Bands are the weekly review's (tableSplit.bandOf): top5 = places 1-5, bot3 = last 3, bot4-5 = the two above
+ * them, the middle split into upper-mid and lower-mid.
+ * ------------------------------------------------------------------------------------------------------------- */
+import { bandOf } from './tableSplit.mjs';
+import { isCupLeague } from './bankerFilters.mjs';
+
+export const NT_TABLE_RULES = true;
+export const NT_TABLE_RULES_DAY = '2026-12-15';
+export const NT_TABLE_STRICT = Object.freeze({ minExpected: 0.8, minConfidence: 8.0 });
+export const NT_TABLE_BOOST = 0.015;
+
+const gmtDay = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString().slice(0, 10) : '');
+
+/** Are the table rules in force for a match kicking off at kickMs? */
+export function ntTableRulesActive(kickMs) {
+  return NT_RULES_ENABLED && NT_TABLE_RULES && gmtDay(kickMs) === NT_TABLE_RULES_DAY;
+}
+
+/**
+ * The positions a rule may use, or null when the match must be left as it is (no usable table, cup).
+ * pos: a learn/nt-table-positions.jsonl row. league: the fixture's league name (cup check).
+ */
+export function ntTableUsable(pos, league) {
+  if (!pos || pos.status !== 'ok') return null;
+  if (isCupLeague(league || '') || isCupLeague(pos.tableName || '')) return null;
+  const n = Number(pos.tableN);
+  if (!(n >= 8) || !pos.hpos || !pos.apos || !pos.hposS || !pos.aposS) return null;
+  return pos;
+}
+
+const top5Bottom3 = (a, b, n) => {
+  const x = bandOf(a, n); const y = bandOf(b, n);
+  return (x === 'top5' && y === 'bot3') || (x === 'bot3' && y === 'top5');
+};
+
+/**
+ * Rules 1, 3 and 4 for one candidate tip. Returns { rule, reason } when the tip is ruled out, else null.
+ * expected: league-index expected hit rate; confidence: NerdyTips 0-10.
+ */
+export function ntTableRuleDrop({ market, pos, league, expected, confidence, kickMs } = {}) {
+  if (!ntTableRulesActive(kickMs)) return null;
+  const p = ntTableUsable(pos, league);
+  if (!p) return null;
+  const n = Number(p.tableN);
+  const where = `H ${p.hpos} (home table ${p.hposS}) v A ${p.apos} (away table ${p.aposS}) of ${n}`;
+  const strictMiss = () => {
+    const exp = Number(expected);
+    if (!Number.isFinite(exp) || exp < NT_TABLE_STRICT.minExpected - 1e-9) return `index rate ${Number.isFinite(exp) ? Math.round(exp * 100) + '%' : 'none'} is under 80%`;
+    const conf = Number(confidence);
+    if (!Number.isFinite(conf) || conf < NT_TABLE_STRICT.minConfidence - 1e-9) return `confidence ${Number.isFinite(conf) ? conf : 'none'} is under 8.0`;
+    return '';
+  };
+  if (market === 'home' && !(p.hposS < p.aposS)) {
+    return { rule: 'T1', reason: `table rule 15 Dec (1): home tip, but the home team is not higher on the home table than the away team on the away table (${where})` };
+  }
+  if (market === 'under35' && top5Bottom3(p.hposS, p.aposS, n)) {
+    const miss = strictMiss();
+    if (miss) return { rule: 'T3', reason: `table rule 15 Dec (3): under 3.5 in a top-5 v bottom-3 match on the split tables needs index rate 80%+ and confidence 8.0+ (${miss}; ${where})` };
+  }
+  if (market === 'dc-1x' || market === 'dc-x2') {
+    const tipped = market === 'dc-1x' ? p.hpos : p.apos;
+    const other = market === 'dc-1x' ? p.apos : p.hpos;
+    const tb = bandOf(tipped, n); const ob = bandOf(other, n);
+    if (tb === 'lower-mid' && (ob === 'lower-mid' || ob === 'bot3')) {
+      const miss = strictMiss();
+      if (miss) return { rule: 'T4', reason: `table rule 15 Dec (4): ${market} with the tipped side lower-mid v ${ob} needs index rate 80%+ and confidence 8.0+ (${miss}; ${where})` };
+    }
+  }
+  return null;
+}
+
+/** Rule 2: +0.015 ranking boost for a home tip where the home team is top 5 and the away team bottom 3 (overall table). */
+export function ntTableBoost({ market, pos, league, kickMs } = {}) {
+  if (!ntTableRulesActive(kickMs) || market !== 'home') return 0;
+  const p = ntTableUsable(pos, league);
+  if (!p) return 0;
+  return bandOf(p.hpos, p.tableN) === 'top5' && bandOf(p.apos, p.tableN) === 'bot3' ? NT_TABLE_BOOST : 0;
+}

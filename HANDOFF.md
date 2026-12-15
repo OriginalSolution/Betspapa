@@ -764,6 +764,28 @@ Owner's ask (11 Dec): "learn from the busts and wins and adjust our strategies",
 
 **Finding on the first QC run (14 Dec, 09:39 GMT, by hand):** the master slip had 4 legs priced 1.18-1.19 (e.g. FC Ararat-Armenia v Ararat Yerevan @1.19, Neftchi Baku v Imisli @1.18), while the guardian's own odds check said "inside the odds table". Not changed; needs a look at whether master legs may go under 1.20.
 
+## 5c. NerdyTips table-position rules for 15 Dec 2026 only (owner: "Yes to todays games")
+
+**Scope.** The owner approved the four table-position suggestions of the 14 Dec weekly review (table-split section, §5.10 / PR #341) for the games of **15 Dec 2026 (GMT) only**. They sit in `server/ntRules.mjs` under the switch `NT_TABLE_RULES` (and the master `NT_RULES_ENABLED`), and `ntTableRulesActive(kickMs)` is true only for matches kicking off on `NT_TABLE_RULES_DAY = '2026-12-15'` (GMT). From 16 Dec they do nothing unless the owner approves them for longer (then change the day check, with his yes). To reverse on 15 Dec: set `NT_TABLE_RULES = false`, redeploy, bump the re-book stamp. No other rule changed.
+
+**Positions.** `server/ntTablePositions.mjs` rebuilds each upcoming NerdyTips fixture's match-day positions with the #341 code (`legPositions.mjs`: `stats_season_tables/<seasonId>` + `stats_season_fixtures2/<seasonId>/1`, matches finished 2 h+ before kick-off; Sportradar through WARP `socks5h://127.0.0.1:41080`, read-only). Rows: `learn/nt-table-positions.jsonl` (kept apart from `learn/leg-positions.jsonl` so the weekly review never reuses a pre-kick-off row). The banker refreshes them at the start of every NerdyTips 50 pass while a tipped fixture kicks off on 15 Dec (rows older than 3 h are recomputed until kick-off). The selection path reads the file (cached by mtime).
+
+**Left as before:** a match whose row is not status `ok` (no table, early season, unverified, fetch error) and cup games (`isCupLeague` on the fixture league or the table name).
+
+**Rules** (bands = `tableSplit.bandOf`): 
+1. T1, home tips: the home team must be higher on the HOME-only table than the away team is on the AWAY-only table (`hposS < aposS`); otherwise the tip is ruled out (S37 / nerdym-* fall to the next best tip; S28 and S31-S34 drop the leg, as for the 14 Dec rules).
+2. T2, home tips with the home team top 5 and the away team bottom 3 on the overall table: +0.015 ranking boost (same size as the perfect-pair boost; ranking only).
+3. T3, under 3.5 when one side is top 5 and the other bottom 3 on the split tables: needs index rate >= 80% and confidence >= 8.0.
+4. T4, dc-1x / dc-x2 when the tipped side is lower-mid on the overall table and the opponent is lower-mid or bottom 3: needs index rate >= 80% and confidence >= 8.0.
+
+**Wiring.** `ntOwnerRuleReason` (extraStrategies.mjs) calls `ntTableDecision`, so every NerdyTips desk that used the 14 Dec rules gets T1/T3/T4, and `ntLegRuleReason` strips such legs from unstarted packed codes during the re-book pass (`ntReplan`). `ntBoostFor` adds the T2 boost. Each drop/boost is logged once per event+market to `learn/nt-table-rules-decisions.jsonl`.
+
+**Re-book.** `NT_RULES_REBOOK_STAMP = 'nt-table-rules-2026-12-15'` in `server/banker.mjs` (same mechanism as §5a: up to 6 forced NerdyTips-only passes, 6 min apart, before 20:45 GMT; started codes stay locked).
+
+**Settle note.** `scripts/learn.mjs settle` adds a line `table rules 15 Dec: ...` to its summary when the decisions file exists: `server/ntTableReport.mjs` grades each dropped/boosted event+market from `results.jsonl` or the Sportradar final score and writes `learn/reviews/nt-table-rules-2026-12-15.md|json`. Report only.
+
+Tests: `server/ntTableRules.test.mjs`.
+
 ## 6. Owner standing rules
 
 These rules apply to **picks, trends, slips, and every Codes strategy except the NerdyTips family (S28–S34) and 80% Sure / 100-odds Sure (S35–S36, own rules in §5.6)**. For S28–S34 the owner’s only standing rule is the top-5 v top-5 / bottom-3 v bottom-3 exclusion; everything else in that family comes from the league-index research in §5.4. He will say when to add other standing rules to those codes.
