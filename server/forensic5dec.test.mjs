@@ -295,3 +295,52 @@ test('SportyBet lookups rotate through a backlog instead of asking the same unli
   await resolver.resolveMany(matches);
   assert.deepEqual(asked.sort(), [1, 2, 3, 4]);
 });
+
+test('a rate-limited SportyBet answer (bizCode 19411, HTTP 200) is a failed read, retried in 10 minutes, then settles (CO Medenine 2-1, 15 Dec 2026)', async () => {
+  const clock = { value: KICK + 4 * 3600_000 };
+  let limited = true;
+  let asked = 0;
+  const fetchImpl = async (url) => {
+    if (String(url).includes('sportybet.com/api/gh/factsCenter/event')) {
+      asked += 1;
+      if (limited) return { ok: true, status: 200, json: async () => ({ bizCode: 19411, innerMsg: 'Rate Limit Exceeded' }) };
+      return { ok: true, status: 200, json: async () => ({ bizCode: 10000, data: { matchStatus: 'Ended', setScore: '2:1', gameScore: ['1:1', '1:0'] } }) };
+    }
+    return { ok: false, status: 500, json: async () => ({}) };
+  };
+  const resolver = createScoreResolver({ fetchImpl, now: () => clock.value, log: { error() {} }, relay: null });
+  const rec = results(resolver, clock);
+  rec.recordBanker({ code: { id: 'banker:nerdym-away:8U2JPV', strategy: 'nerdym-away', code: '8U2JPV' }, picks: [pick(77649542, 'away', { home: 'CO Medenine', away: 'Stade Gabesien' })] });
+  await rec.settle();
+  let row = Object.values(rec.record.picks)[0];
+  assert.equal(row.status, 'open', 'a 19411 is not an answer');
+  assert.equal(resolver.status().sportybet.ok, 0, 'a 19411 is not counted as ok');
+  assert.ok(resolver.status().sportybet.errors >= 1);
+  limited = false;
+  clock.value += 11 * 60_000;
+  await rec.settle();
+  row = Object.values(rec.record.picks)[0];
+  assert.equal(asked, 2, 'asked again after 10 minutes, not an hour');
+  assert.equal(row.status, 'lost');
+  assert.equal(row.ft, '2-1');
+  assert.equal(row.source, 'sportybet');
+});
+
+test('SportyBet event detail goes through the live relay first when it is configured', async () => {
+  const clock = { value: KICK + 4 * 3600_000 };
+  const seen = [];
+  const fetchImpl = async (url, init) => {
+    seen.push(String(url));
+    if (String(url).startsWith('http://127.0.0.1:5710/event')) {
+      assert.equal(init.headers['x-relay-key'], 'k');
+      assert.match(String(url), /eventId=sr%3Amatch%3A91/);
+      return { ok: true, status: 200, json: async () => ({ bizCode: 10000, data: { matchStatus: 'Ended', setScore: '0:2', gameScore: ['0:1', '0:1'] } }) };
+    }
+    return { ok: false, status: 500, json: async () => ({}) };
+  };
+  const resolver = createScoreResolver({ fetchImpl, now: () => clock.value, log: { error() {} }, relay: { url: 'http://127.0.0.1:5710', key: 'k' } });
+  const verdicts = await resolver.resolveMany([{ id: 91, home: 'EGS Gafsa', away: 'Kalaa Sport', kickMs: KICK }]);
+  assert.equal(verdicts.get(91).kind, 'final');
+  assert.deepEqual(verdicts.get(91).ft, { home: 0, away: 2 });
+  assert.ok(!seen.some((u) => u.includes('sportybet.com/api/gh/factsCenter/event')), 'no direct SportyBet read when the relay answered');
+});

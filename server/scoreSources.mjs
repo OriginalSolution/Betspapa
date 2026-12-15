@@ -13,6 +13,11 @@
  *      nothing 2.5 h after kick-off. The 90-minute score is the sum of the two half scores in
  *      `gameScore`; extra time is never added. Added 10 Dec 2026: Welsh and other small-league legs
  *      from 5–9 Dec stayed open because no other source lists them.
+ *      The read goes through the VPS live relay first (LIVE_RELAY_URL + LIVE_RELAY_KEY, WARP egress), then
+ *      direct. A rate-limited answer (bizCode 19411, or the pacer's local back-off body, both HTTP 200) or
+ *      one without `data` is a failed read: it counts against the breaker and is retried after 10 minutes,
+ *      not an hour. Fixed 15 Dec 2026: Tunisia Ligue 2 / Saudi D2 / Thai / U21 legs from 11:50–13:00 GMT
+ *      stayed open 6 h because every SportyBet answer was a 19411 counted as "ok".
  * Two sources that disagree leave the match open and flag it. Each source has a
  * circuit breaker with backoff, so one failing source or match never starves the queue.
  */
@@ -28,6 +33,23 @@ const SB_EVENT = (id) => `https://www.sportybet.com/api/gh/factsCenter/event?eve
 export const SPORTYBET_LOOKUPS = 40;
 const SB_AFTER_MS = 150 * 60 * 1000;
 const SB_RETRY_MS = 60 * 60 * 1000;
+/** A rate-limited or empty SportyBet read is retried sooner than a real "not finished yet" answer. */
+export const SB_LIMITED_RETRY_MS = 10 * 60 * 1000;
+
+/** The VPS live relay (relay/server.mjs, /event path). Same env as the live watcher; null when unset. */
+export function scoreRelayConfig(env = process.env) {
+  const url = String(env?.LIVE_RELAY_URL || '').trim().replace(/\/+$/, '');
+  const key = String(env?.LIVE_RELAY_KEY || '').trim();
+  if (!url || !key || !/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$))/.test(url)) return null;
+  return { url, key };
+}
+
+/** A SportyBet event-detail body that actually answers: an object `data` and no rate-limit / error bizCode. */
+export function sportybetUsable(body) {
+  if (!body || typeof body !== 'object') return false;
+  if (body.bizCode != null && Number(body.bizCode) !== 10000) return false;
+  return Boolean(body.data) && typeof body.data === 'object';
+}
 const FINAL_IDS = new Set([100, 110, 120]);
 const VOID_IDS = new Map([[60, 'Postponed'], [61, 'Postponed'], [70, 'Cancelled'], [90, 'Abandoned'], [91, 'Walkover'], [95, 'Walkover']]);
 /** A match still "not started" this long after its kick-off was not played that day: void, as a bookmaker settles it. */
@@ -288,7 +310,7 @@ export function combineOutcomes(outcomes) {
   return { kind: 'pending' };
 }
 
-export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(), breaker = createBreaker({ now }), log = console, matchLookups = 40, sportybetLookups = SPORTYBET_LOOKUPS } = {}) {
+export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(), breaker = createBreaker({ now }), log = console, matchLookups = 40, sportybetLookups = SPORTYBET_LOOKUPS, relay = scoreRelayConfig() } = {}) {
   const cache = new Map();
   // A match SportyBet could not settle is not asked again for an hour, so the lookups rotate through the backlog.
   const sbTried = new Map();
@@ -303,6 +325,36 @@ export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(),
       return body;
     } catch (error) {
       breaker.failure(source, error);
+      throw error;
+    }
+  }
+
+  /** SportyBet event detail: relay first, then direct. Throws (and counts a breaker failure) on a limited or empty answer. */
+  async function sportybetDetail(id) {
+    const eventId = `sr:match:${id}`;
+    if (relay) {
+      try {
+        const response = await fetchImpl(`${relay.url}/event?eventId=${encodeURIComponent(eventId)}`, { headers: { 'x-relay-key': relay.key }, signal: AbortSignal.timeout(15_000) });
+        if (response.ok) {
+          const body = await response.json();
+          if (sportybetUsable(body)) {
+            breaker.success('sportybet');
+            return body.data;
+          }
+        }
+      } catch {
+        /* fall through to the direct read */
+      }
+    }
+    try {
+      const response = await fetchImpl(SB_EVENT(id), { headers: HEADERS, signal: AbortSignal.timeout(15_000) });
+      if (!response.ok) throw new Error(`sportybet ${response.status}`);
+      const body = await response.json();
+      if (!sportybetUsable(body)) throw new Error(Number(body?.bizCode) === 19411 ? 'sportybet 19411 rate limited' : `sportybet no data (bizCode ${body?.bizCode ?? 'none'})`);
+      breaker.success('sportybet');
+      return body.data;
+    } catch (error) {
+      breaker.failure('sportybet', error);
       throw error;
     }
   }
@@ -379,11 +431,11 @@ export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(),
         sbTried.set(Number(match.id), clock);
         if (sbTried.size > 5000) sbTried.delete(sbTried.keys().next().value);
         try {
-          const body = await getJson('sportybet', SB_EVENT(match.id));
-          const one = sportybetOutcome(body && typeof body.data === 'object' ? body.data : null, match.kickMs, clock);
+          const one = sportybetOutcome(await sportybetDetail(match.id), match.kickMs, clock);
           if (one) outcomes.push(one);
         } catch {
-          /* counted by the breaker */
+          // Counted by the breaker. A limited read is not an answer: ask again in 10 minutes, not an hour.
+          sbTried.set(Number(match.id), clock - SB_RETRY_MS + SB_LIMITED_RETRY_MS);
         }
       }
       verdicts.set(Number(match.id), combineOutcomes(outcomes));
