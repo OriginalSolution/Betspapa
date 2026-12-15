@@ -1267,7 +1267,7 @@ export function createBanker(options = {}) {
       const groupMin = group.short && group.legs.length < MIN_SLIP_LEGS ? Math.min(minLegs, SURE_SHORT_MIN_LEGS) : minLegs;
       let placed = [];
       try {
-        const out = await placeAgree(group.legs, { minLegs: groupMin, short: group.short === true });
+        const out = await placeAgree(NT_SHARE_FREE.has(strategy) ? (group.legs || []).map((leg) => (leg && leg.free === true ? leg : { ...leg, free: true })) : group.legs, { minLegs: groupMin, short: group.short === true });
         placed = Array.isArray(out) ? out : out ? [out] : [];
       } catch (error) {
         log.error?.(`[codes] ${strategy} rung ${group.rung}: ${error instanceof Error ? error.message : error}`);
@@ -2230,6 +2230,7 @@ export function createBanker(options = {}) {
     return skip || picked?.notes?.[0] || `no fixtures fit ${name} with a SportyBet price`;
   }
 
+  const NT_SHARE_FREE = new Set([...NT_FAMILY, LADDER_STRATEGY, TREBLE_STRATEGY, NT_COMBO_STRATEGY]);
   async function bookPackedDaily(strategyId, day, open, emptyWhy, opts = {}) {
     const name = strategyById(strategyId)?.name || strategyId;
     await commitPacked({
@@ -2241,7 +2242,9 @@ export function createBanker(options = {}) {
       emptyClosest: (!open?.length || opts.exactEmpty) && emptyWhy ? { match: name, reason: emptyWhy } : null,
       exactEmpty: Boolean(opts.exactEmpty),
       extraFields: strategyId === 'under25' ? { rulesVersion: UNDER25_RULES } : {},
-      placeGroup: (group) => placeAgree(group),
+      // NerdyTips-family legs are free legs, but booked ones are stored without `free`, and copies made on the way to the
+      // share guard lost it, so the guard judged them on the normal bands/standings (15 Dec 2026: S28 kept 11 of 29).
+      placeGroup: (group) => placeAgree(NT_SHARE_FREE.has(strategyId) ? (group || []).map((leg) => (leg && leg.free === true ? leg : { ...leg, free: true })) : group),
       force: Boolean(opts.force),
       confirmEmpty: Boolean(opts.confirmEmpty),
     });
