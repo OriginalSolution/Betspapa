@@ -1094,7 +1094,9 @@ export function createBanker(options = {}) {
         logLegDrops(strategy, `live ${row.code} drop (last-5 form)`, recheck.formDropped, (item) => item?.reason || 'lost 3 or more of the last 5');
         logLegDrops(strategy, `live ${row.code} drop (odds band)`, recheck.oddsDropped, (item) => rangeReason(item?.market || item?.grade || '', item?.odds));
       }
-      return legs.length === (row.legs || []).length ? row : { ...row, legs };
+      // Carry the legs on as free legs, so the share guard (placeAgree) does not judge stored NerdyTips legs on the normal bands.
+      const carried = NT_FAMILY.includes(strategy) ? legs.map((leg) => (leg && leg.free === true ? leg : { ...leg, free: true })) : legs;
+      return legs.length === (row.legs || []).length && carried.every((leg, i) => leg === legs[i]) ? row : { ...row, legs: carried };
     });
     const plan = planPackedRebook(cleanedLive, filtered, { now: clock, size: CODES_PART });
     const stripped = live.some((row, index) => (cleanedLive[index]?.legs || []).length !== (row.legs || []).length);
@@ -1967,6 +1969,8 @@ export function createBanker(options = {}) {
   }
 
   async function placeAgree(group, { minLegs = MIN_SLIP_LEGS, short = false } = {}) {
+    // NerdyTips-family legs are "free" legs (their own odds rules), but booked legs are stored without `free`, so the share
+    // guard judged them on the normal bands and standings and stripped them (15 Dec 2026: S28 rebuilt 29 legs, kept 11).
     const bookable = (group || []).map((leg) => ({ ...leg, market: leg.market || leg.grade || '' }));
     if (typeof options.bookAgree === 'function') {
       const placed = await options.bookAgree(bookable);
