@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { DEFAULT_SOCKS, captureBooked, learnPath, readJsonl, readScorecard, reviewMarkdown, settleBooked, weeklyReview } from '../server/learnLog.mjs';
 import { refreshIndexGuarded } from '../server/ntIndex.mjs';
 import { tableSplitSection } from '../server/weeklySplit.mjs';
+import { tableRulesOneLine, tableRulesReport } from '../server/ntTableReport.mjs';
 
 const dataDir = process.env.ENGINE_DATA_DIR || join(process.cwd(), 'data', 'engine');
 const [cmd = 'nightly', ...rest] = process.argv.slice(2);
@@ -32,7 +33,14 @@ function capture() {
 
 async function settle() {
   const summary = await settleBooked({ dataDir, day: arg('day'), socks: process.env.LEARN_SOCKS ?? DEFAULT_SOCKS });
-  console.log(`[learn] settle: ${JSON.stringify(summary)}`);
+  // 15 Dec 2026 table-position rules: note how the legs they dropped or boosted did (report only).
+  let note = '';
+  try {
+    if (existsSync(join(dataDir, 'learn', 'nt-table-rules-decisions.jsonl'))) note = ' | ' + tableRulesOneLine(await tableRulesReport({ dataDir, socks: process.env.LEARN_SOCKS ?? DEFAULT_SOCKS }));
+  } catch (error) {
+    note = ' | table rules 15 Dec report failed: ' + String(error?.message || error).slice(0, 120);
+  }
+  console.log(`[learn] settle: ${JSON.stringify(summary)}${note}`);
 }
 
 function refresh() {

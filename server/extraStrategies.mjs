@@ -10,7 +10,10 @@ import { priceInRange } from './oddsRange.mjs';
 import { SCORE_MIN, scoreTip, scoredMarket } from './ntScore.mjs';
 import { teamUid } from './occurrence.mjs';
 import { isDc12 } from './dc12.mjs';
-import { ntBlockedReason, ntBoost, ntDcx2StrictReason } from './ntRules.mjs';
+import { ntBlockedReason, ntBoost, ntDcx2StrictReason, ntTableBoost, ntTableRuleDrop, ntTableRulesActive } from './ntRules.mjs';
+import { tablePositionsCached } from './ntTablePositions.mjs';
+import { join as joinPath } from 'node:path';
+import { appendFileSync as appendDecision, mkdirSync as mkdirDecision } from 'node:fs';
 import { labelFor } from './occurrence.mjs';
 import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
 import { STANDING_RULE, dcBacksLeader } from './standingsFilter.mjs';
@@ -1901,9 +1904,47 @@ export function ntOwnerRuleReason(event, tip, market, confidence, price) {
   const odds = Number(price);
   if (odds > 1.01 && market === 'dc-x2' && scoredMarket(market)) {
     const scored = nerdyScoreOf(event, { market, confidence, league: tip?.league }, odds);
-    return ntDcx2StrictReason({ market, price: odds, expected: scored?.p, confidence });
+    const strict = ntDcx2StrictReason({ market, price: odds, expected: scored?.p, confidence });
+    if (strict) return strict;
   }
+  const table = ntTableDecision(event, tip, market, confidence, odds > 1.01 ? odds : 0);
+  if (table?.drop) return table.drop.reason;
   return '';
+}
+
+const NT_TABLE_DATA_DIR = () => process.env.ENGINE_DATA_DIR || joinPath(process.cwd(), 'data', 'engine');
+const decisionSeen = new Set();
+/** Records one decision per (event, market, rule, outcome) for the settle report (learn/nt-table-rules-decisions.jsonl). */
+function recordTableDecision(event, market, price, confidence, expected, rule, outcome, pos) {
+  const key = [event?.eventId, market, rule, outcome].join('|');
+  if (decisionSeen.has(key)) return;
+  decisionSeen.add(key);
+  try {
+    const dir = joinPath(NT_TABLE_DATA_DIR(), 'learn');
+    mkdirDecision(dir, { recursive: true });
+    appendDecision(joinPath(dir, 'nt-table-rules-decisions.jsonl'), JSON.stringify({ at: new Date().toISOString(), eventId: event?.eventId, match: `${event?.home || ''} v ${event?.away || ''}`.trim(), league: event?.tournament || event?.league || '', market, price: Number(price) || null, confidence: Number(confidence) || null, expected: Number.isFinite(Number(expected)) ? Number(expected) : null, rule, outcome, hpos: pos?.hpos ?? null, apos: pos?.apos ?? null, hposS: pos?.hposS ?? null, aposS: pos?.aposS ?? null, tableN: pos?.tableN ?? null }) + '\n');
+  } catch { /* logging only */ }
+}
+
+/**
+ * Table-position rules of 15 Dec 2026 (server/ntRules.mjs). Returns null when they do not apply to this match
+ * (switch off, another day, no usable table, cup), else { pos, drop, boost }.
+ */
+export function ntTableDecision(event, tip, market, confidence, price, record = true) {
+  const kick = kickMsOf(event);
+  if (!event?.eventId || !ntTableRulesActive(kick)) return null;
+  const pos = tablePositionsCached(NT_TABLE_DATA_DIR()).get(event.eventId);
+  const league = event?.tournament || event?.league || tip?.league || '';
+  let expected = null;
+  if (Number(price) > 1.01 && (market === 'under35' || market === 'dc-1x' || market === 'dc-x2') && scoredMarket(market)) {
+    expected = nerdyScoreOf(event, { market, confidence, league: tip?.league }, Number(price))?.p ?? null;
+  }
+  const drop = ntTableRuleDrop({ market, pos, league, expected, confidence, kickMs: kick });
+  const boost = ntTableBoost({ market, pos, league, kickMs: kick });
+  if (!record) return { pos, drop, boost };
+  if (drop) recordTableDecision(event, market, price, confidence, expected, drop.rule, 'dropped', pos);
+  else if (boost) recordTableDecision(event, market, price, confidence, expected, 'T2', 'boosted', pos);
+  return { pos, drop, boost };
 }
 
 /**
@@ -1912,13 +1953,14 @@ export function ntOwnerRuleReason(event, tip, market, confidence, price) {
  */
 export function ntLegRuleReason(leg) {
   if (!leg?.market) return '';
-  const event = { tournament: leg.league || '', league: leg.league || '', country: leg.country || '' };
+  const event = { eventId: leg.eventId, home: leg.home, away: leg.away, kickoff: leg.kickoff, tournament: leg.league || '', league: leg.league || '', country: leg.country || '' };
   return ntOwnerRuleReason(event, { league: leg.league || '' }, leg.market, Math.round(Number(leg.confidence) * 100) / 10, leg.odds);
 }
 
 /** Item 5 ranking boost for a leg (0 or ntRules NT_BOOST); added to the ranking score only, after every filter has passed. */
 function ntBoostFor(event, tip, market) {
-  return ntBoost(ntRuleKey(event, tip, market));
+  const table = ntTableDecision(event, tip, market, tip?.confidence, 0, false);
+  return ntBoost(ntRuleKey(event, tip, market)) + (table?.boost || 0);
 }
 
 export function nerdySkipReason(event, tip, priceOf, now = 0) {

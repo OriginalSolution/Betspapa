@@ -80,6 +80,8 @@ import { filterCodesLegs } from './codesFilters.mjs';
 import { guardPublishedLegs, inspectSlip } from './slipValidator.mjs';
 import { rangeReason } from './oddsRange.mjs';
 import { attachTableSides } from './tableSides.mjs';
+import { refreshTablePositions } from './ntTablePositions.mjs';
+import { NT_TABLE_RULES_DAY, ntTableRulesActive } from './ntRules.mjs';
 import { hasLeagueTable } from './standingsFilter.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
@@ -2410,6 +2412,14 @@ export function createBanker(options = {}) {
         }
         if (!prepared.ready) continue;
         board = fixtures.filter((event) => prepared.tips.has(event.eventId));
+        // Table-position rules of 15 Dec 2026 (server/ntRules.mjs): refresh match-day positions for today's tipped fixtures.
+        if (board.some((event) => ntTableRulesActive(Date.parse(event.kickoff || '') || Number(event.kickMs)))) {
+          try {
+            await refreshTablePositions({ dataDir: options.dir || process.env.ENGINE_DATA_DIR || '', eventIds: board.map((event) => event.eventId), socks: process.env.LEARN_SOCKS ?? undefined, log: (line) => log.info?.(line) });
+          } catch (error) {
+            log.error?.(`[codes] nerdytips table positions: ${error instanceof Error ? error.message : error}`);
+          }
+        }
         lastNtPass = { day: id, matched: prepared.tips.size, force: Boolean(opts.force), at: clock };
         try {
           picked = pickStrategy(row.id, board, indexes, { now: clock, requireOdds: true, priceOf, keepSkipped: true, nerdy: prepared });
@@ -2544,7 +2554,7 @@ export function createBanker(options = {}) {
 
   const FORCE_REBOOK_STAMP = 'floor-drift-2026-12-02';
   /** Bump this to re-book the day's unstarted NerdyTips-family codes once (after a rule change). Set 14 Dec 2026 for server/ntRules.mjs. */
-  const NT_RULES_REBOOK_STAMP = 'nt-rules-2026-12-14b';
+  const NT_RULES_REBOOK_STAMP = 'nt-table-rules-2026-12-15';
 
   async function rebookAllUnstarted() {
     if (!bookEnabled || !request) return false;
@@ -2801,7 +2811,7 @@ export function createBanker(options = {}) {
           if (lastNtPass && lastNtPass.day === todayGmt && lastNtPass.force && lastNtPass.matched > 0) {
             ntRebook.runs += 1;
             ntRebook.day = todayGmt;
-            log.info?.(`[codes] nerdytips family re-book pass ${ntRebook.runs}/6 for ${todayGmt} under the 14 Dec owner rules (${lastNtPass.matched} tips matched)`);
+            log.info?.(`[codes] nerdytips family re-book pass ${ntRebook.runs}/6 for ${todayGmt} under the NerdyTips owner rules, stamp ${NT_RULES_REBOOK_STAMP} (${lastNtPass.matched} tips matched)`);
           }
         } catch (error) {
           log.error?.(`[codes] nerdytips rules re-book: ${error instanceof Error ? error.message : error}`);
