@@ -389,6 +389,9 @@ img.crest { display: inline-block; padding: 1px; }
   backdrop-filter: blur(16px);
   border-top: 1px solid var(--line);
 }
+.tabbar.has-code-hub {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
 .tab, .side-link {
   display: flex;
   flex-direction: column;
@@ -406,6 +409,13 @@ img.crest { display: inline-block; padding: 1px; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.tabbar.has-code-hub .tab-name {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.05;
+  overflow: visible;
+  text-overflow: clip;
 }
 .tab.is-active, .side-link.is-active { color: var(--text); }
 .tab-icon { position: relative; display: grid; place-items: center; }
@@ -3042,6 +3052,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .topbar { position: relative; }
   .comp-head { top: 0; }
   .tab { flex-direction: row; gap: 6px; }
+  .tabbar.has-code-hub .tab { flex-direction: column; gap: 1px; }
 }
 
 /* Desktop and big tablets: the centre column grows with the screen; the right rail
@@ -3937,6 +3948,7 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 @media (max-width: 360px) {
   .tab { gap: 1px; padding: 0 1px; }
   .tab span { font-size: 9px; }
+  .tabbar.has-code-hub .tab { padding: 0; }
   .week-day { width: 50px; }
 }
 
