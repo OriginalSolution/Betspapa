@@ -12,13 +12,16 @@ export const OWNER_PRODUCT_ID = 'betspapa_pro_owner';
 /** 1 Jan 9999 UTC. The grant does not expire. */
 export const OWNER_EXPIRY_MS = Date.UTC(9999, 0, 1);
 export const OWNER_ATTEMPT_LIMIT = 8;
+/** Shortest code the check will hash. Joe's chosen code is this long. */
+export const OWNER_CODE_MIN_LENGTH = 11;
 const WINDOW_MS = 15 * 60 * 1000;
 
 /**
  * scrypt$<saltHex>$<hashHex> of the owner code, hashed after normalizeOwnerCode.
  * The salt is the hex string itself, matching passwordMatchesHash.
+ * Replaced 16 Dec 2026 when Joe chose a memorable code. The previous code no longer matches.
  */
-export const OWNER_CODE_HASH = 'scrypt$bada00f3f76335fd115ac7f7af86d1ea$f2706c5fc34e86333bf7e599bedc169fa5eb8792ba56f87e9f8b67cf3a299203c4664473509e16c08f7eb6f79ba93870659d1fef08ab20ebf4a98af2ba78b4b8';
+export const OWNER_CODE_HASH = 'scrypt$4d014624c5288be367198fff3541a06b$4248426d14990b580b87861293ac09003127f6fa0d127772312e0f1371f7887e8655d7032daa795ed37d68675abadeefc4a72f0b6a78de5abca4ac83206a481b';
 
 const attempts = new Map();
 
@@ -48,7 +51,7 @@ export function clearOwnerFailures(ip) {
   attempts.delete(String(ip || 'local'));
 }
 
-/** Hyphens, spaces and line breaks are typing aids. They are not part of the code. */
+/** Hyphens, spaces and line breaks are typing aids. An underscore stays part of the code. */
 export function normalizeOwnerCode(code) {
   const text = String(code ?? '');
   if (text.length > 200) return '';
@@ -58,7 +61,7 @@ export function normalizeOwnerCode(code) {
 export function verifyOwnerGrant({ email, code, hash = OWNER_CODE_HASH } = {}) {
   const normalized = normalizeOwnerCode(code);
   const emailOk = emailsMatch(email, OWNER_EMAIL);
-  const lengthOk = normalized.length >= 16 && normalized.length <= 64;
+  const lengthOk = normalized.length >= OWNER_CODE_MIN_LENGTH && normalized.length <= 64;
   // A wrong email still pays for the slow check, so the answer does not reveal which part failed.
   const codeOk = lengthOk && passwordMatchesHash(normalized, hash);
   if (!lengthOk) passwordMatchesHash('owner-code-length', hash);
