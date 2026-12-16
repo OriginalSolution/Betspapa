@@ -3,6 +3,7 @@ package com.betspapa.scores.watch
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
+import com.betspapa.scores.BuildConfig
 import com.betspapa.watch.CodeLock
 import com.betspapa.watch.NoteCopy
 import com.betspapa.watch.WatchMatch
