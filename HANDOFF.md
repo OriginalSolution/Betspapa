@@ -1,8 +1,8 @@
 # Betspapa hand-off
 
-Last updated **16 Dec 2026, about 02:10 GMT** (Codes tab booking codes require Pro on the Play build; earlier sections are as of 15 Dec 2026 unless a later note says otherwise). Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
+Last updated **16 Dec 2026** (Codes tab requires Pro on the Play build; Expert requires the yearly plan. Joe approved Pro prices GHS 20 weekly, GHS 59 monthly, GHS 449 yearly). Earlier: **15 Dec 2026, about 22:10 GMT** (S53 1UP early, and NerdyTips now follows every standing rule plus 1UP; earlier sections are as of 14 Dec 2026 unless a later note says otherwise). Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
 
-**Codes tab locked to Pro (16 Dec 2026).** Joe: lock the Codes tab to premium or subscription, and lock Expert to the yearly plan only. This uses the existing Betspapa Pro subscription (`betspapa_pro_weekly` GHS 15, `betspapa_pro_monthly` GHS 45, `betspapa_pro_yearly` GHS 399). Prices are not changed here. It does not add a payment system, ads, or a new screen. NerdyTips is not renamed.
+**Codes tab locked to Pro (16 Dec 2026).** Joe: lock the Codes tab to premium or subscription, and lock Expert to the yearly plan only. This uses the existing Betspapa Pro subscription (`betspapa_pro_weekly` GHS 20, `betspapa_pro_monthly` GHS 59, `betspapa_pro_yearly` GHS 449, approved 16 Dec 2026). It does not add a payment system, ads, or a new screen. NerdyTips is not renamed.
 
 | Surface | Other codes | Expert / NerdyTips |
 | --- | --- | --- |
@@ -853,7 +853,7 @@ These rules apply to **picks, trends, slips, and every Codes strategy except the
 - **Keep this file updated** with every change.
 - Real crests only; initials are only a brief stand-in.
 - The AI fixer never publishes a release, never pushes a tag, never touches a keystore or env file.
-- Pro prices GHS 15 / 45 / 399. The owner said yes to Pro on 10 Dec 2026; it is on in the 0.4.62 Play build (billing only, no ads: `ADS_ENABLED = false` until real AdMob units, privacy policy and Data safety are done). iOS keeps Pro off regardless until Apple in-app purchase is built (§3a).
+- Pro prices GHS 20 weekly, GHS 59 monthly and GHS 449 yearly. Joe approved these on 16 Dec 2026; they replace GHS 15 / 45 / 399. The owner said yes to Pro on 10 Dec 2026; it is on in the 0.4.62 Play build (billing only, no ads: `ADS_ENABLED = false` until real AdMob units, privacy policy and Data safety are done). iOS keeps Pro off regardless until Apple in-app purchase is built (§3a). The live Play Console prices are changed separately; the app fallbacks in `src/lib/proAccess.ts` and the product table in §11 record these prices.
 - Developer name stays TraffiAlert GH. Do not accept the Play Terms of Service for the owner.
 - Xiaomi HyperOS leaves Sound off for new apps; the goal cheer is silent until the owner turns it on.
 
@@ -1062,13 +1062,13 @@ When the product changes in a way the next person would miss, update this file a
 
 **Betspapa Pro (BC-3) status, 10 Dec 2026.** What is merged: Play Billing plugin (`android/app/src/billing/java/.../PlayBillingPlugin.java`, `billingclient:billing:8.0.0`, SUBS products, first offer token of the product), JS bridge `src/lib/playBilling.ts`, entitlement and limits `src/lib/proAccess.ts` (free: 80%+ tier only, 5 follows, early codes 6 h+ before kick-off locked unless a rewarded video was watched; Pro: everything), Pro screen `src/pages/ProPage.tsx` (Play prices with GHS fallbacks, buy, restore, rewarded video), AdMob banner `src/components/AdSlot.tsx` (Today) and rewarded video `src/lib/ads.ts` (Google **test** units only), server verify `POST /api/pro/verify` (`server/proBilling.mjs`, Play Developer API `purchases.subscriptionsv2`, entitlements in `$ENGINE_DATA_DIR/pro-entitlements.json`). The switch is the compile-time `PRO_UI_ENABLED` in `src/lib/proFlag.ts`; since 0.4.62 it is **true**, and `proUiOn()` (flag AND Play build) is what every screen checks, so only the Play build sells, limits and shows Pro. Ads are a separate constant `ADS_ENABLED = false`. From **0.4.61** the Play build ships the billing library (BILLING permission) so the subscriptions can be created in Play Console; it still ships **no AdMob SDK and no AD_ID** (the Play workflow fails if they appear).
 
-Play Console → Monetize → Products → Subscriptions (needs the owner's Console sign-in and a 0.4.61+ upload first; prices in Ghana cedi, Ghana availability; other countries optional):
+Play Console → Monetize → Products → Subscriptions (needs the owner's Console sign-in and a 0.4.61+ upload first; prices in Ghana cedi, Ghana availability; other countries optional). Joe approved the prices below on 16 Dec 2026 (they replace GHS 15 / 45 / 399). This table is the repository record; the live Play Console change is separate, and the app fallbacks in `src/lib/proAccess.ts` match it:
 
 | Product ID | Name | Base plan ID | Type | Billing period | Price (GHS) |
 | --- | --- | --- | --- | --- | --- |
-| `betspapa_pro_weekly` | Betspapa Pro — weekly | `weekly` | Auto-renewing | 1 week | 15.00 |
-| `betspapa_pro_monthly` | Betspapa Pro — monthly | `monthly` | Auto-renewing | 1 month | 45.00 |
-| `betspapa_pro_yearly` | Betspapa Pro — yearly | `yearly` | Auto-renewing | 1 year | 399.00 |
+| `betspapa_pro_weekly` | Betspapa Pro — weekly | `weekly` | Auto-renewing | 1 week | 20.00 |
+| `betspapa_pro_monthly` | Betspapa Pro — monthly | `monthly` | Auto-renewing | 1 month | 59.00 |
+| `betspapa_pro_yearly` | Betspapa Pro — yearly | `yearly` | Auto-renewing | 1 year | 449.00 |
 
 No offers or free trials are needed (the app buys the first offer, which is the base plan). Activate each base plan. Still missing before Pro can go live (owner's yes for each): (1) a Google Cloud service account with Play Console access "View financial data, orders and cancellation survey responses", its JSON in Render env `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` (not set today); (2) a real AdMob app id and banner + rewarded ad units, the AdMob SDK added to the Play build, the privacy policy and the Data safety form updated for ads and advertising ID; (3) `PRO_UI_ENABLED = true`, version bump, QC, upload, review. Without (2), Pro can launch billing-only if the ads/rewarded parts stay off.
 
