@@ -123,7 +123,7 @@ Source on `main` is **0.4.63**. The `ios/` project (bundle id, team, entitlement
 
 | Item | State on 16 Dec 2026 |
 | --- | --- |
-| App Store Connect app record | Not created as of 10 Dec (API listed only TraffiAlert GH). Apple does not allow creating it through the API. Re-check with the list workflow; the Account Holder creates it (bundle id `com.betspapa.scores`, name Betspapa, SKU `betspapa-ios`, English (U.K.)). |
+| App Store Connect app record | Not created as of 10 Dec (API listed only TraffiAlert GH). On 16 Dec this check could not call the API: the key is not on this machine, and starting the list workflow was refused (HTTP 403). Run Actions → "iOS App Store Connect list" to confirm. Apple does not allow creating the record through the API. The Account Holder creates it (bundle id `com.betspapa.scores`, name Betspapa, SKU `betspapa-ios`, English (U.K.)). |
 | Banking and tax | The API key cannot read Business. Paid Applications Agreement was accepted 9 Dec. Banking and tax (W-8BEN-E or W-9) still have to be confirmed by hand in App Store Connect → Business before Pro, and are worth confirming before the first submission. |
 | Screenshots | Not uploaded. Required sizes are 6.9" (1320×2868) and 13" iPad (2064×2752). The simulator artifact `ios-simulator-qc` is the source. Do not show bookmaker names or logos. Refresh them from a simulator run of this build before upload. |
 | TestFlight | Off. `IOS_TESTFLIGHT_ENABLED` stays unset. No ipa from this check is uploaded. |
