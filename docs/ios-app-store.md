@@ -85,7 +85,7 @@ No contact info, no health, no financial info, no browsing history, no diagnosti
 
 ## 7. Pro on iOS (later; off for the first submission)
 
-- Apple in-app purchase only (Guideline 3.1.1). Subscription group "Betspapa Pro", auto-renewable products mirroring Play: `betspapa_pro_weekly`, `betspapa_pro_monthly`, `betspapa_pro_yearly`. Pick the nearest App Store price points to GHS 15 / 45 / 399 for the Ghana storefront; no free trial (same as Play).
+- Apple in-app purchase only (Guideline 3.1.1). Subscription group "Betspapa Pro", auto-renewable products mirroring Play: `betspapa_pro_weekly`, `betspapa_pro_monthly`, `betspapa_pro_yearly`. Pick the nearest App Store price points to GHS 20 / 59 / 449 for the Ghana storefront; no free trial (same as Play).
 - App side (to build): a small StoreKit 2 native plugin (products, purchase, restore, `Transaction.currentEntitlements`) that sends the transaction id to `POST /api/pro/verify-apple`; Restore Purchases button; in-app links to Terms of Use (Apple's standard EULA is fine) and the privacy policy; price and period shown before purchase; then flip the iOS gate in `src/lib/proFlag.ts`.
 - Server side (done, dormant): `server/appleIap.mjs` asks the App Store Server API for the transaction (production, then sandbox for TestFlight/review), checks bundle id, product id, revocation and expiry, and stores the entitlement in `pro-entitlements.json` as `apple:<originalTransactionId>`. Render env: `APPSTORE_ISSUER_ID`, `APPSTORE_KEY_ID`, `APPSTORE_PRIVATE_KEY` (an **In-App Purchase** key from App Store Connect → Users and Access → Integrations), optional `APPSTORE_BUNDLE_ID`.
 - Optional later: App Store Server Notifications v2 URL for renewals and refunds.

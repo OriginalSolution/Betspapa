@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { hasPro, hasYearlyPro, limitsApply, canAddFollow, canOpenCodes, canSeeCode, canSeeTier, canUseExpert, canUseLineupAlerts, canUseSavedFilters, canUseStrategy, coversYearly, isEarlyCode, isEntitled, isExpertStrategy, isOwnerGrant, ownerEntitlementFrom, ownerRedeemFailure, shouldAskPlay, FREE_FOLLOW_LIMIT, OWNER_EXPIRY_MS, OWNER_PRODUCT_ID, OWNER_TOKEN, PLAY_REFRESH_MS, PLAY_RENEW_WINDOW_MS } from './proAccess';
+import { hasPro, hasYearlyPro, limitsApply, canAddFollow, canOpenCodes, canSeeCode, canSeeTier, canUseExpert, canUseLineupAlerts, canUseSavedFilters, canUseStrategy, coversYearly, isEarlyCode, isEntitled, isExpertStrategy, isOwnerGrant, ownerEntitlementFrom, ownerRedeemFailure, shouldAskPlay, FREE_FOLLOW_LIMIT, OWNER_EXPIRY_MS, OWNER_PRODUCT_ID, OWNER_TOKEN, PLAY_REFRESH_MS, PLAY_RENEW_WINDOW_MS, PRO_PRODUCTS } from './proAccess';
+
+describe('Pro fallback prices', () => {
+  it('uses the prices Joe approved on 16 Dec 2026 when Play does not answer', () => {
+    expect(PRO_PRODUCTS.map((item) => [item.id, item.fallback, item.period])).toEqual([
+      ['betspapa_pro_weekly', 'GHS 20', 'week'],
+      ['betspapa_pro_monthly', 'GHS 59', 'month'],
+      ['betspapa_pro_yearly', 'GHS 449', 'year'],
+    ]);
+  });
+});
 
 describe('Pro access while the flag is on', () => {
   const now = Date.parse('2026-11-26T12:00:00.000Z');
