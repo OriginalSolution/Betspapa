@@ -2687,7 +2687,6 @@ button.banner.banner-alert { font-size: 13px; line-height: 1.35; }
 .code-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; background: var(--surface); border-radius: 14px; padding: 4px; }
 .code-seg button { border: 0; background: transparent; color: var(--muted); border-radius: 10px; padding: 8px 4px; font-weight: 750; white-space: nowrap; }
 .code-seg button.is-on { background: var(--red); color: #fff; }
-.code-label { margin: 0; color: var(--gold); font-size: 12px; font-weight: 750; }
 .code-when, .code-empty, .code-mix, .code-read, .code-record-line { margin: 0; color: var(--muted); font-size: 13px; }
 .code-record-past { margin: 8px 0 0; display: grid; gap: 6px; }
 .code-record-past > span { color: var(--muted); font-size: 13px; }
@@ -2719,8 +2718,8 @@ i.code-skel-bar { width: 44px; height: 32px; }
   color: var(--faint);
 }
 
-.code-card, .code-part, .code-rules, .code-legs { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px; min-width: 0; }
-.code-rules li, .code-odds, .code-read { overflow-wrap: anywhere; }
+.code-card, .code-part, .code-legs { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px; min-width: 0; }
+.code-odds, .code-read { overflow-wrap: anywhere; }
 .code-card { display: grid; grid-template-columns: 1fr auto; gap: 8px 10px; align-items: center; }
 .code-card-main, .code-today, .code-slotline { display: flex; gap: 10px; align-items: center; min-width: 0; text-decoration: none; color: inherit; }
 .code-card-main i { min-width: 28px; width: auto; height: 28px; padding: 0 6px; box-sizing: border-box; border-radius: 8px; background: var(--red); color: #fff; display: grid; place-items: center; font-style: normal; font-weight: 800; flex: none; }
@@ -2794,9 +2793,7 @@ i.code-skel-bar { width: 44px; height: 32px; }
 .code-odds { margin: 6px 0; font-weight: 700; }
 .code-logos { display: flex; gap: 8px; }
 .code-logos img { height: 18px; width: auto; }
-.code-rules h2, .code-legs h2, .code-sub { margin: 0 0 8px; font-size: 14px; }
-.code-rules ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
-.code-rules li { color: var(--muted); font-size: 13px; }
+.code-legs h2, .code-sub { margin: 0 0 8px; font-size: 14px; }
 .code-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .code-day { border: 1px solid var(--line); background: var(--surface); color: var(--muted); border-radius: 12px; padding: 6px 0; }
 .code-day span { display: block; font-size: 10px; font-weight: 800; }
@@ -3669,6 +3666,29 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 @media (min-width: 720px) { .pro-limits { grid-template-columns: 1fr 1fr; } }
 .pro-limits h2 { margin: 0 0 4px; font-size: 13px; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
 .pro-limits p { margin: 0; }
+.pro-owner {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  display: grid;
+  gap: 8px;
+}
+.pro-owner h2 { margin: 0; font-size: 13px; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
+.pro-owner form { display: grid; gap: 8px; }
+.pro-owner label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.pro-owner input {
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: #0c0e14;
+  color: var(--text);
+  padding: 0 12px;
+  font: inherit;
+}
+.pro-owner input[name='owner-code'] { font-family: ui-monospace, monospace; letter-spacing: 0.04em; }
+.pro-owner .btn { width: 100%; }
 .agree-actions .slip-bell { width: max-content; max-width: 100%; }
 .agree-actions .slip-bell-text { display: inline !important; }
 .agree-code-part .slip-bell { width: max-content; max-width: 100%; }
@@ -3754,7 +3774,7 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 }
 
 /* cards share one corner */
-.fixture-card, .scoreboard, .match-fact, .slip-trend, .master-hero, .pick, .ring-card, .code-card, .code-part, .code-rules, .code-legs { border-radius: 16px; }
+.fixture-card, .scoreboard, .match-fact, .slip-trend, .master-hero, .pick, .ring-card, .code-card, .code-part, .code-legs { border-radius: 16px; }
 
 /* match: dash sits on the middle of the digits; follow buttons in a tidy grid */
 .big-score { display: inline-flex; align-items: center; justify-content: center; gap: 0.08em; }

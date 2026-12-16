@@ -43,6 +43,7 @@ import { codesFromView } from './agreeCodes.mjs';
 import { handleUltimateApi } from './ultimateHttp.mjs';
 import { handleSureHistoryApi } from './sureHistory.mjs';
 import { readEntitlements, rememberEntitlement, verifyPlayPurchase, writeEntitlements } from './proBilling.mjs';
+import { clearOwnerFailures, ownerAttemptAllowed, recordOwnerFailure, rememberOwnerGrant, verifyOwnerGrant } from './ownerPro.mjs';
 import { verifyAppleTransaction } from './appleIap.mjs';
 installDiskGuard();
 installSportyProxy();
@@ -693,6 +694,38 @@ async function handleApi(req, res, url) {
       send(req, res, result.status, result.body, 'private, no-store');
     } catch (error) {
       send(req, res, 400, { entitled: false, error: error instanceof Error ? error.message : 'Purchase could not be checked.' });
+    }
+    return;
+  }
+  // Owner forever Pro. The code is checked against a hash and is not logged or stored.
+  if (url.pathname === '/api/pro/owner') {
+    if (req.method !== 'POST') {
+      send(req, res, 405, { error: 'Method not allowed' });
+      return;
+    }
+    const ip = clientIp(req);
+    const limit = ownerAttemptAllowed(ip);
+    if (limit.limited) {
+      send(req, res, 429, { entitled: false, error: 'Too many tries. Wait a few minutes and try again.' }, 'private, no-store', { 'Retry-After': String(limit.retryAfter) });
+      return;
+    }
+    try {
+      const body = await readJson(req);
+      const result = verifyOwnerGrant({ email: body?.email, code: body?.code });
+      if (result.status !== 200) recordOwnerFailure(ip);
+      else {
+        clearOwnerFailures(ip);
+        try {
+          const file = join(dataDir, 'pro-entitlements.json');
+          writeEntitlements(file, rememberOwnerGrant(readEntitlements(file)));
+        } catch {
+          /* the hash check already passed; a file problem must not take Pro away */
+        }
+      }
+      send(req, res, result.status, result.body, 'private, no-store');
+    } catch {
+      recordOwnerFailure(ip);
+      send(req, res, 400, { entitled: false, error: 'The code could not be checked.' });
     }
     return;
   }

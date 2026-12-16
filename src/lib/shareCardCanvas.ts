@@ -4,7 +4,7 @@ export const SHARE_CARD = { width: 1080, height: 1350 } as const;
 
 export type ShareDesk = { id: string; name: string; codes: string[] };
 export type ShareStats = { legs: number; matches: number; avg: number };
-export type ShareModel = { stats: ShareStats; desks: ShareDesk[] };
+export type ShareModel = { stats: ShareStats; desks: ShareDesk[]; plain?: boolean };
 export type ShareAssets = { logos: Record<string, CanvasImageSource> };
 
 const COLORS = {
@@ -181,7 +181,7 @@ function drawPill(ctx: CanvasRenderingContext2D, value: string, x: number, y: nu
 type DeskLayout = { sameLine: boolean; sizes: { w: number; h: number }[]; totalW: number; lines: { w: number; h: number }[][]; rowH: number };
 
 function layoutDeskRows(ctx: CanvasRenderingContext2D, desks: ShareDesk[], innerW: number, icon: number, nameSize: number, fontSize: number, pillH: number, pillGap: number): DeskLayout[] {
-  const nameLeft = 32 + icon + 20;
+  const nameLeft = icon > 0 ? 32 + icon + 20 : 32;
   return desks.map((desk) => {
     const nameW = measure(ctx, desk.name, { weight: 600, size: nameSize });
     const sizes = desk.codes.map((code) => pillSize(ctx, code, pillH, fontSize));
@@ -337,7 +337,9 @@ export function renderShareCard(ctx: CanvasRenderingContext2D, model: ShareModel
   const fontSize = 32;
   const pillH = 52;
   const pillGap = 10;
-  const layouts = layoutDeskRows(ctx, desks, innerW, icon, nameSize, fontSize, pillH, pillGap);
+  const plain = Boolean(model.plain);
+  const mark = plain ? 0 : icon;
+  const layouts = layoutDeskRows(ctx, desks, innerW, mark, nameSize, fontSize, pillH, pillGap);
   const cardPad = 12;
   const cardH = cardPad * 2 + layouts.reduce((sum, row) => sum + row.rowH, 0);
   const cardY = statsY + statsH + 28;
@@ -359,18 +361,19 @@ export function renderShareCard(ctx: CanvasRenderingContext2D, model: ShareModel
       ctx.fillStyle = COLORS.line;
       ctx.fillRect(innerL + 22, y, innerW - 44, 1);
     }
+    const nameX = plain ? innerL + 24 : innerL + 24 + icon + 16;
     if (layout.sameLine) {
       const mid = y + rowH / 2;
-      drawLogo(ctx, logos[desk.id], innerL + 24, mid - icon / 2, icon, 14, desk.id);
-      text(ctx, desk.name, innerL + 24 + icon + 16, mid, { weight: 600, size: nameSize, baseline: 'middle' });
+      if (!plain) drawLogo(ctx, logos[desk.id], innerL + 24, mid - icon / 2, icon, 14, desk.id);
+      text(ctx, desk.name, nameX, mid, { weight: 600, size: nameSize, baseline: 'middle' });
       let px = innerR - 24 - layout.totalW;
       const py = mid - pillH / 2;
       desk.codes.forEach((code) => {
         px += drawPill(ctx, code, px, py, pillH, fontSize) + pillGap;
       });
     } else {
-      drawLogo(ctx, logos[desk.id], innerL + 24, y + 16, icon, 14, desk.id);
-      text(ctx, desk.name, innerL + 24 + icon + 16, y + 16 + icon / 2, { weight: 600, size: nameSize, baseline: 'middle' });
+      if (!plain) drawLogo(ctx, logos[desk.id], innerL + 24, y + 16, icon, 14, desk.id);
+      text(ctx, desk.name, nameX, y + 16 + (plain ? 20 : icon / 2), { weight: 600, size: nameSize, baseline: 'middle' });
       let py = y + 16 + icon + 12;
       let codeIndex = 0;
       for (const line of layout.lines) {
@@ -388,7 +391,7 @@ export function renderShareCard(ctx: CanvasRenderingContext2D, model: ShareModel
   });
 
   const discY = Math.min(ticketY + ticketH - 36, cardY + Math.min(cardH, maxCard) + 40);
-  text(ctx, 'Codes by bookmaker. Not an odds source.', (innerL + innerR) / 2, discY, {
+  text(ctx, plain ? 'Codes only. Analysis, not a bet.' : 'Codes by bookmaker. Not an odds source.', (innerL + innerR) / 2, discY, {
     weight: 500,
     size: 18,
     face: SANS,
@@ -440,7 +443,7 @@ async function loadLogos(): Promise<Record<string, CanvasImageSource>> {
 /** Render the booked slip to a PNG blob the share sheet can attach. */
 export async function renderSlipPng(model: ShareModel): Promise<Blob> {
   await ensureFonts();
-  const logos = await loadLogos();
+  const logos = model.plain ? {} : await loadLogos();
   const canvas = document.createElement('canvas');
   canvas.width = SHARE_CARD.width;
   canvas.height = SHARE_CARD.height;
