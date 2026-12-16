@@ -36,6 +36,7 @@ import {
 } from '../lib/codes';
 import { playCodeLabel, playShotTier } from '../lib/pickCodes';
 import { codeHubVisible } from '../lib/codeHubGate';
+import { groupByKickoffDay } from '../lib/kickoffDays';
 import { isPlayStoreBuild } from '../lib/storeBuild';
 import { recordingSince } from '../lib/results';
 import { StrategySplit } from '../components/HomeAwayRecord';
@@ -325,6 +326,10 @@ export function CodesPage() {
     const week: CodeSlot = ladderDay ? { parts: ladderParts, empty: '' } : detail;
     // Ultimate: the slips hold every leg (Top 10 / Top 20 are cut from slip 1), so the legs list shows the slips.
     const legParts = ladderDay ? (strategy.id === 'ultimate' ? ladderParts.filter((part) => (part.rung || 0) > 100) : ladderParts.slice(-1)) : week.parts;
+    const visibleLegs = legParts.flatMap((part) => part.legs).filter((leg) => !codeLegHidden(lists, leg));
+    const legGroups = codeHubVisible()
+      ? groupByKickoffDay(visibleLegs, (leg) => leg.kickoff)
+      : [{ day: '', label: '', items: visibleLegs }];
     return (
       <div className="codes">
         <p className="code-family">{strategy.code} · {data.week.label}</p>
@@ -335,32 +340,37 @@ export function CodesPage() {
         {week.parts[0] && (
           <section className="code-legs">
             <h2>Legs {legParts.reduce((sum, part) => sum + part.legCount, 0)}</h2>
-            {legParts.flatMap((part) => part.legs).filter((leg) => !codeLegHidden(lists, leg)).map((leg) => (
-              <div className="code-leg" key={`${leg.eventId}-${leg.label}`}>
-                <time>{gmtClock(leg.kickoff)}</time>
-                <div>
-                  <p>
-                    <TeamTap team={{ id: teamKey(leg.home), name: leg.home, crest: leg.homeCrest }}>
-                      <Crest team={{ id: leg.home, name: leg.home, shortName: leg.home, abbr: '', color: '', crest: leg.homeCrest }} size={22} />
-                      <span>{leg.home}</span>
-                    </TeamTap>
-                  </p>
-                  <p>
-                    <TeamTap team={{ id: teamKey(leg.away), name: leg.away, crest: leg.awayCrest }}>
-                      <Crest team={{ id: leg.away, name: leg.away, shortName: leg.away, abbr: '', color: '', crest: leg.awayCrest }} size={22} />
-                      <span>{leg.away}</span>
-                    </TeamTap>
-                  </p>
-                  {codeHubVisible() && leg.lowerLeague && <em className="lower-league">Lower league</em>}
-                </div>
-                <div className="code-leg-pick">
-                  <b>{leg.label}</b>
-                  <span title={oddsTitle(leg.odds)}>{oddsText(leg.odds)}</span>
-                  {leg.status !== 'open' && <em className={leg.status === 'lost' ? 'is-lost' : ''}>{leg.status}{leg.score ? ` ${leg.score}` : ''}</em>}
-                  {leg.mismatch && <em className="is-lost">Mismatch</em>}
-                  {leg.highRisk && <em className="is-lost" title={leg.highRiskWhy || ''}>HIGH RISK</em>}
-                </div>
-                {leg.reason && <p className="code-leg-reason">{leg.reason}</p>}
+            {legGroups.map((group) => (
+              <div key={group.day || 'legs'}>
+                {codeHubVisible() && group.label ? <h3 className="code-day-heading">{group.label}</h3> : null}
+                {group.items.map((leg) => (
+                  <div className="code-leg" key={`${leg.eventId}-${leg.label}`}>
+                    <time>{gmtClock(leg.kickoff)}</time>
+                    <div>
+                      <p>
+                        <TeamTap team={{ id: teamKey(leg.home), name: leg.home, crest: leg.homeCrest }}>
+                          <Crest team={{ id: leg.home, name: leg.home, shortName: leg.home, abbr: '', color: '', crest: leg.homeCrest }} size={22} />
+                          <span>{leg.home}</span>
+                        </TeamTap>
+                      </p>
+                      <p>
+                        <TeamTap team={{ id: teamKey(leg.away), name: leg.away, crest: leg.awayCrest }}>
+                          <Crest team={{ id: leg.away, name: leg.away, shortName: leg.away, abbr: '', color: '', crest: leg.awayCrest }} size={22} />
+                          <span>{leg.away}</span>
+                        </TeamTap>
+                      </p>
+                      {codeHubVisible() && leg.lowerLeague && <em className="lower-league">Lower league</em>}
+                    </div>
+                    <div className="code-leg-pick">
+                      <b>{leg.label}</b>
+                      <span title={oddsTitle(leg.odds)}>{oddsText(leg.odds)}</span>
+                      {leg.status !== 'open' && <em className={leg.status === 'lost' ? 'is-lost' : ''}>{leg.status}{leg.score ? ` ${leg.score}` : ''}</em>}
+                      {leg.mismatch && <em className="is-lost">Mismatch</em>}
+                      {leg.highRisk && <em className="is-lost" title={leg.highRiskWhy || ''}>HIGH RISK</em>}
+                    </div>
+                    {leg.reason && <p className="code-leg-reason">{leg.reason}</p>}
+                  </div>
+                ))}
               </div>
             ))}
           </section>

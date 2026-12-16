@@ -5,6 +5,7 @@ import { friendlyError } from '../lib/apiJson';
 import { fetchCodeHub, type CodeHubBook, type CodeHubSlip, type CodeHubView } from '../lib/codeHub';
 import { codeHubVisible } from '../lib/codeHubGate';
 import { gmtDay, oddsText, oddsTitle } from '../lib/codes';
+import { groupByKickoffDay } from '../lib/kickoffDays';
 import { DESK_NAMES, type DeskId } from '../lib/engineSlips';
 
 function BookLine({ book }: { book: CodeHubBook }) {
@@ -18,6 +19,7 @@ function BookLine({ book }: { book: CodeHubBook }) {
 }
 
 function SlipBlock({ slip }: { slip: CodeHubSlip }) {
+  const days = groupByKickoffDay(slip.legs, (leg) => leg.kickoff);
   return (
     <article className="code-part">
       <header>
@@ -30,17 +32,24 @@ function SlipBlock({ slip }: { slip: CodeHubSlip }) {
       </header>
       <p className="code-odds" title={oddsTitle(slip.totalOdds)}>{slip.legCount} picks · {oddsText(slip.totalOdds)} odds</p>
       {slip.books.map((book) => <BookLine key={`${book.desk}-${book.code}`} book={book} />)}
-      <ul className="codehub-legs">
-        {slip.legs.map((leg) => (
-          <li key={`${leg.eventId}-${leg.market}`}>
-            <strong>
-              {leg.home} vs {leg.away}
-              {leg.lowerLeague ? <em className="lower-league">Lower league</em> : null}
-            </strong>
-            <span>{leg.label} · {oddsText(leg.odds)}</span>
-          </li>
+      <div className="codehub-legs">
+        {days.map((group) => (
+          <section key={group.day || 'undated'}>
+            {group.label ? <h3 className="code-day-heading">{group.label}</h3> : null}
+            <ul>
+              {group.items.map((leg) => (
+                <li key={`${leg.eventId}-${leg.market}`}>
+                  <strong>
+                    {leg.home} vs {leg.away}
+                    {leg.lowerLeague ? <em className="lower-league">Lower league</em> : null}
+                  </strong>
+                  <span>{leg.label} · {oddsText(leg.odds)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
         ))}
-      </ul>
+      </div>
     </article>
   );
 }
