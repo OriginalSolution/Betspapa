@@ -4,7 +4,7 @@ import { CodeActions } from './CodeActions';
 import { SlipBell } from './SlipBell';
 import { SlipLegRow, gradesFor } from './SlipTrack';
 import { readBuilder, subscribeBuilder, addTrackedSlip, type TrackedSlip } from '../lib/builderStore';
-import { isPlayStoreBuild } from '../lib/storeBuild';
+import { isPlayStoreBuild, showsCodeLoad } from '../lib/storeBuild';
 import { playTierPhrase } from '../lib/pickCodes';
 import { applyGrades, combinedOdds, formatTotalOdds, formatTotalOddsTitle, type GradedLeg } from '../lib/slipPacks';
 import { deskOf, matchesForSlips, slipCounts, slipFixtureIds, slipFromPublishedCode, splitMonitorLegs } from '../lib/trackedSlips';
@@ -176,7 +176,6 @@ export function SlipMonitor() {
               {open && (
                 <OpenSlip
                   row={row}
-                  play={play}
                   bellOn={Boolean(bells[row.slip.id]?.on)}
                   matches={watched}
                   onBell={(on) => toggleBell(row.slip, on, settings.browser, permission, requestPermission)}
@@ -214,13 +213,11 @@ function rowSub(slip: TrackedSlip, play: boolean): string {
 
 function OpenSlip({
   row,
-  play,
   bellOn,
   matches,
   onBell,
 }: {
   row: { slip: TrackedSlip; legs: GradedLeg[]; status: MonitorState };
-  play: boolean;
   bellOn: boolean;
   matches: Match[];
   onBell: (on: boolean) => void;
@@ -234,7 +231,7 @@ function OpenSlip({
   return (
     <article className="slip-monitor-open" aria-label={playTierPhrase(row.slip.label)}>
       <p className="slip-monitor-won">{counts.settled}/{counts.total} settled · {counts.won} won · {counts.lost} lost · {counts.open} open{odds ? ` · odds ${odds}` : ''}</p>
-      {part && <CodeActions code={part.code} desk={play ? null : desk || null} />}
+      {part && <CodeActions code={part.code} desk={showsCodeLoad() ? desk || null : null} />}
       <div className="slip-monitor-bell">
         <SlipBell on={bellOn} count={new Set(row.legs.map((leg) => leg.eventId)).size} onToggle={() => onBell(!bellOn)} />
         <span>{bellOn ? 'Alerts on for this slip' : 'Alerts off'}</span>

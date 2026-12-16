@@ -1,6 +1,8 @@
 /**
  * Store-safe copy: the Play AAB sets VITE_STORE_BUILD=play and the App Store build sets ios.
- * Both hide bookmaker names, logos, links and Load. The website and the sideload APK do not set it.
+ * Both hide bookmaker names and logos, and both strip bookmaker links from share text.
+ * Play shows Load and opens the bookmaker. The App Store build stays copy-only.
+ * The website and the sideload APK do not set the flag.
  */
 export function isPlayStoreBuild(value: string | undefined = import.meta.env.VITE_STORE_BUILD): boolean {
   return value === 'play' || value === 'ios';
@@ -9,6 +11,11 @@ export function isPlayStoreBuild(value: string | undefined = import.meta.env.VIT
 /** The App Store (iOS) build. Extra iOS-only review gates key off this (HANDOFF §3a). */
 export function isIosStoreBuild(value: string | undefined = import.meta.env.VITE_STORE_BUILD): boolean {
   return value === 'ios';
+}
+
+/** Load sits beside Copy on the website, the sideload APK and Play. The App Store build hides it. */
+export function showsCodeLoad(value: string | undefined = import.meta.env.VITE_STORE_BUILD): boolean {
+  return !isIosStoreBuild(value);
 }
 
 const BOOKMAKER_URL = /https?:\/\/(?:www\.)?(?:sportybet\.com|football\.com|msport\.com|betika\.com|betpawa\.com(?:\.gh)?)(?:\/[^\s]*)?/gi;

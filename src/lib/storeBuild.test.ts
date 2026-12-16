@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPlayStoreBuild, withoutBookmakerUrls } from './storeBuild';
+import { isPlayStoreBuild, showsCodeLoad, withoutBookmakerUrls } from './storeBuild';
 
 describe('Play store build', () => {
   it('is only the play flag', () => {
@@ -15,6 +15,13 @@ describe('Play store build', () => {
     expect(isIosStoreBuild('ios')).toBe(true);
     expect(isIosStoreBuild('play')).toBe(false);
     expect(isIosStoreBuild(undefined)).toBe(false);
+  });
+
+  it('shows Load on Play and hides it on the App Store build', () => {
+    expect(showsCodeLoad('play')).toBe(true);
+    expect(showsCodeLoad(undefined)).toBe(true);
+    expect(showsCodeLoad('sideload')).toBe(true);
+    expect(showsCodeLoad('ios')).toBe(false);
   });
 
   it('strips bookmaker links from share text and leaves the code', () => {

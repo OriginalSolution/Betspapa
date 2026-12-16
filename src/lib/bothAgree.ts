@@ -64,9 +64,9 @@ export function rateName(name: string): string {
   return clean || name;
 }
 
-/** Web and sideload load a code. Play copies it and never names a bookmaker. */
-export function agreeActionLabels(play: boolean): Array<'Copy' | 'Load' | 'Alerts'> {
-  return play ? ['Copy', 'Alerts'] : ['Copy', 'Load', 'Alerts'];
+/** Web, sideload and Play load a code. The App Store build copies it and never names a bookmaker. */
+export function agreeActionLabels(copyOnly: boolean): Array<'Copy' | 'Load' | 'Alerts'> {
+  return copyOnly ? ['Copy', 'Alerts'] : ['Copy', 'Load', 'Alerts'];
 }
 
 /** The priced leg for this row. A missing or out-of-band price is not bookable, and a green light is not consulted. */
