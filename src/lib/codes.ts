@@ -26,6 +26,8 @@ export type CodeLeg = {
   /** Ultimate: a borderline leg flagged by Ra Strategies, with its reason. */
   highRisk?: boolean;
   highRiskWhy?: string;
+  /** Lower league kept with no official table. Website only. */
+  lowerLeague?: boolean;
 };
 
 export type CodePart = {

@@ -9,6 +9,7 @@ import {
   dcMarketId,
   excludeTableClashes,
   hasLeagueTable,
+  isLowerLeagueException,
   isTopLeague,
   standingsCoverage,
   standingsNotes,
@@ -60,6 +61,16 @@ test('top-5 v top-5 and bottom-3 v bottom-3 are dropped; a missing table is kept
   const smallLower = standingsVerdict(event({ tournament: 'League One', tableN: 6, hpos: 1, apos: 2 }));
   assert.equal(smallLower.drop, false);
   assert.equal(smallLower.missing, true);
+});
+
+test('a lower league with no official table is the exception; a top league, a cup, and a blank name are not', () => {
+  assert.equal(isLowerLeagueException({ league: 'League One' }), true);
+  assert.equal(isLowerLeagueException({ tournament: 'Ghana Premier League', country: 'Ghana' }), true);
+  assert.equal(isLowerLeagueException({ league: 'League One', hpos: 8, apos: 14, tableN: 24, tableSource: 'live' }), false);
+  assert.equal(isLowerLeagueException({ league: 'Premier League', country: 'England' }), false);
+  assert.equal(isLowerLeagueException({ league: 'FA Cup' }), false);
+  assert.equal(isLowerLeagueException({ league: '' }), false);
+  assert.equal(isLowerLeagueException({}), false);
 });
 
 test('a cup group table is not treated as a league table, but a 20-team table still applies', () => {

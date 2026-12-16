@@ -23,6 +23,18 @@ const TOP_LEAGUE_RE =
 const ENGLISH_PREMIER_RE = /^(the )?(barclays )?(english )?premier league$/;
 const ENGLAND_RE = /\b(england|english|united kingdom|\buk\b|great britain)\b/;
 
+/**
+ * A lower-league pick kept with no official table. Top leagues without a
+ * table are dropped, not marked. Cups are not lower leagues. A blank
+ * competition name is not marked.
+ */
+export function isLowerLeagueException(event) {
+  const league = String(event?.tournament || event?.league || event?.competition || '').trim();
+  if (!league || isCupLeague(league)) return false;
+  if (isTopLeague(league, event?.country || '')) return false;
+  return !hasLeagueTable(event);
+}
+
 export function isTopLeague(league, country = '') {
   const name = canon(league);
   const place = canon(country);

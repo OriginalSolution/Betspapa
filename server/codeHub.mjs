@@ -17,6 +17,7 @@ import { guardPublishedLegs } from './slipValidator.mjs';
 import { hasDuplicateEvents, packCleanParts, MIN_SLIP_LEGS, CODES_PART } from './packSlips.mjs';
 import { MASTER_MARKET_FAMILIES, familyOfMarket } from './masterSlips.mjs';
 import { teamUid } from './occurrence.mjs';
+import { isLowerLeagueException } from './standingsFilter.mjs';
 
 export const CODE_HUB_LABEL = 'Code Hub';
 /** Desks the rest of Betspapa books. A desk is shown only when it returns a real code. */
@@ -260,6 +261,7 @@ function publicLeg(pick) {
     market: pick.market,
     odds: pick.odds,
     kickoff: pick.kickoff,
+    ...(isLowerLeagueException(pick) ? { lowerLeague: true } : {}),
   };
 }
 
@@ -394,6 +396,7 @@ function toPublicLeg(leg) {
     market: leg?.market,
     odds: leg?.odds,
     kickoff: leg?.kickoff,
+    ...(leg?.lowerLeague ? { lowerLeague: true } : {}),
   };
 }
 
@@ -414,6 +417,7 @@ function toPublicSlip(slip) {
     totalOdds: slip.totalOdds,
     legs: (slip.legs || []).map(toPublicLeg),
     books: toPublicBooks(slip.books),
+    ...((slip.legs || []).some((leg) => leg.lowerLeague) ? { lowerLeague: true } : {}),
   };
 }
 
@@ -438,6 +442,7 @@ export function publicCodeHub(state) {
       legCount: slip.legCount,
       totalOdds: slip.totalOdds,
       books: slip.books,
+      ...(slip.lowerLeague ? { lowerLeague: true } : {}),
     })),
   }));
   return {

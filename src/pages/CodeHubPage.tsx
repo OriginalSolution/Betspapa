@@ -22,7 +22,10 @@ function SlipBlock({ slip }: { slip: CodeHubSlip }) {
     <article className="code-part">
       <header>
         <div>
-          <p>{slip.marketName} · {slip.legCount} picks</p>
+          <p>
+            {slip.marketName} · {slip.legCount} picks
+            {slip.legs.some((leg) => leg.lowerLeague) ? <em className="lower-league">Lower league</em> : null}
+          </p>
         </div>
       </header>
       <p className="code-odds" title={oddsTitle(slip.totalOdds)}>{slip.legCount} picks · {oddsText(slip.totalOdds)} odds</p>
@@ -30,7 +33,10 @@ function SlipBlock({ slip }: { slip: CodeHubSlip }) {
       <ul className="codehub-legs">
         {slip.legs.map((leg) => (
           <li key={`${leg.eventId}-${leg.market}`}>
-            <strong>{leg.home} vs {leg.away}</strong>
+            <strong>
+              {leg.home} vs {leg.away}
+              {leg.lowerLeague ? <em className="lower-league">Lower league</em> : null}
+            </strong>
             <span>{leg.label} · {oddsText(leg.odds)}</span>
           </li>
         ))}
@@ -76,7 +82,10 @@ export function CodeHubPage() {
           </header>
           {group.slips.map((slip) => (
             <div key={slip.id}>
-              <p className="code-odds">{slip.marketName} · {slip.legCount} picks · {oddsText(slip.totalOdds)}</p>
+              <p className="code-odds">
+                {slip.marketName} · {slip.legCount} picks · {oddsText(slip.totalOdds)}
+                {slip.lowerLeague ? <em className="lower-league">Lower league</em> : null}
+              </p>
               {slip.books.map((book) => <BookLine key={`${slip.id}-${book.desk}-${book.code}`} book={book} />)}
             </div>
           ))}

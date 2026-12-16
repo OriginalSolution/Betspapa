@@ -174,6 +174,28 @@ test('five to fifty qualifying picks become market slips, and four do not', () =
   }
 });
 
+test('a lower league with no official table stays on the slip and is marked', () => {
+  const codes = [1, 2, 3, 4, 5].map((n) => codeFromFeedItem(item({
+    shareCode: `LOW${n}AA`.slice(0, 8),
+    legs: [detail({ eventId: `sr:match:${400 + n}`, homeTeamName: `Side${n} FC`, odds: 1.28 })],
+  })));
+  const catalogue = [1, 2, 3, 4, 5].map((n) => ({
+    eventId: `sr:match:${400 + n}`,
+    home: `Side${n} FC`,
+    away: 'Away FC',
+    league: n === 5 ? 'FA Cup' : 'League One',
+    country: 'England',
+    ...(n === 1 ? { hpos: 8, apos: 14, tableN: 24, tableSource: 'live' } : {}),
+  }));
+  const board = assembleCodeHub(codes, { catalogue, now: NOW });
+  assert.equal(board.slips.length, 1);
+  assert.equal(board.slips[0].legCount, 5);
+  const marked = board.slips[0].legs.filter((leg) => leg.lowerLeague).map((leg) => leg.eventId);
+  assert.deepEqual(marked, ['sr:match:402', 'sr:match:403', 'sr:match:404']);
+  assert.equal(board.slips[0].legs.find((leg) => leg.eventId === 'sr:match:401').lowerLeague, undefined);
+  assert.equal(board.slips[0].legs.find((leg) => leg.eventId === 'sr:match:405').lowerLeague, undefined);
+});
+
 test('master groups hold 30 slip codes, and a short day keeps the slips that qualified', () => {
   const slips = Array.from({ length: 35 }, (_, index) => ({ id: `home-${index + 1}`, code: index < 30 ? `C${index}` : null }));
   const groups = groupSlipCodes(slips, MASTER_GROUP_SIZE);
