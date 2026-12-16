@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { hasPro, limitsApply, canAddFollow, canSeeCode, canSeeTier, canUseLineupAlerts, canUseSavedFilters, isEarlyCode, isEntitled, FREE_FOLLOW_LIMIT } from './proAccess';
+import { hasPro, limitsApply, canAddFollow, canSeeCode, canSeeTier, canUseLineupAlerts, canUseSavedFilters, isEarlyCode, isEntitled, FREE_FOLLOW_LIMIT, PRO_PRODUCTS } from './proAccess';
+
+describe('Pro fallback prices', () => {
+  it('uses the prices Joe approved on 16 Dec 2026 when Play does not answer', () => {
+    expect(PRO_PRODUCTS.map((item) => [item.id, item.fallback, item.period])).toEqual([
+      ['betspapa_pro_weekly', 'GHS 20', 'week'],
+      ['betspapa_pro_monthly', 'GHS 59', 'month'],
+      ['betspapa_pro_yearly', 'GHS 449', 'year'],
+    ]);
+  });
+});
 
 describe('Pro access while the flag is on', () => {
   const now = Date.parse('2026-11-26T12:00:00.000Z');
