@@ -6,7 +6,7 @@ import { OEM_INSTRUCTION, pollIsStale } from '../lib/alertSetup';
 import { openNotificationSound, readPushToken, requestBatteryExemption, requestExactAlarm, requestWatchNotifications, scheduleBackgroundTest, type PushState } from '../lib/deviceWatch';
 import { clearPushDeletion, deletePushDevice } from '../lib/devicePush';
 import { isNativeApp } from '../lib/nativeHttp';
-import { canUseLineupAlerts } from '../lib/proAccess';
+import { canOpenStrategy, canUseLineupAlerts, isExpertStrategy } from '../lib/proAccess';
 import type { GoalSound, NotificationStyle } from '../types';
 import { Mark } from '../components/Icons';
 import { useLineupList } from '../components/Lineups';
@@ -653,7 +653,7 @@ function BankerSettings() {
     <section className="panel" aria-label={playCodeLabel('Banker code alerts')}>
       <h2>{playCodeLabel('Banker codes')}</h2>
       <p className="lede">Off until you turn a strategy on. One alert when a code is booked, replaced, or settled. Tapping it opens that code.</p>
-      {BANKER.map((row) => (
+      {BANKER.filter((row) => !isExpertStrategy(row.id) || canOpenStrategy(row.id)).map((row) => (
         <div className="setting" key={row.id}>
           <div>
             <strong>{row.label}</strong>

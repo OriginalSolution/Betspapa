@@ -4,7 +4,7 @@ import { isNativeApp, nativeRequestOptions, readJsonBody } from './nativeHttp';
 import { CapacitorHttp } from '@capacitor/core';
 import { isAndroidNative } from './platform';
 import { proUiOn } from './proFlag';
-import { PRO_PRODUCTS, isEntitled, loadEntitlement, saveEntitlement, type ProEntitlement, type ProProductId } from './proAccess';
+import { PRO_PRODUCTS, isEntitled, loadEntitlement, onEntitlementSaved, saveEntitlement, type ProEntitlement, type ProProductId } from './proAccess';
 
 type NativeProduct = { id: string; price: string };
 type NativePurchase = { productId: string; purchaseToken: string };
@@ -14,9 +14,17 @@ interface PlayBillingPlugin {
   purchase(options: { productId: string }): Promise<NativePurchase>;
   restore(): Promise<{ purchases: NativePurchase[] }>;
   acknowledge(options: { purchaseToken: string }): Promise<void>;
+  remember(options: { expiryMs: number; productId: string }): Promise<void>;
 }
 
 const PlayBilling = registerPlugin<PlayBillingPlugin>('PlayBilling');
+
+onEntitlementSaved((row) => {
+  if (!proUiOn() || !isAndroidApp()) return;
+  void PlayBilling.remember({ expiryMs: row?.expiryMs || 0, productId: row?.productId || '' }).catch(() => {
+    /* the Codes tab still reads the saved entitlement */
+  });
+});
 
 export type PlanPrice = { id: ProProductId; period: string; price: string; fromPlay: boolean };
 

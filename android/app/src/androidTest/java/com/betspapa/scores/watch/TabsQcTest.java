@@ -95,7 +95,10 @@ public class TabsQcTest {
                 Thread.sleep(800);
                 dismissAnr(device);
                 shot(device, name + "-codes-daily-nerdy");
-                if (nerdy.startsWith("0")) problems.append("codes daily shows no S37-S52 NerdyTips card; ");
+                if (BuildConfig.PLAY_STORE) {
+                    // A Play install with no subscription must not show Expert (S37-S52). Sideload keeps them open.
+                    if (!nerdy.startsWith("0")) problems.append("codes daily shows Expert cards without a yearly plan; ");
+                } else if (nerdy.startsWith("0")) problems.append("codes daily shows no S37-S52 NerdyTips card; ");
                 jsText(activity, "window.location.assign('/codes')");
                 Thread.sleep(1500);
             }
@@ -191,7 +194,7 @@ public class TabsQcTest {
         + "if(/sportybet|football\\.com|msport|betika|betpawa|betway/i.test(text)) problem.push('bookmaker name in Play build');"
         + "var load=[].slice.call(document.querySelectorAll('button,a')).filter(function(n){return /^\\s*load\\s*$/i.test(n.textContent||'');}).length; if(load) problem.push('Load button in Play build x'+load);}"
         + "if(document.querySelector('.ad-slot')) problem.push('ad slot on screen');"
-        + "if(" + (BuildConfig.PLAY_STORE ? "false" : "true") + "){if(/Betspapa Pro|Subscribe with Play|Restore purchases|Early code . Pro/.test(text)) problem.push('Pro text in a build that cannot sell Pro');}"
+        + "if(" + (BuildConfig.PLAY_STORE ? "false" : "true") + "){if(/Betspapa Pro|Subscribe with Play|Restore purchases|Early code . Pro|Codes are part of Pro|Expert is part of the yearly plan/.test(text)) problem.push('Pro text in a build that cannot sell Pro');}"
         + "out.problem=problem.join(' | ');"
         + "return JSON.stringify(out);})()";
 

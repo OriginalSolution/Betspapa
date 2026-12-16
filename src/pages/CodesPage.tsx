@@ -39,7 +39,7 @@ import { isPlayStoreBuild } from '../lib/storeBuild';
 import { recordingSince } from '../lib/results';
 import { StrategySplit } from '../components/HomeAwayRecord';
 import { cx } from '../lib/format';
-import { canSeeCode } from '../lib/proAccess';
+import { canListStrategy, canOpenStrategy, canSeeCode, CODES_LOCK_NOTE, codesTabLine, EXPERT_LOCK_NOTE, isExpertStrategy, redactBookingCode } from '../lib/proAccess';
 import { useStore } from '../state/store';
 import { useProduct } from '../state/product';
 import { codeLegHidden, teamKey } from '../lib/teamMarks';
@@ -65,21 +65,24 @@ function remember(id: string) {
 }
 
 export function CodeAlertCard({ notice, onOpen }: { notice: CodeNotice; onOpen: () => void }) {
+  const open = canSeeCode();
+  const title = open ? notice.title : redactBookingCode(notice.title, notice.code);
+  const body = open ? notice.body : redactBookingCode(notice.body, notice.code);
   return (
     <div className="code-alert">
       <button type="button" className="code-alert-open" onClick={onOpen}>
         <span className="code-alert-kicker">Betspapa · Codes</span>
-        <strong>{notice.title}</strong>
-        <span className="code-alert-body">{notice.body}</span>
+        <strong>{title}</strong>
+        <span className="code-alert-body">{body}</span>
         {(notice.home || notice.away) && (
           <span className="code-alert-teams">
             <Crest team={{ id: notice.home, name: notice.home, shortName: notice.home, abbr: '', color: '', crest: notice.homeCrest }} size={28} />
             <Crest team={{ id: notice.away, name: notice.away, shortName: notice.away, abbr: '', color: '', crest: notice.awayCrest }} size={28} />
           </span>
         )}
-        <em>Tap to open the code</em>
+        <em>{open ? 'Tap to open the code' : 'Tap to open the strategy'}</em>
       </button>
-      {notice.code && <CodeCopy code={notice.code} />}
+      {open && notice.code ? <CodeCopy code={notice.code} /> : !open ? <CodeLock /> : null}
     </div>
   );
 }
@@ -108,29 +111,33 @@ function Logos({ part }: { part: CodePart }) {
   );
 }
 
-function codeText(part: CodePart, extra = ''): string {
-  if (!canSeeCode(part.code, part.firstKick)) return 'Early code · Pro';
-  return `${part.code} · ${part.legCount} legs · ${oddsText(part.totalOdds)}${part.short ? ' · SHORT' : ''}${extra}`;
+function codeText(part: CodePart, extra = '', open = canSeeCode()): string {
+  const detail = `${part.legCount} legs · ${oddsText(part.totalOdds)}${part.short ? ' · SHORT' : ''}${extra}`;
+  return codesTabLine(part.code, detail, open);
 }
 
-function EarlyCode({ code, firstKick }: { code: string; firstKick?: string }) {
-  if (canSeeCode(code, firstKick)) return <CodeCopy code={code} />;
+function lockNote(id: string): string {
+  return isExpertStrategy(id) ? EXPERT_LOCK_NOTE : CODES_LOCK_NOTE;
+}
+
+/** The booking code's slot. Same lock sentence as the other Pro limits, linking to the existing Pro screen. */
+function CodeLock({ note = CODES_LOCK_NOTE }: { note?: string }) {
   return (
-    <Link to="/pro" className="pro-lock">
-      Early code · Pro
-    </Link>
+    <p className="pro-lock">
+      {note} <Link to="/pro">See Pro</Link>
+    </p>
   );
 }
 
 function PartBlock({ part, warning, index, total }: { part: CodePart; warning: string; index: number; total: number }) {
-  const open = canSeeCode(part.code, part.firstKick);
+  const open = canSeeCode();
   return (
     <article className="code-part">
       <header>
         <div>
           <p>{part.label ? part.label : part.rung ? `Top ${part.rung} tips` : `Part ${index + 1} of ${total}`}{part.tier ? ` · ${playShotTier(part.tier)}` : ''}{part.cap ? ` · cap ${part.cap.toFixed(2)}` : ''}</p>
         </div>
-        {open ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />}
+        {open ? <CodeCopy code={part.code} link={part.link} /> : <CodeLock />}
       </header>
       {!isPlayStoreBuild() && <Logos part={part} />}
       <p className="code-odds" title={oddsTitle(part.totalOdds)}>{part.legCount} legs · {oddsText(part.totalOdds)} odds{part.firstKick ? ` · ${gmtDay(part.firstKick.slice(0, 10))} ${gmtClock(part.firstKick)} – ${gmtClock(part.lastKick)} GMT` : ''}</p>
@@ -151,6 +158,7 @@ function PartBlock({ part, warning, index, total }: { part: CodePart; warning: s
 function LadderCard({ item, slot, warning }: { item: CodeStrategy; slot: CodeSlot; warning: string }) {
   const parts = [...slot.parts].sort((a, b) => (a.rung || a.legCount) - (b.rung || b.legCount));
   const biggest = parts[parts.length - 1];
+  const open = canOpenStrategy(item.id);
   return (
     <article className="code-card">
       <Link to={`/codes/${item.id}`} className="code-card-main">
@@ -165,7 +173,7 @@ function LadderCard({ item, slot, warning }: { item: CodeStrategy; slot: CodeSlo
       {parts.map((part) => (
         <div className="code-today" key={part.code}>
           <span title={oddsTitle(part.totalOdds)}>{part.label || `Top ${part.rung || part.legCount}`} · {part.legCount} legs · {oddsText(part.totalOdds)}{part.status === 'lost' ? ` · lost (${part.settled} of ${part.legCount} settled)` : part.status === 'won' ? ' · won' : ''}</span>
-          {canSeeCode(part.code, part.firstKick) ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />}
+          {open ? <CodeCopy code={part.code} link={part.link} /> : <CodeLock note={lockNote(item.id)} />}
         </div>
       ))}
       {parts.some((part) => part.highRisk) && <p className="code-risk code-risk-tight"><span>{parts.filter((part) => part.highRisk).map((part) => part.highRiskWhy).filter((why, index, all) => why && all.indexOf(why) === index).join(' · ')}. {warning}</span></p>}
@@ -221,16 +229,16 @@ function CodesSkeleton() {
   );
 }
 
-function SlotLine({ slot }: { slot: CodeSlot }) {
+function SlotLine({ slot, strategyId }: { slot: CodeSlot; strategyId: string }) {
   const part = slot.parts[0];
   if (!part) return <p className="code-empty">{slot.empty}</p>;
-  const open = canSeeCode(part.code, part.firstKick);
+  const open = canOpenStrategy(strategyId);
   return (
     <div className="code-slotline">
       <div>
         <span title={oddsTitle(part.totalOdds)}>{part.legCount} legs · {oddsText(part.totalOdds)}{part.status === 'lost' ? ` · Lost · ${part.settled} of ${part.legCount} settled` : ''}</span>
       </div>
-      {open ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />}
+      {open ? <CodeCopy code={part.code} link={part.link} /> : <CodeLock note={lockNote(strategyId)} />}
     </div>
   );
 }
@@ -284,12 +292,20 @@ export function CodesPage() {
   useEffect(() => {
     if (!data || !live) return;
     const seen = seenIds();
-    const next = data.notices.find((item) => settings.bankerCodes.includes(item.strategy) && !seen.has(item.id));
+    const next = data.notices.find((item) => {
+      if (!settings.bankerCodes.includes(item.strategy) || seen.has(item.id)) return false;
+      if (isExpertStrategy(item.strategy)) return canOpenStrategy(item.strategy);
+      return true;
+    });
     setNotice(next || null);
     if (!next || typeof Notification === 'undefined' || Notification.permission !== 'granted' || posted.current.has(next.id)) return;
     posted.current.add(next.id);
-    const card = new Notification(next.title, { body: next.body, icon: next.homeCrest || '/icon-192.png' });
-    card.onclick = () => goToBookedCodes(navigate, `/codes/${next.strategy}`, next.code ? [{ code: next.code, desk: 'sportybet' }] : []);
+    const open = canOpenStrategy(next.strategy);
+    const card = new Notification(open ? next.title : redactBookingCode(next.title, next.code), {
+      body: open ? next.body : redactBookingCode(next.body, next.code),
+      icon: next.homeCrest || '/icon-192.png',
+    });
+    card.onclick = () => goToBookedCodes(navigate, `/codes/${next.strategy}`, open && next.code ? [{ code: next.code, desk: 'sportybet' }] : []);
   }, [data, live, settings.bankerCodes, navigate]);
 
   // Just-booked or newly read-back codes glow and open SportyBet on tap.
@@ -315,6 +331,14 @@ export function CodesPage() {
   }
 
   if (strategy && data) {
+    if (isExpertStrategy(strategy.id) && !canOpenStrategy(strategy.id)) {
+      return (
+        <div className="codes">
+          {canListStrategy(strategy.id) && <p className="code-family">{strategy.code} · {data.week.label}</p>}
+          <CodeLock note={EXPERT_LOCK_NOTE} />
+        </div>
+      );
+    }
     const detail = detailSlot(data, strategy);
     // Ladder codes are nested, so the page shows the latest day's codes and the legs once (the biggest code holds them all).
     const ladderDay = strategy.id === 'nerdyladder' || strategy.id === 'ultimate'
@@ -383,16 +407,16 @@ export function CodesPage() {
   const selected = day || data?.today || '';
   const ladder = data?.dailies && selected ? ladderDays(data) : [];
   const now = Date.now();
-  const weekShown = data ? weekCards(data) : [];
-  const dailyShown = data && selected ? dailyCards(data, selected) : [];
+  const weekShown = data ? weekCards(data).filter((item) => canListStrategy(item.id)) : [];
+  const dailyShown = data && selected ? dailyCards(data, selected).filter((row) => canListStrategy(row.strategy.id)) : [];
   const weekMaster = masterCards(weekShown);
   const weekRegular = regularCards(weekShown);
   const dailyMaster = dailyShown.filter((row) => isMasterStrategyId(row.strategy.id));
   const dailyRegular = dailyShown.filter((row) => !isMasterStrategyId(row.strategy.id));
-  const regularStrategyCount = (data?.strategies || []).filter((item) => !isMasterStrategyId(item.id)).length;
+  const regularStrategyCount = (data?.strategies || []).filter((item) => !isMasterStrategyId(item.id) && canListStrategy(item.id)).length;
   const quiet = !!data?.reading;
-  const waitingWeek = data ? waitingCards(data) : [];
-  const waitingDaily = data && selected ? waitingCards(data, selected) : [];
+  const waitingWeek = data ? waitingCards(data).filter((row) => canListStrategy(row.strategy.id)) : [];
+  const waitingDaily = data && selected ? waitingCards(data, selected).filter((row) => canListStrategy(row.strategy.id)) : [];
 
   return (
     <div className="codes">
@@ -402,7 +426,7 @@ export function CodesPage() {
           onOpen={() => {
             remember(notice.id);
             setNotice(null);
-            goToBookedCodes(navigate, `/codes/${notice.strategy}`, notice.code ? [{ code: notice.code, desk: 'sportybet' }] : []);
+            goToBookedCodes(navigate, `/codes/${notice.strategy}`, canOpenStrategy(notice.strategy) && notice.code ? [{ code: notice.code, desk: 'sportybet' }] : []);
           }}
         />
       )}
@@ -435,23 +459,23 @@ export function CodesPage() {
                   <div>
                     <strong>{playCodeLabel(item.name)}</strong>
                     {part && (
-                      <span title={oddsTitle(part.totalOdds)}>{codeText(part, item.week.parts.length > 1 ? ` · +${item.week.parts.length - 1} more code` : '')}</span>
+                      <span title={oddsTitle(part.totalOdds)}>{codeText(part, item.week.parts.length > 1 ? ` · +${item.week.parts.length - 1} more code` : '', canOpenStrategy(item.id))}</span>
                     )}
                     {part?.highRisk && <em>HIGH RISK</em>}
                   </div>
                 </Link>
-                {part && (canSeeCode(part.code, part.firstKick) ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />)}
+                {part && (canOpenStrategy(item.id) ? <CodeCopy code={part.code} link={part.link} /> : <CodeLock note={lockNote(item.id)} />)}
                 {item.week.parts.slice(1).map((extra, index) => (
                   <div className="code-today" key={extra.code}>
                     <span>Part {index + 2}{extra.tier ? ` · ${playShotTier(extra.tier)}` : ''} · {extra.legCount} legs</span>
-                    {canSeeCode(extra.code, extra.firstKick) ? <CodeCopy code={extra.code} link={extra.link} /> : <EarlyCode code={extra.code} firstKick={extra.firstKick} />}
+                    {canOpenStrategy(item.id) ? <CodeCopy code={extra.code} link={extra.link} /> : <CodeLock note={lockNote(item.id)} />}
                   </div>
                 ))}
                 {part?.highRisk && <p className="code-risk code-risk-tight"><span>{part.highRiskWhy}. {data.warning}</span></p>}
                 {hasCode(item.today) && (
                   <div className="code-today">
                     <span>Today</span>
-                    <SlotLine slot={item.today} />
+                    <SlotLine slot={item.today} strategyId={item.id} />
                   </div>
                 )}
               </article>
@@ -467,23 +491,23 @@ export function CodesPage() {
                   <div>
                     <strong>{playCodeLabel(item.name)}</strong>
                     {part && (
-                      <span title={oddsTitle(part.totalOdds)}>{codeText(part, item.week.parts.length > 1 ? ` · +${item.week.parts.length - 1} more code` : '')}</span>
+                      <span title={oddsTitle(part.totalOdds)}>{codeText(part, item.week.parts.length > 1 ? ` · +${item.week.parts.length - 1} more code` : '', canOpenStrategy(item.id))}</span>
                     )}
                     {part?.highRisk && <em>HIGH RISK</em>}
                   </div>
                 </Link>
-                {part && (canSeeCode(part.code, part.firstKick) ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />)}
+                {part && (canOpenStrategy(item.id) ? <CodeCopy code={part.code} link={part.link} /> : <CodeLock note={lockNote(item.id)} />)}
                 {item.week.parts.slice(1).map((extra, index) => (
                   <div className="code-today" key={extra.code}>
                     <span>Part {index + 2}{extra.tier ? ` · ${playShotTier(extra.tier)}` : ''} · {extra.legCount} legs</span>
-                    {canSeeCode(extra.code, extra.firstKick) ? <CodeCopy code={extra.code} link={extra.link} /> : <EarlyCode code={extra.code} firstKick={extra.firstKick} />}
+                    {canOpenStrategy(item.id) ? <CodeCopy code={extra.code} link={extra.link} /> : <CodeLock note={lockNote(item.id)} />}
                   </div>
                 ))}
                 {part?.highRisk && <p className="code-risk code-risk-tight"><span>{data.warning}</span></p>}
                 {hasCode(item.today) && (
                   <div className="code-today">
                     <span>Today</span>
-                    <SlotLine slot={item.today} />
+                    <SlotLine slot={item.today} strategyId={item.id} />
                   </div>
                 )}
               </article>
@@ -522,15 +546,15 @@ export function CodesPage() {
                   <i>{item.code}</i>
                   <div>
                     <strong>{playCodeLabel(item.name)}</strong>
-                    {part && <span title={oddsTitle(part.totalOdds)}>{codeText(part, part.status === 'lost' ? ` · lost (${part.settled} of ${part.legCount} settled)` : part.status === 'won' ? ' · won' : '')}</span>}
+                    {part && <span title={oddsTitle(part.totalOdds)}>{codeText(part, part.status === 'lost' ? ` · lost (${part.settled} of ${part.legCount} settled)` : part.status === 'won' ? ' · won' : '', canOpenStrategy(item.id))}</span>}
                     {part?.highRisk && <em>HIGH RISK</em>}
                   </div>
                 </Link>
-                {part && (canSeeCode(part.code, part.firstKick) ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />)}
+                {part && (canOpenStrategy(item.id) ? <CodeCopy code={part.code} link={part.link} /> : <CodeLock note={lockNote(item.id)} />)}
                 {slot.parts.slice(1).map((extra, index) => (
                   <div className="code-today" key={extra.code}>
                     <span>Part {index + 2}{extra.tier ? ` · ${playShotTier(extra.tier)}` : ''} · {extra.legCount} legs</span>
-                    {canSeeCode(extra.code, extra.firstKick) ? <CodeCopy code={extra.code} link={extra.link} /> : <EarlyCode code={extra.code} firstKick={extra.firstKick} />}
+                    {canOpenStrategy(item.id) ? <CodeCopy code={extra.code} link={extra.link} /> : <CodeLock note={lockNote(item.id)} />}
                   </div>
                 ))}
                 {part?.highRisk && <p className="code-risk code-risk-tight"><span>{part.highRiskWhy}. {data.warning}</span></p>}
@@ -547,15 +571,15 @@ export function CodesPage() {
                   <i>{item.code}</i>
                   <div>
                     <strong>{playCodeLabel(item.name)}</strong>
-                    {part && <span title={oddsTitle(part.totalOdds)}>{codeText(part, part.status === 'lost' ? ` · lost (${part.settled} of ${part.legCount} settled)` : part.status === 'won' ? ' · won' : '')}</span>}
+                    {part && <span title={oddsTitle(part.totalOdds)}>{codeText(part, part.status === 'lost' ? ` · lost (${part.settled} of ${part.legCount} settled)` : part.status === 'won' ? ' · won' : '', canOpenStrategy(item.id))}</span>}
                     {part?.highRisk && <em>HIGH RISK</em>}
                   </div>
                 </Link>
-                {part && (canSeeCode(part.code, part.firstKick) ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />)}
+                {part && (canOpenStrategy(item.id) ? <CodeCopy code={part.code} link={part.link} /> : <CodeLock note={lockNote(item.id)} />)}
                 {slot.parts.slice(1).map((extra, index) => (
                   <div className="code-today" key={extra.code}>
                     <span>Part {index + 2}{extra.tier ? ` · ${playShotTier(extra.tier)}` : ''} · {extra.legCount} legs</span>
-                    {canSeeCode(extra.code, extra.firstKick) ? <CodeCopy code={extra.code} link={extra.link} /> : <EarlyCode code={extra.code} firstKick={extra.firstKick} />}
+                    {canOpenStrategy(item.id) ? <CodeCopy code={extra.code} link={extra.link} /> : <CodeLock note={lockNote(item.id)} />}
                   </div>
                 ))}
                 {part?.highRisk && <p className="code-risk code-risk-tight"><span>{part.highRiskWhy}. {data.warning}</span></p>}
@@ -576,7 +600,7 @@ export function CodesPage() {
                   {part && <span>{codeText(part)}</span>}
                   {part?.highRisk && <em>HIGH RISK</em>}
                 </div>
-                {part && (canSeeCode(part.code, part.firstKick) ? <CodeCopy code={part.code} link={part.link} /> : <EarlyCode code={part.code} firstKick={part.firstKick} />)}
+                {part && (canSeeCode() ? <CodeCopy code={part.code} link={part.link} /> : <CodeLock />)}
               </article>
             );
           })}
@@ -586,10 +610,10 @@ export function CodesPage() {
       {segment === 'record' && data && (
         <div className="code-list">
           <p className="code-when">{recordingSince(data.record.since)}. This week and each day show won, lost, void, and the hit rate of decided legs, so strategies can be compared day by day and week by week. Graded from Sportradar, cross-checked with the share readback. A mismatch is flagged and does not change the result. Each strategy is split by the side its legs back; goal lines by the side stronger on home and away form.</p>
-          {data.record.strategies.some((row) => isMasterStrategyId(row.id) && (recordHasLegs(row.week || row) || (row.days || []).some((day) => recordHasLegs(day)))) && (
+          {data.record.strategies.some((row) => isMasterStrategyId(row.id) && canListStrategy(row.id) && (recordHasLegs(row.week || row) || (row.days || []).some((day) => recordHasLegs(day)))) && (
             <h2 className="code-section-title">Master slips</h2>
           )}
-          {data.record.strategies.filter((row) => isMasterStrategyId(row.id)).map((row) => {
+          {data.record.strategies.filter((row) => isMasterStrategyId(row.id) && canListStrategy(row.id)).map((row) => {
             const name = data.strategies.find((item) => item.id === row.id);
             const week = row.week || row;
             const days = (row.days || []).filter((day) => recordHasLegs(day));
@@ -611,10 +635,10 @@ export function CodesPage() {
               </article>
             );
           })}
-          {data.record.strategies.some((row) => !isMasterStrategyId(row.id)) && (
+          {data.record.strategies.some((row) => !isMasterStrategyId(row.id) && canListStrategy(row.id)) && (
             <h2 className="code-section-title">Strategies</h2>
           )}
-          {data.record.strategies.filter((row) => !isMasterStrategyId(row.id)).map((row) => {
+          {data.record.strategies.filter((row) => !isMasterStrategyId(row.id) && canListStrategy(row.id)).map((row) => {
             const name = data.strategies.find((item) => item.id === row.id);
             const week = row.week || row;
             const days = (row.days || []).filter((day) => recordHasLegs(day));
