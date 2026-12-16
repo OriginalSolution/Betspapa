@@ -70,6 +70,7 @@ test('lower leagues are second tier and below, including when they have a table'
     'Turkiye 1. Lig', 'Azerbaijan First Division', 'EFL Championship', 'Ligue 2',
     'Segunda Division', 'Division 1', 'Saudi Arabia Division 1',
     'South Africa Championship', 'Scottish Championship', 'Nationale 1 ACFF',
+    'Azadegan League',
   ];
   const unmarked = [
     'Scotland Premiership', 'Greece Super League', 'Switzerland Super League',
