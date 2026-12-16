@@ -7,6 +7,7 @@ import { passwordMatchesHash } from './adminAuth.mjs';
 import {
   OWNER_ATTEMPT_LIMIT,
   OWNER_CODE_HASH,
+  OWNER_CODE_MIN_LENGTH,
   OWNER_EMAIL,
   OWNER_EXPIRY_MS,
   OWNER_PRODUCT_ID,
@@ -52,6 +53,21 @@ test('a different email or a wrong code is refused the same way', () => {
   assert.equal(wrongEmail.body.error, wrongCode.body.error);
   assert.equal(wrongEmail.body.entitled, false);
   assert.equal(JSON.stringify(wrongCode).includes('NOT-THE-FIXTURE-CODE'), false);
+});
+
+test('an underscore stays in the code, and a code at the minimum length is accepted', () => {
+  assert.equal(OWNER_CODE_MIN_LENGTH, 11);
+  assert.equal(normalizeOwnerCode('ab_cd-ef'), 'AB_CDEF');
+  const typed = 'abcd_ef1234';
+  assert.equal(normalizeOwnerCode(typed).length, OWNER_CODE_MIN_LENGTH);
+  const hash = hashOf(typed);
+  const ok = verifyOwnerGrant({ email: OWNER_EMAIL, code: '  Abcd_EF1234  ', hash });
+  assert.equal(ok.status, 200);
+  const dropped = verifyOwnerGrant({ email: OWNER_EMAIL, code: 'abcdef1234', hash });
+  assert.equal(dropped.status, 401);
+  assert.equal(normalizeOwnerCode('abcd_ef123').length, 10);
+  const shorter = verifyOwnerGrant({ email: OWNER_EMAIL, code: 'abcd_ef123', hash });
+  assert.equal(shorter.status, 401);
 });
 
 test('the stored owner hash is scrypt and rejects guessable codes', () => {
