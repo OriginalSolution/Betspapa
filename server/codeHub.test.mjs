@@ -6,10 +6,10 @@ import test from 'node:test';
 import { STANDING_RULE } from './standingsFilter.mjs';
 import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
 import {
-  CODE_HUB_BLURB,
   MASTER_GROUP_SIZE,
   assembleCodeHub,
   codeFromFeedItem,
+  codesFromDesk,
   createCodeHub,
   groupSlipCodes,
   parseFeedPage,
@@ -170,7 +170,7 @@ test('five to fifty qualifying picks become market slips, and four do not', () =
   for (const slip of board.slips) {
     assert.ok(slip.legCount >= 5 && slip.legCount <= 50);
     assert.equal(new Set(slip.legs.map((leg) => leg.eventId)).size, slip.legCount);
-    assert.equal(slip.code, null);
+    assert.deepEqual(slip.books, []);
   }
 });
 
@@ -216,30 +216,41 @@ test('a booking code is stored only when the bookmaker returns one for the whole
       if (calls === 1) return { sportybet: { parts: [{ code: '', legs: legs.length }] }, footballcom: { parts: [] } };
       return {
         sportybet: { parts: [{ code: 'REAL12', legs: legs.length, link: 'https://www.sportybet.com/gh/?shareCode=REAL12' }] },
-        footballcom: { parts: [{ code: 'not a code', legs: legs.length }] },
+        footballcom: { parts: [{ code: 'FOOT11', legs: legs.length }] },
+        msport: { parts: [{ code: 'MSPT11', legs: legs.length }] },
+        betika: { parts: [{ code: 'BETIKA1', legs: Math.ceil(legs.length / 2) }, { code: 'BETIKA2', legs: Math.floor(legs.length / 2) }] },
+        betpawa: { parts: [{ code: 'not a code', legs: legs.length }] },
       };
     },
   });
   await hub.tick();
   let view = hub.view();
-  assert.equal(view.codesRead, 5);
   assert.equal(view.markets.length, 1);
-  assert.equal(view.markets[0].slips[0].code, null);
+  assert.deepEqual(view.markets[0].slips[0].books, []);
   assert.equal(view.masters.length, 1);
-  assert.equal(view.masters[0].full, false);
-  assert.equal(view.masters[0].slips[0].code, null);
+  assert.deepEqual(view.masters[0].slips[0].books, []);
   hub.state().lastTry = NOW - 11 * 60 * 1000;
   await hub.tick();
   view = hub.view();
-  assert.equal(view.markets[0].slips[0].code, 'REAL12');
-  assert.equal(view.markets[0].slips[0].link, 'https://www.sportybet.com/gh/?shareCode=REAL12');
-  assert.equal(view.markets[0].slips[0].footballCode, null);
+  const desks = view.markets[0].slips[0].books.map((row) => row.desk);
+  assert.deepEqual(desks, ['sportybet', 'footballcom', 'msport', 'betika', 'betika']);
+  assert.equal(view.markets[0].slips[0].books[0].code, 'REAL12');
+  assert.equal(view.markets[0].slips[0].books[0].link, 'https://www.sportybet.com/gh/?shareCode=REAL12');
+  assert.equal(view.markets[0].slips[0].books[1].link, 'https://www.football.com/gh/?shareCode=FOOT11');
+  assert.equal(view.markets[0].slips[0].books.some((row) => row.desk === 'betpawa'), false);
   assert.equal(realBookingCode('not a code'), '');
+  assert.deepEqual(codesFromDesk('msport', { parts: [{ code: '', legs: 5 }] }), []);
   const text = JSON.stringify(view);
   assert.equal(text.includes('top-5'), false);
   assert.equal(text.includes(STANDING_RULE.slice(0, 24)), false);
   assert.equal(text.includes(LAST_FIVE_RULE.slice(0, 20)), false);
-  assert.equal(view.blurb, CODE_HUB_BLURB);
+  assert.equal(text.includes('sharedOn'), false);
+  assert.equal(text.includes('codesRead'), false);
+  assert.equal(text.includes('blurb'), false);
+  assert.equal(text.includes('crowd'), false);
+  assert.equal(text.includes('popularity'), false);
+  assert.equal(text.includes('strategy'), false);
+  assert.equal(view.label, 'Code Hub');
   assert.equal(parseFeedPage({ bizCode: 19411 }).ok, false);
 });
 
@@ -255,9 +266,11 @@ test('the public board does not invent a code when the feed cannot be read', asy
   });
   await hub.tick();
   const view = publicCodeHub(hub.state());
-  assert.equal(view.codesRead, 0);
   assert.equal(view.markets.length, 0);
   assert.equal(view.masters.length, 0);
-  assert.match(view.error, /Nothing was added/);
-  assert.equal(JSON.stringify(view).includes('FAKE99'), false);
+  assert.equal(view.label, 'Code Hub');
+  const text = JSON.stringify(view);
+  assert.equal(text.includes('FAKE99'), false);
+  assert.equal(text.includes('could not be read'), false);
+  assert.equal(text.includes('Nothing was added'), false);
 });

@@ -22,7 +22,7 @@ const links = [
 
 export function MorePage() {
   const rows = codeHubVisible()
-    ? [{ to: '/code-hub', title: 'Code Hub', detail: 'Crowd picks from public SportyBet codes' }, ...links]
+    ? [{ to: '/code-hub', title: 'Code Hub', detail: '' }, ...links]
     : links;
   return (
     <div className="stack">
