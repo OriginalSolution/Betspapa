@@ -351,6 +351,7 @@ export function CodesPage() {
                       <span>{leg.away}</span>
                     </TeamTap>
                   </p>
+                  {codeHubVisible() && leg.lowerLeague && <em className="lower-league">Lower league</em>}
                 </div>
                 <div className="code-leg-pick">
                   <b>{leg.label}</b>
@@ -358,7 +359,6 @@ export function CodesPage() {
                   {leg.status !== 'open' && <em className={leg.status === 'lost' ? 'is-lost' : ''}>{leg.status}{leg.score ? ` ${leg.score}` : ''}</em>}
                   {leg.mismatch && <em className="is-lost">Mismatch</em>}
                   {leg.highRisk && <em className="is-lost" title={leg.highRiskWhy || ''}>HIGH RISK</em>}
-                  {codeHubVisible() && leg.lowerLeague && <em className="lower-league">Lower league</em>}
                 </div>
                 {leg.reason && <p className="code-leg-reason">{leg.reason}</p>}
               </div>
