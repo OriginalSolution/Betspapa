@@ -3669,6 +3669,29 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 @media (min-width: 720px) { .pro-limits { grid-template-columns: 1fr 1fr; } }
 .pro-limits h2 { margin: 0 0 4px; font-size: 13px; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
 .pro-limits p { margin: 0; }
+.pro-owner {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  display: grid;
+  gap: 8px;
+}
+.pro-owner h2 { margin: 0; font-size: 13px; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
+.pro-owner form { display: grid; gap: 8px; }
+.pro-owner label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.pro-owner input {
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: #0c0e14;
+  color: var(--text);
+  padding: 0 12px;
+  font: inherit;
+}
+.pro-owner input[name='owner-code'] { font-family: ui-monospace, monospace; letter-spacing: 0.04em; }
+.pro-owner .btn { width: 100%; }
 .agree-actions .slip-bell { width: max-content; max-width: 100%; }
 .agree-actions .slip-bell-text { display: inline !important; }
 .agree-code-part .slip-bell { width: max-content; max-width: 100%; }

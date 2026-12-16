@@ -4,7 +4,7 @@ import { isNativeApp, nativeRequestOptions, readJsonBody } from './nativeHttp';
 import { CapacitorHttp } from '@capacitor/core';
 import { isAndroidNative } from './platform';
 import { proUiOn } from './proFlag';
-import { PRO_PRODUCTS, isEntitled, loadEntitlement, saveEntitlement, type ProEntitlement, type ProProductId } from './proAccess';
+import { PRO_PRODUCTS, isEntitled, isOwnerGrant, loadEntitlement, ownerEntitlementFrom, ownerRedeemFailure, saveEntitlement, shouldAskPlay, type OwnerRedeemFailure, type ProEntitlement, type ProProductId } from './proAccess';
 
 type NativeProduct = { id: string; price: string };
 type NativePurchase = { productId: string; purchaseToken: string };
@@ -63,6 +63,8 @@ export async function loadPlayPrices(): Promise<PlanPrice[]> {
 }
 
 async function accept(purchase: NativePurchase): Promise<ProEntitlement | null> {
+  const saved = loadEntitlement();
+  if (isOwnerGrant(saved)) return saved;
   const row = await postVerify(purchase.productId, purchase.purchaseToken);
   if (!row) return null;
   try {
@@ -76,12 +78,16 @@ async function accept(purchase: NativePurchase): Promise<ProEntitlement | null> 
 
 export async function buyPlan(productId: ProProductId): Promise<ProEntitlement | null> {
   if (!isAndroidApp()) return null;
+  const saved = loadEntitlement();
+  if (isOwnerGrant(saved)) return saved;
   const purchase = await PlayBilling.purchase({ productId });
   return accept(purchase);
 }
 
 export async function restorePlans(): Promise<ProEntitlement | null> {
   if (!isAndroidApp()) return null;
+  const saved = loadEntitlement();
+  if (isOwnerGrant(saved)) return saved;
   const result = await PlayBilling.restore();
   let latest: ProEntitlement | null = null;
   for (const purchase of result.purchases || []) {
@@ -91,22 +97,46 @@ export async function restorePlans(): Promise<ProEntitlement | null> {
   return latest;
 }
 
-const REFRESH_EVERY_MS = 15 * 60 * 1000;
-const RENEW_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
 let lastRefresh = 0;
+
+export type OwnerRedeemResult = { ok: true; row: ProEntitlement } | { ok: false; reason: OwnerRedeemFailure };
+
+/** Sends the typed email and code to the server. The code is not saved on the phone. */
+export async function redeemOwnerCode(email: string, code: string): Promise<OwnerRedeemResult> {
+  const url = apiUrl('/api/pro/owner');
+  const payload = { email: email.trim(), code: code.trim() };
+  try {
+    let status = 0;
+    let body: unknown;
+    if (isNativeApp()) {
+      const response = await CapacitorHttp.request(nativeRequestOptions('POST', url, { body: payload, connectMs: 12_000, readMs: 20_000 }));
+      status = response.status;
+      body = readJsonBody(response.data);
+    } else {
+      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      status = response.status;
+      body = await response.json().catch(() => ({}));
+    }
+    const row = status >= 200 && status < 300 ? ownerEntitlementFrom(body) : null;
+    if (!row) return { ok: false, reason: status >= 200 && status < 300 ? 'rejected' : ownerRedeemFailure(status) };
+    saveEntitlement(row);
+    return { ok: true, row };
+  } catch {
+    return { ok: false, reason: 'unreachable' };
+  }
+}
 
 /**
  * Keeps Pro right without a button press: after a renewal, on a new phone, or when the first
  * purchase check failed. It asks Play which subscriptions this account holds and has the server
  * confirm each one. A cancelled or lapsed plan simply stops being returned and the saved expiry runs out.
  * Runs at launch and when the app comes back to the front, at most every 15 minutes, and only when
- * there is no Pro yet or the saved Pro ends within two days.
+ * there is no Pro yet or the saved Pro ends within two days. An owner forever grant is left as it is.
  */
 export async function refreshEntitlement(now = Date.now(), force = false): Promise<boolean> {
   if (!proUiOn() || !isAndroidApp()) return false;
-  if (!force && now - lastRefresh < REFRESH_EVERY_MS) return false;
   const saved = loadEntitlement();
-  if (!force && saved && saved.expiryMs - now > RENEW_WINDOW_MS) return false;
+  if (!shouldAskPlay(saved, now, lastRefresh, force)) return isOwnerGrant(saved, now);
   lastRefresh = now;
   try {
     const row = await restorePlans();
