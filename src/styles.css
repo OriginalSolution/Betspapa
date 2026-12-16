@@ -389,8 +389,13 @@ img.crest { display: inline-block; padding: 1px; }
   backdrop-filter: blur(16px);
   border-top: 1px solid var(--line);
 }
-/* Phone widths size the seven tabs from their labels. Desktop hides this bar
-   (min-width 800px). Do not set display here: it would beat that hide rule. */
+/* Seven columns whenever this bar is a grid, including any width where the
+   phone flex rule does not apply. Setting display here would beat the
+   desktop hide. Phones (max-width 799px) switch the bar to flex so the
+   "Code Hub" label stays on one line at 280px. */
+.tabbar.has-code-hub {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
 .tabbar.has-code-hub .tab {
   flex: 1 0 auto;
   min-width: auto;

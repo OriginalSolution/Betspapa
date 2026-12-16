@@ -445,3 +445,66 @@ test('daily slips keep one kickoff day, skip a market under 5, and leave the wee
   assert.equal(hub.view().markets[0].slips[0].books.find((row) => row.desk === 'sportybet').code, 'WEEKSB');
   assert.equal(ensureDailySlips([week], hub.state().dailies)[0].books[0].code, 'DAYSB1');
 });
+
+test('a daily slip still missing a desk is not booked again after 4 attempts', async () => {
+  const wednesday = Array.from({ length: 6 }, (_, index) => weekLeg(index + 1, '2026-12-16'));
+  const week = {
+    id: 'home-1',
+    marketId: 'home',
+    marketName: 'Home win',
+    legCount: wednesday.length,
+    totalOdds: 4,
+    legs: wednesday.map(({ kickMs, interest, league, country, ...leg }) => leg),
+    bookingLegs: wednesday,
+    books: [
+      { desk: 'sportybet', code: 'WEEKSB', link: 'https://www.sportybet.com/gh/?shareCode=WEEKSB' },
+      { desk: 'footballcom', code: 'WEEKFB', link: 'https://www.football.com/gh/?shareCode=WEEKFB' },
+      { desk: 'msport', code: 'WEEKMS', link: 'https://www.msport.com/gh/?shareCode=WEEKMS' },
+      { desk: 'betika', code: 'WEEKBT', link: 'https://betika.com/en-gh/share/WEEKBT' },
+      { desk: 'betpawa', code: 'WEEKBP', link: 'https://www.betpawa.com.gh/share-betslip/WEEKBP' },
+    ],
+  };
+  const dir = mkdtempSync(join(tmpdir(), 'codehub-daily-limit-'));
+  writeFileSync(join(dir, 'code-hub.json'), JSON.stringify({
+    day: '2026-12-16',
+    error: '',
+    attempts: 4,
+    lastTry: NOW,
+    slips: [week],
+    masters: [{ index: 1, label: 'Master 1', full: false, slipIds: ['home-1'] }],
+    dailies: [],
+  }));
+  let calls = 0;
+  let clock = NOW + 11 * 60 * 1000;
+  const hub = createCodeHub({
+    dir,
+    now: () => clock,
+    gapMs: 0,
+    catalogue: () => [{ eventId: 'sr:match:1', league: 'League One' }],
+    request: async () => {
+      throw new Error('the feed must not be read again');
+    },
+    book: async (legs) => {
+      calls += 1;
+      assert.equal(legs.length, 6);
+      assert.ok(legs.every((leg) => String(leg.kickoff).startsWith('2026-12-16')));
+      return {
+        sportybet: { parts: [{ code: 'DAYSB1', legs: legs.length }] },
+        footballcom: { parts: [{ code: 'DAYFB1', legs: legs.length }] },
+        msport: { parts: [{ code: 'DAYMS1', legs: legs.length }] },
+        betika: { parts: [{ code: 'DAYBT1', legs: legs.length }] },
+      };
+    },
+  });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await hub.tick();
+    clock += 11 * 60 * 1000;
+  }
+  assert.equal(calls, 4);
+  assert.equal(hub.state().dailyAttempts, 4);
+  assert.equal(hub.view().dailies[0].slips[0].books.some((row) => row.desk === 'betpawa'), false);
+  assert.equal(hub.view().markets[0].slips[0].books.find((row) => row.desk === 'sportybet').code, 'WEEKSB');
+  await hub.tick();
+  assert.equal(calls, 4);
+  assert.equal(hub.view().markets[0].slips[0].books.find((row) => row.desk === 'sportybet').code, 'WEEKSB');
+});

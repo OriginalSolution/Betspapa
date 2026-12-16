@@ -54,6 +54,7 @@ describe('Codes leg and Code Hub row layout', () => {
   it('keeps the Code Hub tab label on one line on phones, and hides the bar on desktop', () => {
     expect(cascaded(css, '.tabbar.has-code-hub .tab-name', 'white-space')).toBe('nowrap');
     expect(cascaded(css, '.tabbar.has-code-hub .tab', 'flex')).toBe('1 0 auto');
+    expect(cascaded(css, '.tabbar.has-code-hub', 'grid-template-columns')).toBe('repeat(7, minmax(0, 1fr))');
     const flexAt = css.indexOf('.tabbar.has-code-hub { display: flex; }');
     const noneAt = css.indexOf('.tabbar.has-code-hub { display: none; }');
     expect(flexAt).toBeGreaterThan(css.lastIndexOf('@media (max-width: 799px)', flexAt));

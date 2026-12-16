@@ -584,6 +584,7 @@ function blankState() {
     error: '',
     lastTry: 0,
     attempts: 0,
+    dailyAttempts: 0,
   };
 }
 
@@ -729,6 +730,7 @@ export function createCodeHub({
       masters: groupSlipCodes(slips),
       lastTry: clock,
       attempts: 1,
+      dailyAttempts: 1,
     };
   }
 
@@ -742,7 +744,12 @@ export function createCodeHub({
       }
       next.push(await bookSlip(slip, book === false ? null : book, () => pause()));
     }
-    save({ ...state, dailies: next, lastTry: clock });
+    save({
+      ...state,
+      dailies: next,
+      lastTry: clock,
+      dailyAttempts: (state.dailyAttempts || 0) + 1,
+    });
   }
 
   async function rebook(clock) {
@@ -781,7 +788,7 @@ export function createCodeHub({
       }
       const due = clock - (state.lastTry || 0) >= RETRY_GAP_MS;
       const weekRetry = weekMissing && (state.attempts || 0) < 4 && due;
-      const dailyRetry = (dailyMissing || dailyShapeChanged) && due;
+      const dailyRetry = (dailyMissing || dailyShapeChanged) && (state.dailyAttempts || 0) < 4 && due;
       if (!weekRetry && !dailyRetry) return state;
       running = true;
       try {
