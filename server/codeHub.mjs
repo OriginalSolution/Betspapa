@@ -1,0 +1,662 @@
+/**
+ * Daily SportyBet Code Hub sort for the website.
+ *
+ * Reads the public Ghana Code Hub feed (popularity and follower count only).
+ * A pick is booked only when it is on that feed and it passes the same
+ * standing checks as other Codes slips. Popularity is not a stake count and
+ * is not a win probability. No code, price, popularity figure, or result is
+ * invented. Play and iOS clients do not read this payload.
+ */
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { gradeKey, marketLabel, sideOf } from './bankerMarkets.mjs';
+import { isSenior } from './bankerFilters.mjs';
+import { priceAllowed } from './oddsRange.mjs';
+import { filterCodesLegs } from './codesFilters.mjs';
+import { guardPublishedLegs } from './slipValidator.mjs';
+import { hasDuplicateEvents, packCleanParts, MIN_SLIP_LEGS, CODES_PART } from './packSlips.mjs';
+import { MASTER_MARKET_FAMILIES, familyOfMarket } from './masterSlips.mjs';
+import { teamUid } from './occurrence.mjs';
+
+export const CODE_HUB_LABEL = 'Code Hub · crowd picks';
+export const CODE_HUB_BLURB =
+  'These codes are built from public SportyBet Code Hub slips. Popularity is how busy a shared code is. It is not a count of stakes, and it is not a promise a pick will win. This board is separate from Betspapa’s own codes.';
+export const FEED_URL = 'https://www.sportybet.com/api/gh/social/booking-codes/feed';
+export const MASTER_GROUP_SIZE = 30;
+export const PAGE_SIZE = 20;
+/** One daily read stays small. A leftover cursor is reported, not filled in. */
+export const MAX_PAGES = 25;
+export const PAGE_GAP_MS = 1500;
+const BOOK_GAP_MS = 1200;
+const RETRY_GAP_MS = 10 * 60 * 1000;
+const CATALOGUE_WAIT_MS = 6 * 60 * 60 * 1000;
+const REAL_CODE = /^[A-Za-z0-9]{4,16}$/;
+const EVENT_ID = /^sr:match:\d+$/;
+const FOOTBALL = 'sr:sport:1';
+
+function finiteNonNegative(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
+  return value;
+}
+
+function quotedPrice(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && /^\d+(\.\d+)?$/.test(value.trim())) {
+    const number = Number(value);
+    if (Number.isFinite(number)) return number;
+  }
+  return null;
+}
+
+/** A code with no popularity or followers still counts once. Those figures only add a boost when the feed actually sent them. */
+export function signalWeight({ popularity, followers } = {}) {
+  let weight = 1;
+  if (popularity != null) weight += Math.log1p(popularity);
+  if (followers != null) weight += Math.log1p(followers) * 0.25;
+  return weight;
+}
+
+export function realBookingCode(value) {
+  const code = String(value || '').trim();
+  return REAL_CODE.test(code) ? code : '';
+}
+
+function gmtDay(now) {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+function product(values) {
+  const total = values.reduce((acc, value) => acc * (Number(value) || 1), 1);
+  return Math.round(total * 100) / 100;
+}
+
+function legFromDetail(detail) {
+  if (!detail || typeof detail !== 'object') return null;
+  if (detail.sportId && String(detail.sportId) !== FOOTBALL) return null;
+  const eventId = String(detail.eventId || '');
+  if (!EVENT_ID.test(eventId)) return null;
+  const kickMs = Number(detail.startTime);
+  if (!Number.isFinite(kickMs) || kickMs <= 0) return null;
+  const odds = quotedPrice(detail.odds);
+  if (odds == null || odds <= 1) return null;
+  const desc = String(detail.outcomeDescription || '');
+  const specifier = detail.marketSpecifiers == null ? '' : String(detail.marketSpecifiers);
+  const side = sideOf(desc, detail.outcomeId);
+  const market = gradeKey(detail.marketId, side, specifier, desc);
+  if (!market || market === 'draw' || market === 'dc-12') return null;
+  const family = familyOfMarket(market);
+  if (!family) return null;
+  const home = String(detail.homeTeamName || '').trim();
+  const away = String(detail.awayTeamName || '').trim();
+  if (!home || !away) return null;
+  return {
+    eventId,
+    market,
+    marketId: String(detail.marketId),
+    outcomeId: String(detail.outcomeId),
+    specifier: specifier || null,
+    odds,
+    home,
+    away,
+    kickMs,
+    kickoff: new Date(kickMs).toISOString(),
+    label: marketLabel(detail.marketId, desc, side, specifier) || family.name,
+    league: '',
+    country: '',
+  };
+}
+
+/** One public feed item. Bet-builder cards and non-football cards are skipped. */
+export function codeFromFeedItem(item) {
+  const code = item?.code || item;
+  if (!code || code.isBetBuilder) return null;
+  if (code.sportId && String(code.sportId) !== FOOTBALL) return null;
+  const shareCode = realBookingCode(code.shareCode);
+  if (!shareCode) return null;
+  const legs = [];
+  const seen = new Set();
+  for (const detail of code.shareCodeDetail || []) {
+    const leg = legFromDetail(detail);
+    if (!leg) continue;
+    const key = `${leg.eventId}|${leg.market}|${leg.outcomeId}|${leg.specifier || ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    legs.push(leg);
+  }
+  if (!legs.length) return null;
+  const author = item?.author || {};
+  return {
+    shareCode,
+    popularity: finiteNonNegative(code.popularity),
+    followers: finiteNonNegative(author.followersCount),
+    legs,
+  };
+}
+
+export function parseFeedPage(body) {
+  if (!body || body.bizCode !== 10000 || !body.data || !Array.isArray(body.data.items)) {
+    return { ok: false, items: [], nextCursor: null };
+  }
+  const items = [];
+  for (const item of body.data.items) {
+    const code = codeFromFeedItem(item);
+    if (code) items.push(code);
+  }
+  const nextCursor = body.data.nextCursor == null || body.data.nextCursor === '' ? null : String(body.data.nextCursor);
+  return { ok: true, items, nextCursor };
+}
+
+/**
+ * Crowd interest is how often a pick appears, plus a boost from real popularity
+ * and follower figures. It is only a sort key. It does not change the pass/fail checks.
+ */
+export function rankCrowdPicks(codes) {
+  const map = new Map();
+  for (const code of codes || []) {
+    const popularity = finiteNonNegative(code?.popularity);
+    const followers = finiteNonNegative(code?.followers);
+    const weight = signalWeight({ popularity, followers });
+    const seen = new Set();
+    for (const leg of code?.legs || []) {
+      const key = `${leg.eventId}|${leg.market}|${leg.outcomeId}|${leg.specifier || ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const current = map.get(key);
+      const observation = { odds: leg.odds, weight };
+      if (!current) {
+        map.set(key, {
+          ...leg,
+          sharedOn: 1,
+          interest: weight,
+          popularitySum: popularity == null ? 0 : popularity,
+          popularitySamples: popularity == null ? 0 : 1,
+          followerSum: followers == null ? 0 : followers,
+          followerSamples: followers == null ? 0 : 1,
+          observations: [observation],
+        });
+        continue;
+      }
+      current.sharedOn += 1;
+      current.interest += weight;
+      if (popularity != null) {
+        current.popularitySum += popularity;
+        current.popularitySamples += 1;
+      }
+      if (followers != null) {
+        current.followerSum += followers;
+        current.followerSamples += 1;
+      }
+      current.observations.push(observation);
+    }
+  }
+  const picks = [];
+  for (const pick of map.values()) {
+    const legal = pick.observations.filter((row) => priceAllowed(pick.market, row.odds));
+    const pool = (legal.length ? legal : pick.observations).slice().sort((a, b) => a.odds - b.odds || b.weight - a.weight);
+    const chosen = pool[0];
+    picks.push({
+      ...pick,
+      odds: chosen.odds,
+      observations: undefined,
+    });
+  }
+  picks.sort((a, b) => b.interest - a.interest || a.odds - b.odds || a.kickMs - b.kickMs || a.eventId.localeCompare(b.eventId));
+  return picks;
+}
+
+function catalogueMap(events) {
+  const map = new Map();
+  for (const event of events || []) {
+    const id = String(event?.eventId || event?.id || '');
+    if (id && !map.has(id)) map.set(id, event);
+  }
+  return map;
+}
+
+function enrich(pick, event) {
+  if (!event) return pick;
+  const league = pick.league || event.league || event.tournament || '';
+  return {
+    ...pick,
+    home: pick.home || event.home || '',
+    away: pick.away || event.away || '',
+    homeId: pick.homeId || event.homeId || '',
+    awayId: pick.awayId || event.awayId || '',
+    league,
+    tournament: league,
+    country: pick.country || event.country || '',
+    hpos: event.hpos ?? pick.hpos,
+    apos: event.apos ?? pick.apos,
+    tableN: event.tableN ?? pick.tableN,
+    tableSource: event.tableSource || pick.tableSource || '',
+    kickMs: pick.kickMs || Number(event.kickMs) || Date.parse(event.kickoff || '') || pick.kickMs,
+  };
+}
+
+function onePerMatch(picks) {
+  const best = new Map();
+  for (const pick of picks) {
+    const current = best.get(pick.eventId);
+    if (!current || pick.interest > current.interest || (pick.interest === current.interest && pick.odds < current.odds)) {
+      best.set(pick.eventId, pick);
+    }
+  }
+  return [...best.values()];
+}
+
+function publicLeg(pick) {
+  return {
+    eventId: pick.eventId,
+    home: pick.home,
+    away: pick.away,
+    label: pick.label,
+    market: pick.market,
+    odds: pick.odds,
+    kickoff: pick.kickoff,
+    sharedOn: pick.sharedOn,
+  };
+}
+
+function slipFrom(family, index, legs) {
+  return {
+    id: `${family.id}-${index + 1}`,
+    marketId: family.id,
+    marketName: family.name,
+    code: null,
+    link: '',
+    footballCode: null,
+    footballLink: '',
+    legCount: legs.length,
+    totalOdds: product(legs.map((leg) => leg.odds)),
+    legs: legs.map(publicLeg),
+    bookingLegs: legs,
+  };
+}
+
+/**
+ * Keep picks that pass the standing checks, pack each market into slips of
+ * 5 to 50, and group those slips into sets of 30. A market under 5 picks
+ * publishes nothing. A short last group is kept as it is.
+ */
+export function assembleCodeHub(codes, { catalogue = [], histories, now = Date.now() } = {}) {
+  const ranked = rankCrowdPicks(codes);
+  const byEvent = catalogueMap(catalogue);
+  const dropped = { started: 0, senior: 0, odds: 0, standings: 0, form: 0, short: 0 };
+  const open = [];
+  for (const pick of ranked) {
+    const leg = enrich(pick, byEvent.get(pick.eventId));
+    if (!(leg.kickMs > now)) {
+      dropped.started += 1;
+      continue;
+    }
+    if (!isSenior(leg.country, leg.league, leg.home, leg.away)) {
+      dropped.senior += 1;
+      continue;
+    }
+    if (!priceAllowed(leg.market, leg.odds)) {
+      dropped.odds += 1;
+      continue;
+    }
+    open.push(leg);
+  }
+  const filtered = filterCodesLegs(open, { catalogue, histories, now });
+  dropped.standings += (filtered.standingDropped || []).length;
+  dropped.form += (filtered.formDropped || []).length;
+  dropped.odds += (filtered.oddsDropped || []).length;
+  const kept = filtered.legs || [];
+  const slips = [];
+  for (const family of MASTER_MARKET_FAMILIES) {
+    const mine = onePerMatch(kept.filter((leg) => familyOfMarket(leg.market)?.id === family.id));
+    mine.sort((a, b) => b.interest - a.interest || a.odds - b.odds || a.kickMs - b.kickMs);
+    const packed = packCleanParts(mine, CODES_PART, MIN_SLIP_LEGS);
+    if (!packed.length && mine.length) dropped.short += 1;
+    packed.forEach((group, index) => {
+      const guarded = guardPublishedLegs(group, { kind: 'codes', catalogue, histories, now });
+      if (guarded.length < MIN_SLIP_LEGS || guarded.length > CODES_PART || hasDuplicateEvents(guarded)) {
+        dropped.short += 1;
+        return;
+      }
+      slips.push(slipFrom(family, slips.filter((row) => row.marketId === family.id).length || index, guarded));
+    });
+  }
+  return {
+    picksSeen: ranked.length,
+    picksKept: kept.length,
+    dropped,
+    slips,
+    masters: groupSlipCodes(slips, MASTER_GROUP_SIZE),
+  };
+}
+
+export function groupSlipCodes(slips, size = MASTER_GROUP_SIZE) {
+  const width = Math.max(1, Number(size) || MASTER_GROUP_SIZE);
+  const groups = [];
+  const list = Array.isArray(slips) ? slips : [];
+  for (let index = 0; index < list.length; index += width) {
+    const part = list.slice(index, index + width);
+    groups.push({
+      index: groups.length + 1,
+      label: `Master ${groups.length + 1}`,
+      full: part.length === width,
+      slipIds: part.map((slip) => slip.id),
+    });
+  }
+  return groups;
+}
+
+function shareLink(code) {
+  return `https://www.sportybet.com/gh/?shareCode=${encodeURIComponent(code)}`;
+}
+
+function footballLink(code) {
+  return `https://www.football.com/gh/?shareCode=${encodeURIComponent(code)}`;
+}
+
+function acceptDesk(book, expectedLegs) {
+  const part = book?.parts?.[0];
+  const code = realBookingCode(part?.code);
+  if (!code) return null;
+  if (Number(part?.legs) !== expectedLegs) return null;
+  return { code, link: typeof part.link === 'string' && part.link.startsWith('https://') ? part.link : '' };
+}
+
+async function bookSlip(slip, book, gap) {
+  if (typeof book !== 'function' || !slip.bookingLegs?.length) return slip;
+  const books = await book(slip.bookingLegs);
+  const sporty = acceptDesk(books?.sportybet, slip.legCount);
+  const football = acceptDesk(books?.footballcom, slip.legCount);
+  const next = {
+    ...slip,
+    code: sporty?.code || null,
+    link: sporty ? (sporty.link || shareLink(sporty.code)) : '',
+    footballCode: football?.code || null,
+    footballLink: football ? (football.link || footballLink(football.code)) : '',
+  };
+  if (gap) await gap();
+  return next;
+}
+
+function toPublicSlip(slip) {
+  const { bookingLegs, ...rest } = slip;
+  void bookingLegs;
+  return rest;
+}
+
+export function publicCodeHub(state) {
+  const slips = (state?.slips || []).map(toPublicSlip);
+  const byMarket = new Map();
+  for (const family of MASTER_MARKET_FAMILIES) byMarket.set(family.id, { id: family.id, name: family.name, slips: [] });
+  for (const slip of slips) {
+    const bucket = byMarket.get(slip.marketId);
+    if (bucket) bucket.slips.push(slip);
+  }
+  const markets = [...byMarket.values()].filter((market) => market.slips.length);
+  const masters = (state?.masters || []).map((group) => ({
+    index: group.index,
+    label: group.label,
+    full: Boolean(group.full),
+    size: MASTER_GROUP_SIZE,
+    slips: (group.slipIds || []).map((id) => slips.find((slip) => slip.id === id)).filter(Boolean).map((slip) => ({
+      id: slip.id,
+      marketId: slip.marketId,
+      marketName: slip.marketName,
+      code: slip.code,
+      link: slip.link,
+      footballCode: slip.footballCode,
+      footballLink: slip.footballLink,
+      legCount: slip.legCount,
+      totalOdds: slip.totalOdds,
+    })),
+  }));
+  const unbooked = slips.filter((slip) => !slip.code).length;
+  return {
+    source: 'sportybet-code-hub',
+    label: CODE_HUB_LABEL,
+    blurb: CODE_HUB_BLURB,
+    day: state?.day || '',
+    collectedAt: state?.collectedAt || '',
+    codesRead: Number(state?.codesRead) || 0,
+    truncated: Boolean(state?.truncated),
+    picksKept: Number(state?.picksKept) || 0,
+    markets,
+    masters,
+    unbooked,
+    error: state?.error || '',
+  };
+}
+
+function blankState() {
+  return {
+    day: '',
+    collectedAt: '',
+    codesRead: 0,
+    truncated: false,
+    picksSeen: 0,
+    picksKept: 0,
+    dropped: {},
+    slips: [],
+    masters: [],
+    error: '',
+    lastTry: 0,
+    attempts: 0,
+  };
+}
+
+function readState(file) {
+  try {
+    if (!existsSync(file)) return blankState();
+    const parsed = JSON.parse(readFileSync(file, 'utf8'));
+    return { ...blankState(), ...parsed, slips: Array.isArray(parsed.slips) ? parsed.slips : [] };
+  } catch {
+    return blankState();
+  }
+}
+
+function writeState(file, state) {
+  mkdirSync(join(file, '..'), { recursive: true });
+  const tmp = `${file}.tmp`;
+  writeStateBody(tmp, state);
+  writeFileSync(file, readFileSync(tmp));
+}
+
+function writeStateBody(file, state) {
+  const copy = {
+    ...state,
+    slips: (state.slips || []).map((slip) => {
+      const { bookingLegs, ...rest } = slip;
+      return { ...rest, bookingLegs };
+    }),
+  };
+  writeFileSync(file, JSON.stringify(copy));
+}
+
+export function createCodeHub({
+  dir,
+  request,
+  book = null,
+  catalogue = () => [],
+  attachTables = async (events) => events,
+  loadHistories = async () => ({ histories: new Map() }),
+  now = () => Date.now(),
+  gapMs = PAGE_GAP_MS,
+  maxPages = MAX_PAGES,
+  log = () => {},
+} = {}) {
+  const file = join(dir || join(process.cwd(), 'data', 'engine'), 'code-hub.json');
+  let state = readState(file);
+  let running = false;
+  const started = now();
+
+  function save(next) {
+    state = next;
+    try {
+      writeState(file, state);
+    } catch (error) {
+      log(`[code-hub] could not save: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+
+  async function pause() {
+    if (gapMs > 0) await new Promise((resolve) => setTimeout(resolve, gapMs));
+  }
+
+  async function collect(clock) {
+    const codes = [];
+    let cursor = null;
+    let truncated = false;
+    const seenCursors = new Set();
+    for (let page = 0; page < maxPages; page += 1) {
+      if (cursor && seenCursors.has(cursor)) break;
+      if (cursor) seenCursors.add(cursor);
+      const body = await request('POST', FEED_URL, { body: { cursor, size: PAGE_SIZE, market: 'ALL' } });
+      const parsed = parseFeedPage(body);
+      if (!parsed.ok) {
+        if (!codes.length) {
+          const message = body?.bizCode && body.bizCode !== 10000 ? `Code Hub refused the read (${body.bizCode}).` : 'The Code Hub list could not be read.';
+          return { ok: false, error: `${message} Nothing was added.` };
+        }
+        truncated = true;
+        break;
+      }
+      codes.push(...parsed.items);
+      if (!parsed.nextCursor) {
+        cursor = null;
+        break;
+      }
+      cursor = parsed.nextCursor;
+      if (page === maxPages - 1) truncated = true;
+      else await pause();
+    }
+    if (cursor) truncated = true;
+    const known = catalogueMap(typeof catalogue === 'function' ? catalogue() : catalogue);
+    const events = uniqueEvents(codes).map((event) => enrich(event, known.get(event.eventId)));
+    let tables = events;
+    try {
+      tables = await attachTables(events.map((event) => ({ ...event }))) || events;
+    } catch (error) {
+      log(`[code-hub] tables: ${error instanceof Error ? error.message : error}`);
+    }
+    let histories = new Map();
+    try {
+      const ids = [];
+      for (const event of tables) {
+        const home = teamUid(event.homeId);
+        const away = teamUid(event.awayId);
+        if (home != null) ids.push(home);
+        if (away != null) ids.push(away);
+      }
+      const loaded = ids.length ? await loadHistories(ids, { now: clock, scoresOnly: true }) : null;
+      if (loaded?.histories instanceof Map) histories = loaded.histories;
+    } catch (error) {
+      log(`[code-hub] form: ${error instanceof Error ? error.message : error}`);
+    }
+    const board = assembleCodeHub(codes, { catalogue: tables, histories, now: clock });
+    let slips = [];
+    for (const slip of board.slips) {
+      slips.push(await bookSlip(slip, book === false ? null : book, () => pause()));
+    }
+    const booked = slips.filter((slip) => slip.code).length;
+    log(`[code-hub] ${gmtDay(clock)} read ${codes.length} codes, kept ${board.picksKept} picks, ${slips.length} slips, ${booked} booking codes.`);
+    return {
+      ok: true,
+      error: '',
+      day: gmtDay(clock),
+      collectedAt: new Date(clock).toISOString(),
+      codesRead: codes.length,
+      truncated,
+      picksSeen: board.picksSeen,
+      picksKept: board.picksKept,
+      dropped: board.dropped,
+      slips,
+      masters: groupSlipCodes(slips),
+      lastTry: clock,
+      attempts: 1,
+    };
+  }
+
+  async function rebook(clock) {
+    const slips = [];
+    for (const slip of state.slips || []) {
+      if (slip.code) {
+        slips.push(slip);
+        continue;
+      }
+      slips.push(await bookSlip(slip, book === false ? null : book, () => pause()));
+    }
+    save({
+      ...state,
+      slips,
+      masters: groupSlipCodes(slips),
+      lastTry: clock,
+      attempts: (state.attempts || 0) + 1,
+    });
+  }
+
+  async function tick() {
+    if (running) return state;
+    const clock = now();
+    const today = gmtDay(clock);
+    const ready = (catalogue() || []).length > 0 || clock - started >= CATALOGUE_WAIT_MS;
+    if (state.day === today && !state.error) {
+      const missing = (state.slips || []).some((slip) => !slip.code);
+      if (!missing || typeof book !== 'function') return state;
+      if ((state.attempts || 0) >= 4) return state;
+      if (clock - (state.lastTry || 0) < RETRY_GAP_MS) return state;
+      running = true;
+      try {
+        await rebook(clock);
+      } finally {
+        running = false;
+      }
+      return state;
+    }
+    if (!ready) return state;
+    if (state.day === today && state.error && (state.attempts || 0) >= 6) return state;
+    if (state.error && clock - (state.lastTry || 0) < RETRY_GAP_MS) return state;
+    if (typeof request !== 'function') return state;
+    running = true;
+    try {
+      const next = await collect(clock);
+      save({ ...blankState(), ...state, ...next, lastTry: clock });
+    } catch (error) {
+      save({
+        ...state,
+        day: gmtDay(clock),
+        error: 'The Code Hub list could not be read. Nothing was added.',
+        lastTry: clock,
+        attempts: state.day === gmtDay(clock) ? (state.attempts || 0) + 1 : 1,
+      });
+      log(`[code-hub] ${error instanceof Error ? error.message : error}`);
+    } finally {
+      running = false;
+    }
+    return state;
+  }
+
+  return {
+    tick,
+    view: () => publicCodeHub(state),
+    state: () => state,
+  };
+}
+
+function uniqueEvents(codes) {
+  const map = new Map();
+  for (const code of codes) {
+    for (const leg of code.legs) {
+      if (!map.has(leg.eventId)) {
+        map.set(leg.eventId, {
+          eventId: leg.eventId,
+          home: leg.home,
+          away: leg.away,
+          kickMs: leg.kickMs,
+          kickoff: leg.kickoff,
+          league: leg.league,
+          tournament: leg.league,
+          country: leg.country,
+        });
+      }
+    }
+  }
+  return [...map.values()];
+}

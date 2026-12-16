@@ -1,0 +1,263 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { STANDING_RULE } from './standingsFilter.mjs';
+import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
+import {
+  CODE_HUB_BLURB,
+  MASTER_GROUP_SIZE,
+  assembleCodeHub,
+  codeFromFeedItem,
+  createCodeHub,
+  groupSlipCodes,
+  parseFeedPage,
+  publicCodeHub,
+  rankCrowdPicks,
+  realBookingCode,
+  signalWeight,
+} from './codeHub.mjs';
+
+const NOW = Date.parse('2026-12-16T12:00:00Z');
+const KICK = Date.parse('2026-12-16T18:00:00Z');
+
+function detail(over = {}) {
+  return {
+    eventId: 'sr:match:1001',
+    sportId: 'sr:sport:1',
+    homeTeamName: 'Home FC',
+    awayTeamName: 'Away FC',
+    startTime: KICK,
+    marketId: 1,
+    marketDescription: '1X2',
+    outcomeId: 1,
+    outcomeDescription: 'Home',
+    odds: 1.3,
+    ...over,
+  };
+}
+
+function item({ shareCode = 'BN1YR3', popularity = 100, followers = 10, legs = [detail()], betBuilder = false } = {}) {
+  return {
+    code: { shareCode, popularity, isBetBuilder: betBuilder, sportId: 'sr:sport:1', shareCodeDetail: legs },
+    author: followers == null ? {} : { nickname: 'someone', followersCount: followers },
+  };
+}
+
+function lossRow(matchId, kickMs) {
+  return { matchId, uts: Math.floor(kickMs / 1000) - 86400 * matchId, ftHome: 0, ftAway: 1, teamIsHome: true };
+}
+
+test('a feed code keeps real popularity and followers and drops a missing figure', () => {
+  const parsed = codeFromFeedItem(item());
+  assert.equal(parsed.popularity, 100);
+  assert.equal(parsed.followers, 10);
+  assert.equal(parsed.legs[0].market, 'home');
+  const blank = item();
+  delete blank.code.popularity;
+  delete blank.author.followersCount;
+  const quiet = codeFromFeedItem(blank);
+  assert.equal(quiet.popularity, null);
+  assert.equal(quiet.followers, null);
+  assert.equal(signalWeight(quiet), 1);
+  assert.equal(codeFromFeedItem(item({ legs: [detail({ marketId: 10, outcomeId: 10, outcomeDescription: 'Home or Away' })] })), null);
+  assert.equal(codeFromFeedItem(item({ betBuilder: true })), null);
+  assert.equal(codeFromFeedItem(item({ legs: [detail({ odds: 'nope' })] })), null);
+});
+
+test('crowd rank uses how often a pick is shared, and popularity is only a boost', () => {
+  const quiet = codeFromFeedItem(item({ shareCode: 'QUIET1', popularity: 0, followers: 0, legs: [detail({ eventId: 'sr:match:1' })] }));
+  const also = codeFromFeedItem(item({ shareCode: 'QUIET2', popularity: 0, followers: 0, legs: [detail({ eventId: 'sr:match:1', odds: 1.28 })] }));
+  const viral = codeFromFeedItem(item({ shareCode: 'VIRAL1', popularity: 9000, followers: 500, legs: [detail({ eventId: 'sr:match:2', odds: 1.4 })] }));
+  const many = Array.from({ length: 12 }, (_, index) => codeFromFeedItem(item({
+    shareCode: `MANY${index}A`.slice(0, 8),
+    popularity: 0,
+    followers: 0,
+    legs: [detail({ eventId: 'sr:match:3', odds: 1.33 })],
+  })));
+  const ranked = rankCrowdPicks([quiet, also, viral, ...many]);
+  const broad = ranked.find((pick) => pick.eventId === 'sr:match:1');
+  const hot = ranked.find((pick) => pick.eventId === 'sr:match:2');
+  const crowd = ranked.find((pick) => pick.eventId === 'sr:match:3');
+  assert.equal(broad.sharedOn, 2);
+  assert.equal(broad.odds, 1.28);
+  assert.ok(hot.interest > broad.interest);
+  assert.ok(crowd.interest > hot.interest);
+  assert.equal(ranked[0].eventId, 'sr:match:3');
+});
+
+test('a popular pick that breaks a standing rule is not packed', () => {
+  const codes = [1, 2, 3, 4, 5].map((n) => codeFromFeedItem(item({
+    shareCode: `POP${n}A`,
+    popularity: 8000,
+    followers: 400,
+    legs: [detail({
+      eventId: `sr:match:${n}`,
+      homeTeamName: n === 1 ? 'Arsenal U19' : `Side${n} FC`,
+      odds: n === 2 ? 1.9 : 1.3,
+    })],
+  })));
+  codes.push(codeFromFeedItem(item({
+    shareCode: 'CLASH1',
+    popularity: 9000,
+    legs: [detail({ eventId: 'sr:match:9', homeTeamName: 'Leaders', awayTeamName: 'Leaders Too' })],
+  })));
+  const catalogue = [
+    { eventId: 'sr:match:9', home: 'Leaders', away: 'Leaders Too', league: 'League One', hpos: 2, apos: 4, tableN: 20, tableSource: 'live', kickoff: new Date(KICK).toISOString() },
+    ...[3, 4, 5].map((n) => ({
+      eventId: `sr:match:${n}`,
+      home: `Side${n} FC`,
+      away: 'Away FC',
+      league: 'League One',
+      hpos: 8,
+      apos: 14,
+      tableN: 20,
+      tableSource: 'live',
+    })),
+  ];
+  const board = assembleCodeHub(codes, { catalogue, now: NOW });
+  assert.equal(board.slips.length, 0);
+  assert.ok(board.dropped.senior >= 1);
+  assert.ok(board.dropped.odds >= 1);
+  assert.ok(board.dropped.standings >= 1);
+  assert.ok(board.dropped.short >= 1);
+});
+
+test('last-five losses and a double chance for the lower side are left off', () => {
+  const homeId = 'sr:competitor:44';
+  const codes = [codeFromFeedItem(item({
+    shareCode: 'FORM01',
+    legs: [detail({ eventId: 'sr:match:50', marketId: 1, outcomeId: 1, outcomeDescription: 'Home' })],
+  })), codeFromFeedItem(item({
+    shareCode: 'DCLOW1',
+    legs: [detail({ eventId: 'sr:match:51', marketId: 10, outcomeId: 9, outcomeDescription: 'Home or Draw', odds: 1.22 })],
+  }))];
+  const catalogue = [
+    { eventId: 'sr:match:50', home: 'Home FC', away: 'Away FC', homeId, awayId: 'sr:competitor:45', league: 'League One', hpos: 8, apos: 12, tableN: 18, tableSource: 'live' },
+    { eventId: 'sr:match:51', home: 'Lower', away: 'Higher', league: 'League One', hpos: 12, apos: 4, tableN: 18, tableSource: 'live' },
+  ];
+  const histories = new Map([[44, [1, 2, 3, 4, 5].map((id) => lossRow(id, KICK))]]);
+  const board = assembleCodeHub(codes, { catalogue, histories, now: NOW });
+  assert.equal(board.slips.length, 0);
+  assert.ok(board.dropped.form >= 1);
+  assert.ok(board.dropped.standings >= 1);
+});
+
+test('five to fifty qualifying picks become market slips, and four do not', () => {
+  const codes = [];
+  for (let n = 1; n <= 4; n += 1) {
+    codes.push(codeFromFeedItem(item({
+      shareCode: `SHORT${n}`,
+      popularity: n,
+      legs: [detail({ eventId: `sr:match:${200 + n}`, homeTeamName: `Side${n} FC`, odds: 1.25 })],
+    })));
+  }
+  const short = assembleCodeHub(codes, { now: NOW });
+  assert.equal(short.slips.length, 0);
+
+  for (let n = 5; n <= 55; n += 1) {
+    codes.push(codeFromFeedItem(item({
+      shareCode: `LONG${n}`.slice(0, 8),
+      popularity: 1,
+      legs: [detail({ eventId: `sr:match:${200 + n}`, homeTeamName: `Side${n} FC`, odds: 1.22 + (n % 5) * 0.01 })],
+    })));
+  }
+  const board = assembleCodeHub(codes, { now: NOW });
+  assert.ok(board.slips.length >= 2);
+  const legs = board.slips.reduce((sum, slip) => sum + slip.legCount, 0);
+  assert.equal(legs, 55);
+  for (const slip of board.slips) {
+    assert.ok(slip.legCount >= 5 && slip.legCount <= 50);
+    assert.equal(new Set(slip.legs.map((leg) => leg.eventId)).size, slip.legCount);
+    assert.equal(slip.code, null);
+  }
+});
+
+test('master groups hold 30 slip codes, and a short day keeps the slips that qualified', () => {
+  const slips = Array.from({ length: 35 }, (_, index) => ({ id: `home-${index + 1}`, code: index < 30 ? `C${index}` : null }));
+  const groups = groupSlipCodes(slips, MASTER_GROUP_SIZE);
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].slips ? groups[0].slipIds.length : groups[0].slipIds.length, 30);
+  assert.equal(groups[0].full, true);
+  assert.equal(groups[1].slipIds.length, 5);
+  assert.equal(groups[1].full, false);
+  const few = groupSlipCodes(slips.slice(0, 8));
+  assert.equal(few.length, 1);
+  assert.equal(few[0].slipIds.length, 8);
+  assert.equal(few[0].full, false);
+});
+
+test('a booking code is stored only when the bookmaker returns one for the whole slip', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'codehub-'));
+  const page = {
+    bizCode: 10000,
+    data: {
+      items: Array.from({ length: 5 }, (_, index) => item({
+        shareCode: `BOOK${index}A`.slice(0, 8),
+        popularity: 20 + index,
+        followers: 3,
+        legs: [detail({ eventId: `sr:match:${300 + index}`, homeTeamName: `Side${index} FC`, odds: 1.27 })],
+      })),
+      nextCursor: null,
+    },
+  };
+  let calls = 0;
+  const hub = createCodeHub({
+    dir,
+    now: () => NOW,
+    gapMs: 0,
+    catalogue: () => [{ eventId: 'sr:match:300', league: 'League One', country: 'England' }],
+    attachTables: async (events) => events,
+    loadHistories: async () => ({ histories: new Map() }),
+    request: async () => page,
+    book: async (legs) => {
+      calls += 1;
+      if (calls === 1) return { sportybet: { parts: [{ code: '', legs: legs.length }] }, footballcom: { parts: [] } };
+      return {
+        sportybet: { parts: [{ code: 'REAL12', legs: legs.length, link: 'https://www.sportybet.com/gh/?shareCode=REAL12' }] },
+        footballcom: { parts: [{ code: 'not a code', legs: legs.length }] },
+      };
+    },
+  });
+  await hub.tick();
+  let view = hub.view();
+  assert.equal(view.codesRead, 5);
+  assert.equal(view.markets.length, 1);
+  assert.equal(view.markets[0].slips[0].code, null);
+  assert.equal(view.masters.length, 1);
+  assert.equal(view.masters[0].full, false);
+  assert.equal(view.masters[0].slips[0].code, null);
+  hub.state().lastTry = NOW - 11 * 60 * 1000;
+  await hub.tick();
+  view = hub.view();
+  assert.equal(view.markets[0].slips[0].code, 'REAL12');
+  assert.equal(view.markets[0].slips[0].link, 'https://www.sportybet.com/gh/?shareCode=REAL12');
+  assert.equal(view.markets[0].slips[0].footballCode, null);
+  assert.equal(realBookingCode('not a code'), '');
+  const text = JSON.stringify(view);
+  assert.equal(text.includes('top-5'), false);
+  assert.equal(text.includes(STANDING_RULE.slice(0, 24)), false);
+  assert.equal(text.includes(LAST_FIVE_RULE.slice(0, 20)), false);
+  assert.equal(view.blurb, CODE_HUB_BLURB);
+  assert.equal(parseFeedPage({ bizCode: 19411 }).ok, false);
+});
+
+test('the public board does not invent a code when the feed cannot be read', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'codehub-'));
+  const hub = createCodeHub({
+    dir,
+    now: () => NOW,
+    gapMs: 0,
+    catalogue: () => [{ eventId: 'sr:match:1' }],
+    request: async () => ({ bizCode: 19411 }),
+    book: async () => ({ sportybet: { parts: [{ code: 'FAKE99', legs: 5 }] } }),
+  });
+  await hub.tick();
+  const view = publicCodeHub(hub.state());
+  assert.equal(view.codesRead, 0);
+  assert.equal(view.markets.length, 0);
+  assert.equal(view.masters.length, 0);
+  assert.match(view.error, /Nothing was added/);
+  assert.equal(JSON.stringify(view).includes('FAKE99'), false);
+});

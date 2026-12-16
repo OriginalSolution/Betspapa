@@ -28,6 +28,7 @@ const MorePage = lazy(() => import('./pages/MorePage').then((module) => ({ defau
 const ProPage = lazy(() => import('./pages/ProPage').then((module) => ({ default: module.ProPage })));
 const BookedPage = lazy(() => import('./pages/BookedPage').then((module) => ({ default: module.BookedPage })));
 const CodesPage = lazy(() => import('./pages/CodesPage').then((module) => ({ default: module.CodesPage })));
+const CodeHubPage = lazy(() => import('./pages/CodeHubPage').then((module) => ({ default: module.CodeHubPage })));
 const PicksPage = lazy(() => import('./pages/PicksPage').then((module) => ({ default: module.PicksPage })));
 const RankingsPage = lazy(() => import('./pages/RankingsPage').then((module) => ({ default: module.RankingsPage })));
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((module) => ({ default: module.SettingsPage })));
@@ -46,6 +47,7 @@ const PAGE_CHUNKS = [
   () => import('./pages/ProPage'),
   () => import('./pages/BookedPage'),
   () => import('./pages/CodesPage'),
+  () => import('./pages/CodeHubPage'),
   () => import('./pages/PicksPage'),
   () => import('./pages/RankingsPage'),
   () => import('./pages/SettingsPage'),
@@ -74,6 +76,7 @@ const titles: Record<string, string> = {
   '/live': 'Live',
   '/picks': 'Picks',
   '/codes': 'Codes',
+  '/code-hub': 'Code Hub',
   '/trends': 'Trends',
   '/slips': 'Slips',
   '/slips/teams': 'Teams',
@@ -301,6 +304,7 @@ export function App() {
               <Route path="/slips/booked" element={<BookedPage />} />
               <Route path="/slips/teams" element={<TeamListsPage />} />
               <Route path="/codes" element={<CodesPage />} />
+              <Route path="/code-hub" element={<CodeHubPage />} />
               <Route path="/codes/:strategy" element={<CodesPage />} />
               <Route path="/match/:id" element={<MatchPage />} />
             </Routes>
