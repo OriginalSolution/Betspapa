@@ -25,7 +25,7 @@ export type ShareHooks = {
 };
 
 /** Build the share-card model from a tracked slip. Average is the mean of the leg odds. */
-export function slipShareModel(tracked: SlipShareSource | null | undefined): ShareModel | null {
+export function slipShareModel(tracked: SlipShareSource | null | undefined, play = isPlayStoreBuild()): ShareModel | null {
   const desks = (tracked?.desks || [])
     .map((desk) => ({
       id: desk.desk,
@@ -36,6 +36,11 @@ export function slipShareModel(tracked: SlipShareSource | null | undefined): Sha
   if (!desks.length) return null;
   const ordered = DESKS.map((id) => desks.find((desk) => desk.id === id)).filter((desk): desk is NonNullable<typeof desk> => Boolean(desk));
   const leftover = desks.filter((desk) => !DESKS.includes(desk.id as (typeof DESKS)[number]));
+  const orderedDesks = [...ordered, ...leftover].map((desk, index) =>
+    play
+      ? { ...desk, name: `Code ${index + 1}`, codes: desk.codes.map((code) => withoutBookmakerUrls(code)) }
+      : desk,
+  );
   const legs = tracked?.legs || [];
   const matches = new Set(legs.map((leg) => leg.eventId).filter(Boolean));
   const odds = legs.map((leg) => leg.odds).filter((value) => Number.isFinite(value) && value > 0);
@@ -46,15 +51,35 @@ export function slipShareModel(tracked: SlipShareSource | null | undefined): Sha
       matches: matches.size || legs.length,
       avg: Math.round(avg * 100) / 100,
     },
-    desks: [...ordered, ...leftover],
+    desks: orderedDesks,
+    plain: play,
   };
+}
+
+/** Lines for Copy all. The store build keeps the code and drops the bookmaker name. */
+export function bookedCopyLines(
+  desks: Array<{ name: string; parts: Array<{ code: string }> }>,
+  play = isPlayStoreBuild(),
+): string[] {
+  return desks.flatMap((desk) =>
+    desk.parts.map((part) => {
+      const code = withoutBookmakerUrls(String(part.code || '').trim());
+      if (!code) return '';
+      return play ? code : `${desk.name} ${code}`;
+    }),
+  ).filter(Boolean);
 }
 
 /** The text caption that travels with the image, and the wa.me fallback. */
 export function shareCaption(model: ShareModel, play = isPlayStoreBuild()): string {
-  const lines = model.desks.flatMap((desk) => desk.codes.map((code) => `${desk.name} ${code}`));
-  const text = `Betspapa slip\n${lines.join('\n')}`;
-  return play ? withoutBookmakerUrls(text) : text;
+  const lines = model.desks.flatMap((desk) =>
+    desk.codes.map((code) => {
+      const clean = withoutBookmakerUrls(code);
+      return play ? clean : `${desk.name} ${clean}`;
+    }),
+  );
+  const body = (play ? [...new Set(lines)] : lines).map((line) => line.trim()).filter(Boolean);
+  return `Betspapa slip\n${body.join('\n')}`.trim();
 }
 
 export function whatsAppTextUrl(text: string): string {

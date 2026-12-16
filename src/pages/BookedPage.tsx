@@ -9,7 +9,7 @@ import { readBuilder } from '../lib/builderStore';
 import { DESKS, marketLabel, type DeskId } from '../lib/engineSlips';
 import { kickoffClock } from '../lib/format';
 import { combinedOdds, formatTotalOdds, formatTotalOddsTitle, type BuilderLeg } from '../lib/slipPacks';
-import { shareTrackedSlip } from '../lib/shareSlip';
+import { bookedCopyLines, shareTrackedSlip } from '../lib/shareSlip';
 import { isPlayStoreBuild } from '../lib/storeBuild';
 import { useFreshCodes } from '../lib/useFreshCodes';
 import type { Team } from '../types';
@@ -38,7 +38,7 @@ export function BookedPage() {
     : failedDeskLine(desks);
 
   const copyAll = () => {
-    const lines = desks.flatMap((desk) => desk.parts.map((part) => `${desk.name} ${part.code}`));
+    const lines = bookedCopyLines(desks);
     if (!lines.length) return;
     void copyText(lines.join('\n'));
     setToast(`Copied all ${codes} codes`);

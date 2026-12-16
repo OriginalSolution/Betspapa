@@ -20,8 +20,15 @@ const REWARD_KEY = 'betspapa.proCode.v1';
 
 export type ProEntitlement = { productId: ProProductId; expiryMs: number; token: string };
 
-export function limitsApply(): boolean {
-  return proUiOn();
+/**
+ * Free-tier locks apply only where Pro can be bought.
+ * The iOS store build cannot sell Pro until StoreKit exists, so Codes, Expert,
+ * early codes, pick tiers and the follow cap stay open there.
+ * Do not replace this with isPlayStoreBuild(): that is true for the iOS build as well as Play.
+ */
+export function limitsApply(storeBuild: string | undefined = import.meta.env.VITE_STORE_BUILD): boolean {
+  if (storeBuild === 'ios') return false;
+  return proUiOn(storeBuild === 'play');
 }
 
 export function loadEntitlement(): ProEntitlement | null {
