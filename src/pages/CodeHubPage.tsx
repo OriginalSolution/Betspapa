@@ -12,8 +12,9 @@ function BookLine({ book }: { book: CodeHubBook }) {
   const name = DESK_NAMES[book.desk as DeskId];
   if (!name || !book.code) return null;
   return (
-    <p className="code-foot">
-      {name} <CodeActions code={book.code} desk={book.desk} link={book.link} />
+    <p className="code-foot code-book-row">
+      <span className="code-book-name">{name}</span>
+      <CodeActions code={book.code} desk={book.desk} link={book.link} />
     </p>
   );
 }

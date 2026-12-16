@@ -389,8 +389,13 @@ img.crest { display: inline-block; padding: 1px; }
   backdrop-filter: blur(16px);
   border-top: 1px solid var(--line);
 }
-.tabbar.has-code-hub {
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+/* Phone widths size the seven tabs from their labels. Desktop hides this bar
+   (min-width 800px). Do not set display here: it would beat that hide rule. */
+.tabbar.has-code-hub .tab {
+  flex: 1 0 auto;
+  min-width: auto;
+  width: auto;
+  padding: 0 1px;
 }
 .tab, .side-link {
   display: flex;
@@ -411,11 +416,12 @@ img.crest { display: inline-block; padding: 1px; }
   white-space: nowrap;
 }
 .tabbar.has-code-hub .tab-name {
-  white-space: normal;
+  white-space: nowrap;
   text-align: center;
   line-height: 1.05;
   overflow: visible;
   text-overflow: clip;
+  max-width: none;
 }
 .tab.is-active, .side-link.is-active { color: var(--text); }
 .tab-icon { position: relative; display: grid; place-items: center; }
@@ -1032,7 +1038,7 @@ img.crest { display: inline-block; padding: 1px; }
   }
   .side-link.is-active { background: rgba(255, 255, 255, 0.05); }
   .brand { padding: 6px 8px 16px; font-size: 20px; }
-  .mobile-brand, .tabbar { display: none; }
+  .mobile-brand, .tabbar, .tabbar.has-code-hub { display: none; }
   .main { padding-bottom: 40px; }
   .toasts { bottom: 22px; }
   .rail-block { margin-bottom: 22px; }
@@ -2722,7 +2728,7 @@ i.code-skel-bar { width: 44px; height: 32px; }
 .codehub-legs { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
 .codehub-legs ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .codehub-legs li { display: grid; gap: 2px; min-width: 0; }
-.codehub-legs strong { font-size: 14px; }
+.codehub-legs strong { font-size: 14px; min-width: 0; overflow-wrap: break-word; }
 .codehub-legs span { color: var(--muted); font-size: 13px; }
 .code-day-heading {
   margin: 12px 0 0;
@@ -3073,6 +3079,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     scroll-padding-bottom: calc(var(--tab) + var(--safe-area-inset-bottom) + 24px);
   }
   .tabbar { position: static; flex: none; }
+  .tabbar.has-code-hub { display: flex; }
   .is-play .chips { flex-wrap: wrap; overflow: visible; }
   .is-play .chip { flex: none; max-width: 100%; }
 }
@@ -3613,10 +3620,20 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .code-leg p span { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; word-break: normal; }
 .code-leg-pick { max-width: min(7.5rem, 36%); overflow-wrap: break-word; }
 
-/* Pick sits under the teams so a long name cannot cover the odds. */
+/* Pick sits under the teams so a long name cannot cover the odds.
+   Column 2 is the teams column. The kickoff stays in column 1. */
 .code-leg { grid-template-columns: 3.3em minmax(0, 1fr); align-items: start; }
-.code-leg-pick { max-width: none; text-align: left; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 8px; }
-.code-leg-pick b, .code-leg-pick span, .code-leg-pick em { display: inline; }
+.code-leg-pick {
+  grid-column: 2;
+  max-width: none;
+  text-align: left;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.code-leg-pick b, .code-leg-pick span, .code-leg-pick em { display: inline; white-space: nowrap; }
 
 .code-part header { flex-wrap: wrap; row-gap: 6px; }
 
@@ -3854,10 +3871,26 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 .pack-bar > div { flex: 999 1 130px; }
 .pack-bar > .pack-book { flex: 1 0 auto; }
 
-/* Keep this after later QA grid rules so the pick cannot cover long names. */
+/* Pick sits in the teams column, under the names. The kickoff stays in the
+   narrow first column. A label such as "Home win" stays on one line. */
 .code-leg { grid-template-columns: 3.3em minmax(0, 1fr); align-items: start; }
-.code-leg-pick { max-width: none; text-align: left; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 8px; }
-.code-leg-pick b, .code-leg-pick span, .code-leg-pick em { display: inline; }
+.code-leg-pick {
+  grid-column: 2;
+  max-width: none;
+  min-width: 0;
+  text-align: left;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 4px 8px;
+}
+.code-leg-pick b,
+.code-leg-pick span,
+.code-leg-pick em {
+  display: inline;
+  white-space: nowrap;
+}
 
 /* ===== Responsive pass: all screens, 320–1366, Fold, iPhone, landscape ===== */
 /* Cards must reserve height for three-line club names; the old 168px
@@ -3993,4 +4026,54 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 @media (min-width: 800px) {
   .today-board > section { padding: 0 18px; }
   .chips { overflow: visible; flex-wrap: wrap; }
+}
+
+/* Day groups stay inside the card. The heading is one short line ("Mon 14 Dec"). */
+.code-legs > div,
+.codehub-legs > section {
+  min-width: 0;
+  max-width: 100%;
+}
+.code-day-heading {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Code Hub bookmaker row: name, code, Copy and Load stay on one line.
+   Football.com is the longest desk name. Sizes shrink on a 280px phone
+   and grow back on a tablet. The code does not drop under the name. */
+.code-book-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: clamp(4px, 1.4vw, 8px);
+  min-width: 0;
+}
+.code-book-name {
+  flex: none;
+  white-space: nowrap;
+  font-size: clamp(12px, 3.5vw, 15px);
+  font-weight: 650;
+  line-height: 1.1;
+}
+.code-book-row .code-pair {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: clamp(4px, 1.2vw, 8px);
+  min-width: 0;
+  max-width: 100%;
+}
+.code-book-row .code-pair-code {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  font-size: clamp(14px, 4.4vw, 22px);
+  letter-spacing: 0.02em;
+}
+.code-book-row .btn-tiny {
+  padding: 8px clamp(7px, 1.6vw, 14px);
+  font-size: clamp(11px, 3.2vw, 13px);
 }
