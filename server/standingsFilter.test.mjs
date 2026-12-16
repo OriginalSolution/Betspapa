@@ -68,14 +68,16 @@ test('lower leagues are second tier and below, including when they have a table'
     'League One', 'League Two', 'National League', 'National League North',
     'Serie B', '2. Bundesliga', 'Eerste Divisie', 'Challenge League',
     'Turkiye 1. Lig', 'Azerbaijan First Division', 'EFL Championship', 'Ligue 2',
-    'Segunda Division',
+    'Segunda Division', 'Division 1', 'Saudi Arabia Division 1',
+    'South Africa Championship', 'Scottish Championship', 'Nationale 1 ACFF',
   ];
   const unmarked = [
     'Scotland Premiership', 'Greece Super League', 'Switzerland Super League',
     'South Africa Premiership', 'Israel Premier League', 'Poland Ekstraklasa',
     'Croatia HNL', 'Romania Superliga', 'Ghana Premier League', 'Premier League',
     'FA Cup', 'Belgian First Division A', 'K-League 1 Championship Round',
-    'Gibraltar National League', '',
+    'Gibraltar National League', 'ASEAN Club Championship', '1st Division',
+    'Cyprus 1st Division', 'Division Profesional', '',
   ];
   for (const league of marked) {
     assert.equal(isLowerLeagueException({ league, hpos: 3, apos: 8, tableN: 24, tableSource: 'live' }), true, league);
