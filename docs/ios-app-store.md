@@ -1,6 +1,6 @@
 # Betspapa on the iOS App Store — preparation pack
 
-Prepared 10 Dec 2026. **Nothing has been submitted to Apple.** Seller: **Medit USA LTD** (Apple Developer Program, organization). No personal names belong in the listing.
+Prepared 10 Dec 2026. Checked again **16 Dec 2026** against `main` at **0.4.63** (versionCode 86; `MARKETING_VERSION` matches). **Nothing has been submitted to Apple, and nothing has been uploaded to TestFlight.** Seller: **Medit USA LTD** (Apple Developer Program, organization). No personal names belong in the listing.
 
 ## 1. Apple account (from the meditusa2023 inbox, read only)
 
@@ -19,7 +19,7 @@ Lessons from TraffiAlert's first upload: ITMS-91064 (privacy manifest had tracki
 ## 2. What the iOS build is
 
 - Capacitor 8 shell (`ios/`, Swift Package Manager, iOS 15+), bundle id `com.betspapa.scores`, display name **Betspapa**, `MARKETING_VERSION` = `src/lib/appVersion.ts` (0.4.63; CI fails if they differ). iPhone and iPad.
-- Web app built with `VITE_STORE_BUILD=ios`. `isPlayStoreBuild()` is true for `play` **and** `ios`, so iOS gets the same store-safe copy as Google Play: no bookmaker names, logos, links or Load button; share text has the code only; "Expert" instead of the tip source; 18+ line on Picks. `isIosStoreBuild()` adds iOS-only gates: promo flyers off, Pro off.
+- Web app built with `VITE_STORE_BUILD=ios`. `isPlayStoreBuild()` is true for `play` **and** `ios`, so iOS gets the same store-safe copy as Google Play: no bookmaker names, logos, links or Load button; "Expert" instead of the tip source; 18+ line on Picks. Share caption, Copy all, and the share card are codes only (`plain` on the card: no logo, no bookmaker name, footer "Codes only. Analysis, not a bet."). `isIosStoreBuild()` adds iOS-only gates: promo flyers off, Pro off. `limitsApply()` is false for `VITE_STORE_BUILD=ios`, so Codes stay open (see §11).
 - Pro: `PRO_UI_ENABLED = PRO_SWITCH && VITE_STORE_BUILD !== 'ios'` (`src/lib/proFlag.ts`). Turning Pro on for Android does not turn it on for iOS. Google Play Billing and AdMob code paths only run on Android (`src/lib/platform.ts`).
 - No ad SDK, no tracking, no IDFA → **no App Tracking Transparency prompt** is needed.
 - Native `Watch` plugin (`ios/App/App/WatchPlugin.swift`): notification permission, APNs device token, "Play test sound" local alert after 10 s, in-app alerts, tapping an alert opens the match / codes / slip, and `betspapa://open?route=/codes` links. Android-only rows (battery, exact alarms, Autostart, watcher health) are hidden on iOS.
@@ -98,7 +98,9 @@ Render env for `server/apns.mjs`: `APNS_KEY_P8` (the .p8 text or base64), `APNS_
 
 `.github/workflows/ios.yml` (macOS runner):
 - `simulator` (pull requests touching iOS files, or by hand): `npm ci`, `VITE_STORE_BUILD=ios npm run build`, `cap sync ios`, manifest/icon checks, unsigned simulator build, unsigned device compile, then `scripts/ios-sim-qc.py` installs on iPhone SE, iPhone Pro, iPhone Pro Max and iPad 13" simulators, opens Today, Picks, Codes, Trends, Slips and Settings against `api.betspapa.com`, and fails on a crash, a blank screen, or screens that never change. Artifact `ios-simulator-qc` (PNG + `report.json` + app logs).
-- `testflight` (off): runs only by hand with `testflight: true` **and** repo variable `IOS_TESTFLIGHT_ENABLED=true`. Needs secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64` and variable `APPLE_TEAM_ID`. Archives with automatic signing through the API key (`-allowProvisioningUpdates`, cloud-managed distribution certificate; the key needs the **Admin** role for that), sets the build number to 1000 + run number, and uploads to App Store Connect/TestFlight. It never submits for review.
+- `testflight` (off): runs only by hand with `testflight: true` **and** repo variable `IOS_TESTFLIGHT_ENABLED=true`. Signs with the manual certificate and App Store profile (`scripts/ios-sign.sh upload`; the App Manager key cannot use Apple's cloud signing), sets the build number to 1000 + run number, and uploads to TestFlight. It never submits for review. Leave it off until the owner says to upload.
+- `signing-check` (by hand, `signing_check: true`): same manual signing, exports a signed `.ipa`, does not upload. Proved 10 Dec 2026 (run 48591669686). Certificate `UCVJ92YTRN` and profile "Betspapa App Store" expire 10 Dec 2027.
+- `ios-asc-list.yml` (by hand): read-only `GET /v1/apps`. Prints app name, bundle id and SKU only. Does not create an app and does not upload.
 
 ## 10. What the owner must provide or do
 
@@ -109,4 +111,21 @@ Render env for `server/apns.mjs`: `APNS_KEY_P8` (the .p8 text or base64), `APNS_
 5. Agreements: Free Apps agreement is automatic; the **Paid Applications Agreement is already accepted** (9 Dec). For Pro later: **banking and tax forms** in App Store Connect → Business must be complete (W-8BEN-E for Medit USA LTD if it is not a US tax entity; W-9 if it is).
 6. Approve the listing text, age rating override 18+, availability (Ghana first) and the App Privacy answers above.
 7. Then: set `IOS_TESTFLIGHT_ENABLED=true`, run the iOS workflow with `testflight: true`, install from TestFlight on the iPhone 16, check alerts, and give the explicit go-ahead before anyone presses **Submit for Review**.
-8. Later, for Pro on iOS: an **In-App Purchase key** (Users and Access → Integrations → In-App Purchase) for `APPSTORE_*` on Render, the three subscription products, and a yes to build the StoreKit plugin.
+8. Later, for Pro on iOS: an **In-App Purchase key** (Users and Access → Integrations → In-App Purchase) for `APPSTORE_*` on Render, the three subscription products at the nearest Ghana price points to **GHS 20 / 59 / 449**, and a yes to build the StoreKit plugin. Do not turn Pro on for iOS before that purchase path exists.
+
+## 11. Checked 16 Dec 2026 (not submitted)
+
+Source on `main` is **0.4.63**. Simulator on this preparation passed on 16 Dec (run [49700627899](https://github.com/OriginalSolution/Betspapa/actions/runs/49700627899)): unsigned simulator build, device compile, and smoke screenshots. TestFlight was skipped. The `ios/` project (bundle id, team, entitlements, privacy manifest, icon) is unchanged since the previous green simulator run on 11 Dec (Actions run 48740733996, `release/0.4.63`). Signing was last proved on 10 Dec (run 48591669686); dispatch of `signing_check` was refused here (HTTP 403). Client changes since that run that the iOS bundle picks up: 1UP labels, the SHORT marker on lean codes, Pro price fallbacks **GHS 20 / 59 / 449**, and the store-build share/copy fix (bookmaker names had started appearing on Copy all and the WhatsApp card after Betika was added on 12 Dec). Load stays off. Pro stays off. No ad SDK.
+
+**Codes locks and iOS.** A Play-only Codes Premium lock and an Expert yearly-only lock are being built separately and are not in this tree. Today `canSeeCode`, `canSeeTier`, the follow cap and `hasPro` all go through `limitsApply()`, which returns false when `VITE_STORE_BUILD=ios`. An iOS user therefore still sees every code, including Expert (the NerdyTips family and the market cards, shown as Expert). If those locks were keyed off `isPlayStoreBuild()` instead, iOS would hide Codes or Expert and the only Pro screen would say "Pro is not on", with no purchase. That is not this submission. Any later lock must call `limitsApply()` and must stay open on iOS until StoreKit exists.
+
+**Still not done, and not done by this check:**
+
+| Item | State on 16 Dec 2026 |
+| --- | --- |
+| App Store Connect app record | Not created as of 10 Dec (API listed only TraffiAlert GH). On 16 Dec this check could not call the API: the key is not on this machine, and starting the list workflow was refused (HTTP 403). Run Actions → "iOS App Store Connect list" to confirm. Apple does not allow creating the record through the API. The Account Holder creates it (bundle id `com.betspapa.scores`, name Betspapa, SKU `betspapa-ios`, English (U.K.)). |
+| Banking and tax | The API key cannot read Business. Paid Applications Agreement was accepted 9 Dec. Banking and tax (W-8BEN-E or W-9) still have to be confirmed by hand in App Store Connect → Business before Pro, and are worth confirming before the first submission. |
+| Screenshots | Not uploaded. Required sizes are 6.9" (1320×2868) and 13" iPad (2064×2752). The simulator artifact `ios-simulator-qc` is the source. Do not show bookmaker names or logos. Refresh them from a simulator run of this build before upload. |
+| TestFlight | Off. `IOS_TESTFLIGHT_ENABLED` stays unset. No ipa from this check is uploaded. |
+| Age rating, listing text, availability | Drafts in §4–§6. Owner still approves them in App Store Connect after the app record exists. |
+| Review submission | Not started. Agents do not press Submit for Review. |

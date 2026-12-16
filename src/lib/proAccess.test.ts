@@ -56,6 +56,7 @@ describe('Pro access outside the Play build', () => {
   it('applies no limit on the website or the sideload APK, where Play cannot sell anything', () => {
     // Tests run without VITE_STORE_BUILD=play, like the website and the sideload APK.
     expect(limitsApply()).toBe(false);
+    expect(limitsApply(undefined)).toBe(false);
     expect(hasPro()).toBe(true);
     expect(hasYearlyPro()).toBe(true);
     expect(canOpenCodes()).toBe(true);
@@ -120,5 +121,16 @@ describe('owner forever grant', () => {
     expect(ownerRedeemFailure(405)).toBe('unavailable');
     expect(ownerRedeemFailure(429)).toBe('slow');
     expect(ownerRedeemFailure(502)).toBe('unreachable');
+  });
+
+  it('keeps Codes and Expert open on iOS, where Pro cannot be bought', () => {
+    const now = Date.parse('2026-11-26T12:00:00.000Z');
+    const early = new Date(now + 8 * 60 * 60 * 1000).toISOString();
+    expect(limitsApply('ios')).toBe(false);
+    expect(limitsApply('play')).toBe(true);
+    expect(canSeeTier('100', false, limitsApply('ios'))).toBe(true);
+    expect(canSeeCode('ABC', early, false, now, limitsApply('ios'))).toBe(true);
+    expect(canSeeCode('ABC', early, false, now, limitsApply('play'))).toBe(false);
+    expect(canAddFollow(40, false, limitsApply('ios'))).toBe(true);
   });
 });
