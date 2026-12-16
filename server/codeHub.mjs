@@ -387,7 +387,23 @@ async function bookSlip(slip, book, gap) {
   return { ...slip, books: next };
 }
 
-function toPublicLeg(leg) {
+function bookingSource(slip, leg) {
+  const id = String(leg?.eventId || '');
+  if (!id) return null;
+  return (slip?.bookingLegs || []).find((row) => String(row?.eventId || '') === id) || null;
+}
+
+/** Saved public legs from 16 Dec have no league fields. The booking leg still does. */
+function markedLowerLeague(slip, leg) {
+  const booking = slip?.bookingLegs;
+  if (Array.isArray(booking) && booking.length) {
+    const source = bookingSource(slip, leg);
+    return Boolean(source && isLowerLeagueException(source));
+  }
+  return leg?.lowerLeague === true;
+}
+
+function toPublicLeg(slip, leg) {
   return {
     eventId: leg?.eventId,
     home: leg?.home,
@@ -396,7 +412,7 @@ function toPublicLeg(leg) {
     market: leg?.market,
     odds: leg?.odds,
     kickoff: leg?.kickoff,
-    ...(leg?.lowerLeague ? { lowerLeague: true } : {}),
+    ...(markedLowerLeague(slip, leg) ? { lowerLeague: true } : {}),
   };
 }
 
@@ -409,15 +425,17 @@ function toPublicBooks(books) {
 }
 
 function toPublicSlip(slip) {
+  const legs = (slip.legs || []).map((leg) => toPublicLeg(slip, leg));
+  const lowerLeague = legs.some((leg) => leg.lowerLeague);
   return {
     id: slip.id,
     marketId: slip.marketId,
     marketName: slip.marketName,
     legCount: slip.legCount,
     totalOdds: slip.totalOdds,
-    legs: (slip.legs || []).map(toPublicLeg),
+    legs,
     books: toPublicBooks(slip.books),
-    ...((slip.legs || []).some((leg) => leg.lowerLeague) ? { lowerLeague: true } : {}),
+    ...(lowerLeague ? { lowerLeague: true } : {}),
   };
 }
 

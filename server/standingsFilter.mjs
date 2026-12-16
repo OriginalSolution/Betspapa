@@ -24,15 +24,21 @@ const ENGLISH_PREMIER_RE = /^(the )?(barclays )?(english )?premier league$/;
 const ENGLAND_RE = /\b(england|english|united kingdom|\buk\b|great britain)\b/;
 
 /**
- * A lower-league pick kept with no official table. Top leagues without a
- * table are dropped, not marked. Cups are not lower leagues. A blank
- * competition name is not marked.
+ * Second tier and below, by the competition name. A country's top flight is
+ * not a lower league, even when it is outside the serious-league list.
+ * An official table does not remove the mark. Cups are not lower leagues.
+ * A blank name is not marked. This does not add or remove a pick.
  */
+const LOWER_TIER_RE =
+  /\bleague one\b|\bleague two\b|^(?:the |english |vanarama )?national league(?: north| south)?$|\bserie [bcde]\b|\b[23] bundesliga\b|\bbundesliga ii\b|\b3 liga\b|\bligue [2-9]\b|\bliga [2-9]\b|\bliga ii+\b|\bsegunda\b|\blaliga ?2\b|\blaliga2\b|\bportugal 2\b|\beerste divisie\b|\btweede divisie\b|\bchallenge league\b|\bchallenger pro league\b|\b1 lig\b|\bsuper league 2\b|\bprimera nacional\b|\bregionalliga\b|\b[1-4] divisjon\b|\bfirst division\b|\bsecond division\b|\bthird division\b|\bfourth division\b|\bdivision [2-9]\b|(?:^| )(?:efl |sky bet |english |scottish )?championship$/;
+
 export function isLowerLeagueException(event) {
-  const league = String(event?.tournament || event?.league || event?.competition || '').trim();
-  if (!league || isCupLeague(league)) return false;
-  if (isTopLeague(league, event?.country || '')) return false;
-  return !hasLeagueTable(event);
+  const raw = String(event?.tournament || event?.league || event?.competition || '').trim();
+  if (!raw || isCupLeague(raw)) return false;
+  const name = canon(raw);
+  if (!name || /\bfirst division a\b/.test(name)) return false;
+  if (/\bchampionship round\b/.test(name)) return false;
+  return LOWER_TIER_RE.test(name);
 }
 
 export function isTopLeague(league, country = '') {
