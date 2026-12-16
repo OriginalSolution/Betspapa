@@ -2,9 +2,9 @@ import { proUiOn } from './proFlag';
 import type { CodeTier } from './pickCodes';
 
 export const PRO_PRODUCTS = [
-  { id: 'betspapa_pro_weekly', fallback: 'GHS 15', period: 'week' },
-  { id: 'betspapa_pro_monthly', fallback: 'GHS 45', period: 'month' },
-  { id: 'betspapa_pro_yearly', fallback: 'GHS 399', period: 'year' },
+  { id: 'betspapa_pro_weekly', fallback: 'GHS 20', period: 'week' },
+  { id: 'betspapa_pro_monthly', fallback: 'GHS 59', period: 'month' },
+  { id: 'betspapa_pro_yearly', fallback: 'GHS 449', period: 'year' },
 ] as const;
 
 export type ProProductId = (typeof PRO_PRODUCTS)[number]['id'];
