@@ -3623,6 +3623,18 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
 .pro-note a { color: var(--text); font-weight: 750; }
 .pro-lock { margin: 12px 14px; color: var(--muted); font-size: 14px; line-height: 1.4; }
 .pro-lock a { color: var(--text); font-weight: 750; }
+/* The same lock, inside a code card: no page margin, so it wraps on a phone, a fold cover and a tablet. */
+.code-card .pro-lock,
+.code-today .pro-lock,
+.code-part .pro-lock,
+.code-slotline .pro-lock,
+.code-alert .pro-lock {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.code-part header { flex-wrap: wrap; }
 .pro-prices .btn { margin-top: 8px; }
 .ad-banner { min-height: 50px; }
 .pro-prices, .pro-limits section {

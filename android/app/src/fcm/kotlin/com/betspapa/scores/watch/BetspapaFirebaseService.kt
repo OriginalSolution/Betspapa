@@ -3,6 +3,8 @@ package com.betspapa.scores.watch
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
+import com.betspapa.scores.BuildConfig
+import com.betspapa.watch.CodeLock
 import com.betspapa.watch.NoteCopy
 import com.betspapa.watch.WatchMatch
 import java.net.URL
@@ -27,8 +29,19 @@ class BetspapaFirebaseService : FirebaseMessagingService() {
         val id = data["id"]?.trim().orEmpty()
         if (id.isEmpty()) return
         val kind = data["kind"]?.takeIf { it.isNotEmpty() } ?: "goal"
-        val title = data["title"]?.takeIf { it.isNotEmpty() } ?: "Betspapa"
-        val rawBody = data["body"].orEmpty()
+        val proPrefs = getSharedPreferences(CodeLock.PREFS, MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val codesOpen = CodeLock.open(BuildConfig.PLAY_STORE, proPrefs.getLong(CodeLock.EXPIRY, 0L), now)
+        val expertOpen = CodeLock.yearly(BuildConfig.PLAY_STORE, proPrefs.getLong(CodeLock.EXPIRY, 0L), proPrefs.getString(CodeLock.PRODUCT, "").orEmpty(), now)
+        val expert = kind == "code" && CodeLock.expertStrategy(data["fixture"])
+        val locked = kind == "code" && (!codesOpen || (expert && !expertOpen))
+        val shareCode = if (locked) "" else data["code"].orEmpty()
+        var title = data["title"]?.takeIf { it.isNotEmpty() } ?: "Betspapa"
+        var rawBody = data["body"].orEmpty()
+        if (locked) {
+            title = CodeLock.redact(title, data["code"].orEmpty()).ifBlank { if (expert) "Expert is part of the yearly plan" else "Codes are part of Pro" }
+            rawBody = CodeLock.redact(rawBody, data["code"].orEmpty())
+        }
         val body = if (kind == "win" || kind == "bust" || kind == "slip") {
             NoteCopy.settleBody(
                 rawBody,
@@ -74,7 +87,7 @@ class BetspapaFirebaseService : FirebaseMessagingService() {
             if (!market.isNullOrEmpty()) note.marketLabel = market
             data["fixture"]?.takeIf { it.isNotEmpty() }?.let { note.fixture = it }
             data["odds"]?.takeIf { it.isNotEmpty() }?.let { note.oddsText = it }
-            data["code"]?.takeIf { it.isNotEmpty() }?.let { note.bookCode = it }
+            shareCode.takeIf { it.isNotEmpty() }?.let { note.bookCode = it }
             data["trendLabel"]?.takeIf { it.isNotEmpty() }?.let { note.trendLabel = it }
             data["progress"]?.takeIf { it.isNotEmpty() }?.let { note.progress = it }
             data["clock"]?.takeIf { it.isNotEmpty() }?.let { note.clock = it }

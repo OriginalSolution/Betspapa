@@ -187,7 +187,7 @@ export function ProPage() {
         </section>
         <section>
           <h2>Pro</h2>
-          <p>{playTierPhrase('100% and 90%+ tiers')}, early codes, unlimited follows, saved filters, lineup alerts, and no ads.</p>
+          <p>{playTierPhrase('100% and 90%+ tiers')}, the Codes tab, unlimited follows, saved filters, lineup alerts, and no ads. Expert needs the yearly plan.</p>
         </section>
       </div>
       {ADS_ENABLED && android && !pro && (

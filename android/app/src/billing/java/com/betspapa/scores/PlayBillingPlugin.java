@@ -68,6 +68,22 @@ public class PlayBillingPlugin extends Plugin implements PurchasesUpdatedListene
         client.acknowledgePurchase(params, result -> call.resolve());
     }
 
+    /** The page stores the verified expiry so a code alert can stay locked before the WebView opens. */
+    @PluginMethod
+    public void remember(PluginCall call) {
+        long expiry = call.getData() == null ? 0L : call.getData().optLong("expiryMs", 0L);
+        String product = call.getData() == null ? "" : call.getData().optString("productId", "");
+        android.content.Context context = getContext();
+        if (context != null) {
+            context.getSharedPreferences(com.betspapa.watch.CodeLock.PREFS, android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putLong(com.betspapa.watch.CodeLock.EXPIRY, expiry)
+                .putString(com.betspapa.watch.CodeLock.PRODUCT, product == null ? "" : product)
+                .apply();
+        }
+        call.resolve();
+    }
+
     private void connect(PluginCall call, Runnable next) {
         Activity activity = getActivity();
         if (activity == null) {
