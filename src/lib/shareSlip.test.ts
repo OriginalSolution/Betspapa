@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BookedDeskView } from './bookedSlip';
 import type { BuilderLeg } from './slipPacks';
-import { shareCaption, shareTrackedSlip, slipShareModel, whatsAppTextUrl } from './shareSlip';
+import { bookedCopyLines, shareCaption, shareTrackedSlip, slipShareModel, whatsAppTextUrl } from './shareSlip';
 
 function desk(id: BookedDeskView['desk'], name: string, codes: string[]): BookedDeskView {
   return {
@@ -72,7 +72,19 @@ describe('slip share model', () => {
       ].join('\n'),
     );
     expect(whatsAppTextUrl(text)).toContain('https://wa.me/?text=Betspapa');
-    expect(shareCaption({ ...model, desks: [{ id: 'sportybet', name: 'SportyBet', codes: ['ABC123 https://www.sportybet.com/gh/?shareCode=ABC123'] }] }, true)).not.toMatch(/sportybet\.com|football\.com|msport|betika|betpawa/);
+    expect(shareCaption({ ...model, desks: [{ id: 'sportybet', name: 'SportyBet', codes: ['ABC123 https://www.sportybet.com/gh/?shareCode=ABC123'] }] }, true)).toBe('Betspapa slip\nABC123');
+  });
+
+  it('drops bookmaker names, logos labels and links on the store build', () => {
+    const store = slipShareModel(sample, true)!;
+    expect(store.plain).toBe(true);
+    expect(store.desks.map((desk) => desk.name)).toEqual(['Code 1', 'Code 2', 'Code 3', 'Code 4', 'Code 5']);
+    const text = shareCaption(store, true);
+    expect(text).not.toMatch(/sportybet|football\.com|msport|betika|betpawa|https?:/i);
+    expect(text).toContain('CGJD1X');
+    expect(text).toContain('1AaSRf');
+    expect(bookedCopyLines(sample.desks, true).join('\n')).not.toMatch(/sportybet|football|msport|betika|betpawa/i);
+    expect(bookedCopyLines(sample.desks, false).join('\n')).toContain('Betika 1AaSRf');
   });
 
   it('returns null when there are no codes', () => {

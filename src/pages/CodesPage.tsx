@@ -351,13 +351,6 @@ export function CodesPage() {
     return (
       <div className="codes">
         <p className="code-family">{strategy.code} · {data.week.label}</p>
-        <section className="code-rules">
-          <h2>Rules</h2>
-          <ul>
-            {strategy.rules.map((rule) => <li key={rule}>{rule}</li>)}
-          </ul>
-          <p className="code-label">{playCodeLabel(data.oddsLabel)}</p>
-        </section>
         {week.parts.length === 0 && <p className="code-empty">{week.empty}</p>}
         {week.parts.map((part, index) => (
           <PartBlock key={part.code} part={part} warning={data.warning} index={index} total={week.parts.length} />

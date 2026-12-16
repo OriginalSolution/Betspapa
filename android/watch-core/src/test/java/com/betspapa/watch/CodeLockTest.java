@@ -32,6 +32,7 @@ public class CodeLockTest {
         assertFalse(CodeLock.expertStrategy("ladder"));
         assertFalse(CodeLock.expertStrategy("oneup"));
         assertTrue(CodeLock.yearly(true, NOW + 1, CodeLock.YEARLY, NOW));
+        assertTrue(CodeLock.yearly(true, NOW + 1, CodeLock.OWNER, NOW));
         assertFalse(CodeLock.yearly(true, NOW + 1, "betspapa_pro_weekly", NOW));
         assertFalse(CodeLock.yearly(true, NOW + 1, "betspapa_pro_monthly", NOW));
         assertFalse(CodeLock.yearly(true, NOW - 1, CodeLock.YEARLY, NOW));

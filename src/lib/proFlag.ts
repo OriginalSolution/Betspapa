@@ -12,7 +12,8 @@ const PRO_SWITCH = true;
 /**
  * iOS: Pro must be sold through Apple in-app purchase (Guideline 3.1.1), never Google Play Billing.
  * Until the StoreKit plugin and the App Store products exist (HANDOFF §3a), the App Store build keeps Pro off
- * even though PRO_SWITCH is on for Android.
+ * even though PRO_SWITCH is on for Android. limitsApply() is false for this build, so a Play Codes
+ * Premium lock or an Expert yearly-only lock must go through it and must not use isPlayStoreBuild().
  */
 export const PRO_UI_ENABLED = PRO_SWITCH && import.meta.env.VITE_STORE_BUILD !== 'ios';
 

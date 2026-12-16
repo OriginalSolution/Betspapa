@@ -7,7 +7,18 @@ export const PRO_PRODUCTS = [
   { id: 'betspapa_pro_yearly', fallback: 'GHS 449', period: 'year' },
 ] as const;
 
-export type ProProductId = (typeof PRO_PRODUCTS)[number]['id'];
+/**
+ * Owner forever grant. Not sold on Play and not charged.
+ * Codes locks use canOpenCodes or hasPro. The yearly-only Expert lock uses
+ * hasYearlyPro, canUseExpert or canUseStrategy. This grant counts as yearly.
+ * Do not decide Expert by comparing productId to betspapa_pro_yearly alone.
+ */
+export const OWNER_PRODUCT_ID = 'betspapa_pro_owner' as const;
+export const OWNER_TOKEN = 'owner';
+/** 1 Jan 9999 UTC. Far enough that the grant does not expire on a phone clock. */
+export const OWNER_EXPIRY_MS = Date.UTC(9999, 0, 1);
+
+export type ProProductId = (typeof PRO_PRODUCTS)[number]['id'] | typeof OWNER_PRODUCT_ID;
 
 /** Free follows, teams and matches together. Pro is not capped. */
 export const FREE_FOLLOW_LIMIT = 5;
@@ -17,18 +28,34 @@ export const EARLY_CODE_MS = 6 * 60 * 60 * 1000;
 
 const ENTITLEMENT_KEY = 'betspapa.pro.v1';
 const REWARD_KEY = 'betspapa.proCode.v1';
+/** How often a Play build re-checks a paid plan. An owner grant is never re-checked. */
+export const PLAY_REFRESH_MS = 15 * 60 * 1000;
+/** A paid plan ending further out than this is left alone until the next check. */
+export const PLAY_RENEW_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
+const FIFTY_YEARS_MS = 50 * 365.25 * 24 * 60 * 60 * 1000;
 
-export type ProEntitlement = { productId: ProProductId; expiryMs: number; token: string };
+export type ProEntitlement = { productId: ProProductId; expiryMs: number; token: string; email?: string };
 
-export function limitsApply(): boolean {
-  return proUiOn();
+function knownProduct(id: string): id is ProProductId {
+  return id === OWNER_PRODUCT_ID || PRO_PRODUCTS.some((item) => item.id === id);
+}
+
+/**
+ * Free-tier locks apply only where Pro can be bought.
+ * The iOS store build cannot sell Pro until StoreKit exists, so Codes, Expert,
+ * early codes, pick tiers and the follow cap stay open there.
+ * Do not replace this with isPlayStoreBuild(): that is true for the iOS build as well as Play.
+ */
+export function limitsApply(storeBuild: string | undefined = import.meta.env.VITE_STORE_BUILD): boolean {
+  if (storeBuild === 'ios') return false;
+  return proUiOn(storeBuild === 'play');
 }
 
 export function loadEntitlement(): ProEntitlement | null {
   try {
     const raw = JSON.parse(localStorage.getItem(ENTITLEMENT_KEY) || 'null') as ProEntitlement | null;
     if (!raw || typeof raw.expiryMs !== 'number' || typeof raw.productId !== 'string' || typeof raw.token !== 'string') return null;
-    if (!PRO_PRODUCTS.some((item) => item.id === raw.productId)) return null;
+    if (!knownProduct(raw.productId)) return null;
     return raw;
   } catch {
     return null;
@@ -66,46 +93,100 @@ export function isEntitled(row: ProEntitlement | null, now = Date.now()): boolea
   return Boolean(row && row.expiryMs > now);
 }
 
-/** Flag off keeps today's access. Flag on requires a verified Play subscription. */
+export function isOwnerGrant(row: ProEntitlement | null, now = Date.now()): boolean {
+  return Boolean(row && row.productId === OWNER_PRODUCT_ID && row.token === OWNER_TOKEN && isEntitled(row, now));
+}
+
+/** Yearly Play, or the owner forever grant. Expert locks must use this. */
+export function coversYearly(row: ProEntitlement | null, now = Date.now()): boolean {
+  if (!row || !isEntitled(row, now)) return false;
+  return row.productId === 'betspapa_pro_yearly' || row.productId === OWNER_PRODUCT_ID;
+}
+
+/** Flag off keeps today's access. Flag on requires a verified Play subscription or the owner grant. */
 export function hasPro(now = Date.now()): boolean {
   if (!limitsApply()) return true;
   return isEntitled(loadEntitlement(), now);
 }
 
-/** The saved plan, when it is still active. Weekly, monthly and yearly are different products. */
-export function activeProduct(now = Date.now()): ProProductId | null {
-  const row = loadEntitlement();
-  if (!isEntitled(row, now) || !row) return null;
-  return row.productId;
-}
-
 /**
- * Expert (Play) / NerdyTips (website and sideload) opens only on the yearly plan.
- * Limits off means this build cannot sell Pro, so the strategies stay open.
+ * Yearly Play, or the owner forever grant.
+ * Limits off (website, sideload, iOS) keeps Expert open. Do not compare productId to the yearly id alone.
  */
-export function hasYearly(now = Date.now(), limitsOn = limitsApply()): boolean {
+export function hasYearlyPro(now = Date.now(), limitsOn = limitsApply()): boolean {
   if (!limitsOn) return true;
-  return activeProduct(now) === 'betspapa_pro_yearly';
+  return coversYearly(loadEntitlement(), now);
 }
 
-/** Strategy ids whose Play name is Expert and whose other-build name is NerdyTips. */
+/** Same check as hasYearlyPro. The Codes screen uses this name. */
+export function hasYearly(now = Date.now(), limitsOn = limitsApply()): boolean {
+  return hasYearlyPro(now, limitsOn);
+}
+
+/** The Codes tab is a Pro feature where limits apply. The owner grant counts. */
+export function canOpenCodes(pro = hasPro(), limitsOn = limitsApply()): boolean {
+  return !limitsOn || pro;
+}
+
+/** NerdyTips strategies, shown as Expert in the Play build. */
 export function isExpertStrategy(id: string): boolean {
-  return id.startsWith('nerdy');
+  return String(id || '').toLowerCase().startsWith('nerdy');
 }
 
-/** Free Play users do not see Expert. A weekly or monthly plan still lists it, locked. */
-export function canListStrategy(id: string, pro = hasPro(), limitsOn = limitsApply()): boolean {
-  if (!limitsOn || !isExpertStrategy(id)) return true;
-  return pro;
+/** Expert is yearly Pro where limits apply. The owner grant counts as yearly. */
+export function canUseExpert(yearly = hasYearlyPro(), limitsOn = limitsApply()): boolean {
+  return !limitsOn || yearly;
 }
 
-/** Any active Pro plan opens a normal code. Expert opens only on the yearly plan. */
-export function canOpenStrategy(id: string, pro = hasPro(), yearly = hasYearly(), limitsOn = limitsApply()): boolean {
+export function canUseStrategy(id: string, pro = hasPro(), yearly = hasYearlyPro(), limitsOn = limitsApply()): boolean {
   if (!limitsOn) return true;
   if (isExpertStrategy(id)) return yearly;
   return pro;
 }
 
+/** Free users do not see Expert. A weekly or monthly plan still lists it, locked. */
+export function canListStrategy(id: string, pro = hasPro(), limitsOn = limitsApply()): boolean {
+  if (!limitsOn || !isExpertStrategy(id)) return true;
+  return pro;
+}
+
+/** Any active Pro plan opens a normal code. Expert opens for yearly Pro or the owner grant. */
+export function canOpenStrategy(id: string, pro = hasPro(), yearly = hasYearlyPro(), limitsOn = limitsApply()): boolean {
+  return canUseStrategy(id, pro, yearly, limitsOn);
+}
+
+/** False for an owner grant, so Play restore cannot replace forever Pro. */
+export function shouldAskPlay(saved: ProEntitlement | null, now = Date.now(), lastAsk = 0, force = false): boolean {
+  if (isOwnerGrant(saved, now)) return false;
+  if (!force && now - lastAsk < PLAY_REFRESH_MS) return false;
+  if (!force && saved && isEntitled(saved, now) && saved.expiryMs - now > PLAY_RENEW_WINDOW_MS) return false;
+  return true;
+}
+
+export type OwnerRedeemFailure = 'rejected' | 'unavailable' | 'slow' | 'unreachable';
+
+export function ownerRedeemFailure(status: number): OwnerRedeemFailure {
+  if (status === 401 || status === 403) return 'rejected';
+  if (status === 404 || status === 405) return 'unavailable';
+  if (status === 429) return 'slow';
+  return 'unreachable';
+}
+
+/** A server grant becomes the saved row. The code itself is never stored. */
+export function ownerEntitlementFrom(body: unknown, now = Date.now()): ProEntitlement | null {
+  if (!body || typeof body !== 'object') return null;
+  const row = body as { entitled?: unknown; productId?: unknown; expiryMs?: unknown; email?: unknown; yearly?: unknown; forever?: unknown };
+  if (row.entitled !== true || row.productId !== OWNER_PRODUCT_ID || row.yearly !== true || row.forever !== true) return null;
+  if (typeof row.expiryMs !== 'number' || !Number.isFinite(row.expiryMs) || row.expiryMs - now < FIFTY_YEARS_MS) return null;
+  const email = typeof row.email === 'string' ? row.email.trim().toLowerCase() : '';
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  return {
+    productId: OWNER_PRODUCT_ID,
+    expiryMs: row.expiryMs,
+    token: OWNER_TOKEN,
+    ...(email ? { email } : {}),
+  };
+}
 export function canSeeTier(tier: CodeTier, pro = hasPro(), limitsOn = limitsApply()): boolean {
   if (!limitsOn || pro) return true;
   return tier === '80';
@@ -156,12 +237,12 @@ export function saveReward(code: string, now = Date.now()) {
 }
 
 /**
- * Booking codes on the Codes tab.
- * Limits off (website, sideload APK, iOS) shows every code: those builds cannot sell or restore Pro.
- * Limits on (Play) requires an active subscription. Kick-off time and a rewarded video do not open a code.
+ * Booking codes on the Codes tab. This is canOpenCodes.
+ * Limits off (website, sideload, iOS) shows every code. Limits on requires Pro.
+ * Kick-off time and a rewarded video do not open a code. Do not use isPlayStoreBuild() here.
  */
 export function canSeeCode(pro = hasPro(), limitsOn = limitsApply()): boolean {
-  return !limitsOn || pro;
+  return canOpenCodes(pro, limitsOn);
 }
 
 /** Shown in place of a booking code. The link next to it opens the existing Pro screen. */
