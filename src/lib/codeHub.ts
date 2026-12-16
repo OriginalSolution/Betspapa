@@ -1,4 +1,5 @@
 import { apiJson } from './apiJson';
+import type { DeskId } from './engineSlips';
 
 export type CodeHubLeg = {
   eventId: string;
@@ -8,47 +9,38 @@ export type CodeHubLeg = {
   market: string;
   odds: number;
   kickoff: string;
-  sharedOn: number;
+};
+
+export type CodeHubBook = {
+  desk: DeskId;
+  code: string;
+  link: string;
 };
 
 export type CodeHubSlip = {
   id: string;
   marketId: string;
   marketName: string;
-  code: string | null;
-  link: string;
-  footballCode: string | null;
-  footballLink: string;
   legCount: number;
   totalOdds: number;
   legs: CodeHubLeg[];
+  books: CodeHubBook[];
 };
 
 export type CodeHubMasterSlip = {
   id: string;
   marketId: string;
   marketName: string;
-  code: string | null;
-  link: string;
-  footballCode: string | null;
-  footballLink: string;
   legCount: number;
   totalOdds: number;
+  books: CodeHubBook[];
 };
 
 export type CodeHubView = {
-  source: string;
   label: string;
-  blurb: string;
   day: string;
-  collectedAt: string;
-  codesRead: number;
-  truncated: boolean;
-  picksKept: number;
   markets: Array<{ id: string; name: string; slips: CodeHubSlip[] }>;
   masters: Array<{ index: number; label: string; full: boolean; size: number; slips: CodeHubMasterSlip[] }>;
-  unbooked: number;
-  error: string;
 };
 
 export function fetchCodeHub(): Promise<CodeHubView> {

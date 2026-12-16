@@ -405,8 +405,7 @@ export function CodesPage() {
           <Link to="/code-hub" className="code-card-main">
             <i>Hub</i>
             <div>
-              <strong>Code Hub · crowd picks</strong>
-              <span>Sorted from public SportyBet codes. Not a Betspapa strategy record.</span>
+              <strong>Code Hub</strong>
             </div>
           </Link>
         </article>

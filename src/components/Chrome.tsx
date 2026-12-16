@@ -81,7 +81,7 @@ export function TabBar() {
 
 function topSubtitle(pathname: string, date: string, tab = ''): string {
   if (pathname === '/') return longDay(date);
-  if (pathname === '/code-hub') return 'Crowd picks';
+  if (pathname === '/code-hub') return '';
   if (pathname === '/picks') return isPlayStoreBuild() ? 'Today · picks at 8/10+' : 'Today · picks at 80%+';
   if (pathname.startsWith('/codes/') && pathname !== '/codes') return 'Strategy';
   if (pathname.startsWith('/codes')) {

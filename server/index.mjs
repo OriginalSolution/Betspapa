@@ -366,7 +366,7 @@ const banker = createBanker({
 const codeHub = createCodeHub({
   dir: dataDir,
   request: requestJson,
-  book: process.env.NODE_TEST_CONTEXT ? false : (legs) => bookAll(legs, requestJson, null, ['sportybet', 'footballcom']),
+  book: process.env.NODE_TEST_CONTEXT ? false : (legs, desks) => bookAll(legs, requestJson, null, desks),
   catalogue: () => getCachedEvents(),
   attachTables: (events) => attachTableSides(events, fetch),
   loadHistories: (ids, opts = {}) => loadHistories(ids, { fetchImpl: fetch, now: opts.now, scoresOnly: true }),

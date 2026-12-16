@@ -18,9 +18,16 @@ import { hasDuplicateEvents, packCleanParts, MIN_SLIP_LEGS, CODES_PART } from '.
 import { MASTER_MARKET_FAMILIES, familyOfMarket } from './masterSlips.mjs';
 import { teamUid } from './occurrence.mjs';
 
-export const CODE_HUB_LABEL = 'Code Hub · crowd picks';
-export const CODE_HUB_BLURB =
-  'These codes are built from public SportyBet Code Hub slips. Popularity is how busy a shared code is. It is not a count of stakes, and it is not a promise a pick will win. This board is separate from Betspapa’s own codes.';
+export const CODE_HUB_LABEL = 'Code Hub';
+/** Desks the rest of Betspapa books. A desk is shown only when it returns a real code. */
+export const CODE_HUB_DESKS = ['sportybet', 'footballcom', 'msport', 'betika', 'betpawa'];
+const DESK_LINKS = {
+  sportybet: (code) => `https://www.sportybet.com/gh/?shareCode=${encodeURIComponent(code)}`,
+  footballcom: (code) => `https://www.football.com/gh/?shareCode=${encodeURIComponent(code)}`,
+  msport: (code) => `https://www.msport.com/gh/?shareCode=${encodeURIComponent(code)}`,
+  betika: (code) => `https://betika.com/en-gh/share/${encodeURIComponent(code)}`,
+  betpawa: (code) => `https://www.betpawa.com.gh/share-betslip/${encodeURIComponent(code)}`,
+};
 export const FEED_URL = 'https://www.sportybet.com/api/gh/social/booking-codes/feed';
 export const MASTER_GROUP_SIZE = 30;
 export const PAGE_SIZE = 20;
@@ -253,7 +260,6 @@ function publicLeg(pick) {
     market: pick.market,
     odds: pick.odds,
     kickoff: pick.kickoff,
-    sharedOn: pick.sharedOn,
   };
 }
 
@@ -262,10 +268,7 @@ function slipFrom(family, index, legs) {
     id: `${family.id}-${index + 1}`,
     marketId: family.id,
     marketName: family.name,
-    code: null,
-    link: '',
-    footballCode: null,
-    footballLink: '',
+    books: [],
     legCount: legs.length,
     totalOdds: product(legs.map((leg) => leg.odds)),
     legs: legs.map(publicLeg),
@@ -344,42 +347,74 @@ export function groupSlipCodes(slips, size = MASTER_GROUP_SIZE) {
   return groups;
 }
 
-function shareLink(code) {
-  return `https://www.sportybet.com/gh/?shareCode=${encodeURIComponent(code)}`;
+function deskLink(desk, code, given) {
+  if (typeof given === 'string' && given.startsWith('https://')) return given;
+  const build = DESK_LINKS[desk];
+  return build ? build(code) : '';
 }
 
-function footballLink(code) {
-  return `https://www.football.com/gh/?shareCode=${encodeURIComponent(code)}`;
+/** Keep every part that came back with a real code. A desk that returns nothing is left off. */
+export function codesFromDesk(desk, book) {
+  const out = [];
+  for (const part of book?.parts || []) {
+    const code = realBookingCode(part?.code);
+    const legs = Number(part?.legs);
+    if (!code || !(legs > 0)) continue;
+    out.push({ desk, code, link: deskLink(desk, code, part?.link), legs });
+  }
+  return out;
 }
 
-function acceptDesk(book, expectedLegs) {
-  const part = book?.parts?.[0];
-  const code = realBookingCode(part?.code);
-  if (!code) return null;
-  if (Number(part?.legs) !== expectedLegs) return null;
-  return { code, link: typeof part.link === 'string' && part.link.startsWith('https://') ? part.link : '' };
+function bookedDesks(slip) {
+  return new Set((slip?.books || []).filter((row) => realBookingCode(row?.code)).map((row) => row.desk));
+}
+
+function slipNeedsBook(slip) {
+  const have = bookedDesks(slip);
+  return CODE_HUB_DESKS.some((desk) => !have.has(desk));
 }
 
 async function bookSlip(slip, book, gap) {
-  if (typeof book !== 'function' || !slip.bookingLegs?.length) return slip;
-  const books = await book(slip.bookingLegs);
-  const sporty = acceptDesk(books?.sportybet, slip.legCount);
-  const football = acceptDesk(books?.footballcom, slip.legCount);
-  const next = {
-    ...slip,
-    code: sporty?.code || null,
-    link: sporty ? (sporty.link || shareLink(sporty.code)) : '',
-    footballCode: football?.code || null,
-    footballLink: football ? (football.link || footballLink(football.code)) : '',
-  };
+  const kept = (slip.books || []).filter((row) => realBookingCode(row?.code));
+  const missing = CODE_HUB_DESKS.filter((desk) => !bookedDesks(slip).has(desk));
+  if (!missing.length || typeof book !== 'function' || !slip.bookingLegs?.length) return { ...slip, books: kept };
+  const books = await book(slip.bookingLegs, missing);
+  const next = [...kept];
+  for (const desk of missing) next.push(...codesFromDesk(desk, books?.[desk]));
   if (gap) await gap();
-  return next;
+  return { ...slip, books: next };
+}
+
+function toPublicLeg(leg) {
+  return {
+    eventId: leg?.eventId,
+    home: leg?.home,
+    away: leg?.away,
+    label: leg?.label,
+    market: leg?.market,
+    odds: leg?.odds,
+    kickoff: leg?.kickoff,
+  };
+}
+
+function toPublicBooks(books) {
+  return (books || []).filter((row) => realBookingCode(row?.code) && CODE_HUB_DESKS.includes(row.desk)).map((row) => ({
+    desk: row.desk,
+    code: row.code,
+    link: row.link || deskLink(row.desk, row.code),
+  }));
 }
 
 function toPublicSlip(slip) {
-  const { bookingLegs, ...rest } = slip;
-  void bookingLegs;
-  return rest;
+  return {
+    id: slip.id,
+    marketId: slip.marketId,
+    marketName: slip.marketName,
+    legCount: slip.legCount,
+    totalOdds: slip.totalOdds,
+    legs: (slip.legs || []).map(toPublicLeg),
+    books: toPublicBooks(slip.books),
+  };
 }
 
 export function publicCodeHub(state) {
@@ -400,28 +435,16 @@ export function publicCodeHub(state) {
       id: slip.id,
       marketId: slip.marketId,
       marketName: slip.marketName,
-      code: slip.code,
-      link: slip.link,
-      footballCode: slip.footballCode,
-      footballLink: slip.footballLink,
       legCount: slip.legCount,
       totalOdds: slip.totalOdds,
+      books: slip.books,
     })),
   }));
-  const unbooked = slips.filter((slip) => !slip.code).length;
   return {
-    source: 'sportybet-code-hub',
     label: CODE_HUB_LABEL,
-    blurb: CODE_HUB_BLURB,
     day: state?.day || '',
-    collectedAt: state?.collectedAt || '',
-    codesRead: Number(state?.codesRead) || 0,
-    truncated: Boolean(state?.truncated),
-    picksKept: Number(state?.picksKept) || 0,
     markets,
     masters,
-    unbooked,
-    error: state?.error || '',
   };
 }
 
@@ -555,7 +578,7 @@ export function createCodeHub({
     for (const slip of board.slips) {
       slips.push(await bookSlip(slip, book === false ? null : book, () => pause()));
     }
-    const booked = slips.filter((slip) => slip.code).length;
+    const booked = slips.reduce((sum, slip) => sum + (slip.books || []).length, 0);
     log(`[code-hub] ${gmtDay(clock)} read ${codes.length} codes, kept ${board.picksKept} picks, ${slips.length} slips, ${booked} booking codes.`);
     return {
       ok: true,
@@ -577,7 +600,7 @@ export function createCodeHub({
   async function rebook(clock) {
     const slips = [];
     for (const slip of state.slips || []) {
-      if (slip.code) {
+      if (!slipNeedsBook(slip)) {
         slips.push(slip);
         continue;
       }
@@ -598,7 +621,7 @@ export function createCodeHub({
     const today = gmtDay(clock);
     const ready = (catalogue() || []).length > 0 || clock - started >= CATALOGUE_WAIT_MS;
     if (state.day === today && !state.error) {
-      const missing = (state.slips || []).some((slip) => !slip.code);
+      const missing = (state.slips || []).some((slip) => slipNeedsBook(slip));
       if (!missing || typeof book !== 'function') return state;
       if ((state.attempts || 0) >= 4) return state;
       if (clock - (state.lastTry || 0) < RETRY_GAP_MS) return state;
