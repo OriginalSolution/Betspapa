@@ -64,15 +64,18 @@ export function SideNav() {
 export function TabBar() {
   const { matches } = useStore();
   const live = matches.filter((match) => isLiveStatus(match.status)).length;
+  const links = codeHubVisible()
+    ? [...tabLinks.slice(0, 3), { to: '/code-hub', label: 'Code Hub', icon: <IconCodes />, end: true }, ...tabLinks.slice(3)]
+    : tabLinks;
   return (
-    <nav className="tabbar" aria-label="Primary">
-      {tabLinks.map((link) => (
+    <nav className={cx('tabbar', links.length > 6 && 'has-code-hub')} aria-label="Primary">
+      {links.map((link) => (
         <NavLink key={link.to} to={link.to} end={link.end} className={({ isActive }) => cx('tab', isActive && 'is-active')}>
           <span className="tab-icon">
             {link.icon}
             {link.to === '/live' && live > 0 && <i className="count">{live}</i>}
           </span>
-          <span>{link.label}</span>
+          <span className="tab-name">{link.label}</span>
         </NavLink>
       ))}
     </nav>
