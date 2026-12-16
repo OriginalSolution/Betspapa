@@ -35,6 +35,7 @@ import {
   type CodeStrategy,
 } from '../lib/codes';
 import { playCodeLabel, playShotTier } from '../lib/pickCodes';
+import { codeHubVisible } from '../lib/codeHubGate';
 import { isPlayStoreBuild } from '../lib/storeBuild';
 import { recordingSince } from '../lib/results';
 import { StrategySplit } from '../components/HomeAwayRecord';
@@ -398,6 +399,17 @@ export function CodesPage() {
             goToBookedCodes(navigate, `/codes/${notice.strategy}`, notice.code ? [{ code: notice.code, desk: 'sportybet' }] : []);
           }}
         />
+      )}
+      {codeHubVisible() && (
+        <article className="code-card">
+          <Link to="/code-hub" className="code-card-main">
+            <i>Hub</i>
+            <div>
+              <strong>Code Hub · crowd picks</strong>
+              <span>Sorted from public SportyBet codes. Not a Betspapa strategy record.</span>
+            </div>
+          </Link>
+        </article>
       )}
       <div className="code-seg" role="tablist">
         {(['week', 'daily', 'record'] as const).map((item) => (

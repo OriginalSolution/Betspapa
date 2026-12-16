@@ -7,6 +7,7 @@ import { useStore } from '../state/store';
 import { alertTarget } from '../lib/alerts';
 import { BANNER_MS, DIGEST_MS, maxVisible } from '../lib/alertBanners';
 import { playTierPhrase } from '../lib/pickCodes';
+import { codeHubVisible } from '../lib/codeHubGate';
 import { isPlayStoreBuild } from '../lib/storeBuild';
 import { IconBell, IconCodes, IconLive, IconPicks, IconRank, IconRecord, IconRefresh, IconSettings, IconSlip, IconStar, IconToday, IconTrends, Mark } from './Icons';
 
@@ -37,13 +38,16 @@ const tabLinks = [
 export function SideNav() {
   const { matches, unread } = useStore();
   const live = matches.filter((match) => isLiveStatus(match.status)).length;
+  const links = codeHubVisible()
+    ? [...sideLinks.slice(0, 4), { to: '/code-hub', label: 'Code Hub', icon: <IconCodes />, end: false }, ...sideLinks.slice(4)]
+    : sideLinks;
   return (
     <nav className="sidenav" aria-label="Primary">
       <NavLink to="/" className="brand" end>
         <Mark />
         <span>Betspapa</span>
       </NavLink>
-      {sideLinks.map((link) => (
+      {links.map((link) => (
         <NavLink key={link.to} to={link.to} end={link.end} className={({ isActive }) => cx('side-link', isActive && 'is-active')}>
           <span className="tab-icon">
             {link.icon}
@@ -77,6 +81,7 @@ export function TabBar() {
 
 function topSubtitle(pathname: string, date: string, tab = ''): string {
   if (pathname === '/') return longDay(date);
+  if (pathname === '/code-hub') return 'Crowd picks';
   if (pathname === '/picks') return isPlayStoreBuild() ? 'Today · picks at 8/10+' : 'Today · picks at 80%+';
   if (pathname.startsWith('/codes/') && pathname !== '/codes') return 'Strategy';
   if (pathname.startsWith('/codes')) {

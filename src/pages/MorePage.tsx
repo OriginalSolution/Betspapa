@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { playTierPhrase } from '../lib/pickCodes';
 import { proUiOn } from '../lib/proFlag';
+import { codeHubVisible } from '../lib/codeHubGate';
 import { isPlayStoreBuild } from '../lib/storeBuild';
 
 function moreDetail(detail: string): string {
@@ -20,10 +21,13 @@ const links = [
 ];
 
 export function MorePage() {
+  const rows = codeHubVisible()
+    ? [{ to: '/code-hub', title: 'Code Hub', detail: 'Crowd picks from public SportyBet codes' }, ...links]
+    : links;
   return (
     <div className="stack">
       <nav className="more-list" aria-label="More">
-        {links.map((link) => (
+        {rows.map((link) => (
           <Link key={link.to} to={link.to}>
             <strong>{link.title}</strong>
             <span>{link.detail}</span>

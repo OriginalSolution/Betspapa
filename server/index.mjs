@@ -16,6 +16,8 @@ import { attachGuardian, createGuardian, noteRequest } from './guardian.mjs';
 import { gzippedBytes } from './guardianChecks.mjs';
 import { appendIncident, diskBreakdown, dispatchAttention, readDiskUsage, readIncidents, relieveDisk } from './guardianOps.mjs';
 import { bookAll } from './bookers.mjs';
+import { createCodeHub } from './codeHub.mjs';
+import { attachTableSides } from './tableSides.mjs';
 import { requestJson } from './curl-request.mjs';
 import { legOpen, priceInRange } from './oddsRange.mjs';
 import { createClient, filterByRange, providerDates } from './football.mjs';
@@ -360,6 +362,15 @@ const banker = createBanker({
   pastMatches: (fromMs, toMs) => pastFixtures.archivedInRange(fromMs, toMs),
   loadPast: (fromMs, toMs) => pastFixtures.fixturesForRange({ fromMs, toMs }),
   loadHistories: (ids, opts = {}) => loadHistories(ids, { fetchImpl: opts.fetchImpl || fetch, now: opts.now, cache: opts.cache, scoresOnly: opts.scoresOnly }),
+});
+const codeHub = createCodeHub({
+  dir: dataDir,
+  request: requestJson,
+  book: process.env.NODE_TEST_CONTEXT ? false : (legs) => bookAll(legs, requestJson, null, ['sportybet', 'footballcom']),
+  catalogue: () => getCachedEvents(),
+  attachTables: (events) => attachTableSides(events, fetch),
+  loadHistories: (ids, opts = {}) => loadHistories(ids, { fetchImpl: fetch, now: opts.now, scoresOnly: true }),
+  log: (line) => console.log(line),
 });
 async function publishCodes(forceRead = false) {
   try {
@@ -730,6 +741,14 @@ async function handleApi(req, res, url) {
     return;
   }
   // Codes read back with POST, so the route sits above the GET-only guard.
+  if (url.pathname === '/api/code-hub') {
+    if (req.method !== 'GET') {
+      send(req, res, 405, { error: 'Method not allowed' });
+      return;
+    }
+    send(req, res, 200, codeHub.view(), 'public, max-age=60');
+    return;
+  }
   if (url.pathname === '/api/codes') {
     if (req.method === 'GET') {
       const view = banker.view();
@@ -1219,6 +1238,13 @@ if (invoked) {
   }, 60 * 1000);
   codeTimer.unref?.();
   void publishCodes(false);
+  const codeHubTimer = setInterval(() => {
+    void codeHub.tick().catch((error) => console.error(`[code-hub] ${error instanceof Error ? error.message : error}`));
+  }, 10 * 60 * 1000);
+  codeHubTimer.unref?.();
+  setTimeout(() => {
+    void codeHub.tick().catch((error) => console.error(`[code-hub] ${error instanceof Error ? error.message : error}`));
+  }, 3 * 60 * 1000).unref?.();
   (() => {
     console.log(`Betspapa listening on http://0.0.0.0:${port} (fixtures: live catalogue)`);
     loadUpcomingEvents()
