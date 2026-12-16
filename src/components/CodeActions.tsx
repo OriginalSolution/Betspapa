@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { copyText, deskName, deskOrSporty, openBookmaker, showCopiedToast } from '../lib/bookmakerLink';
-import { isPlayStoreBuild } from '../lib/storeBuild';
+import { isPlayStoreBuild, showsCodeLoad } from '../lib/storeBuild';
 import type { DeskId } from '../lib/engineSlips';
 import { cx } from '../lib/format';
 
@@ -18,6 +18,7 @@ type CodeActionsProps = {
  * The shared booking-code control: the code chip, Copy, and a primary Load button.
  * Load copies the code and opens that bookmaker's share URL. Unknown desks open SportyBet.
  * A tap on the code chip does the same as Load.
+ * Play shows Load. The App Store build is copy-only: the chip copies and Load stays hidden.
  */
 export function CodeActions({
   code,
@@ -30,7 +31,8 @@ export function CodeActions({
 }: CodeActionsProps) {
   const [copied, setCopied] = useState(false);
   const resolved = deskOrSporty(desk);
-  const play = isPlayStoreBuild();
+  const store = isPlayStoreBuild();
+  const loadable = showsCodeLoad();
   if (!code) return null;
 
   const stop = (event?: { stopPropagation(): void }) => {
@@ -41,7 +43,7 @@ export function CodeActions({
     stop(event);
     void copyText(code).then(() => {
       setCopied(true);
-      if (play) showCopiedToast();
+      if (store) showCopiedToast();
       window.setTimeout(() => setCopied(false), 1400);
     });
   };
@@ -62,8 +64,8 @@ export function CodeActions({
           className={cx('code-pair-code', codeClassName)}
           data-booking-code={code}
           data-code={code}
-          onClick={play ? copy : load}
-          aria-label={play ? `Copy ${code}` : `Load ${code} in ${name}`}
+          onClick={loadable ? load : copy}
+          aria-label={loadable ? `Load ${code} in ${name}` : `Copy ${code}`}
         >
           {code}
         </button>
@@ -71,7 +73,7 @@ export function CodeActions({
       <button type="button" className={cx(btn, 'btn-quiet')} onClick={copy}>
         {copied ? 'Copied' : 'Copy'}
       </button>
-      {!play && (
+      {loadable && (
         <button type="button" className={btn} onClick={load} aria-label={`Load ${code} in ${name}`}>
           Load
         </button>

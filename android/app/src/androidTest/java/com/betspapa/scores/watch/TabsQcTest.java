@@ -22,7 +22,7 @@ import org.junit.runner.RunWith;
  * Pro (0.4.62): only the Play build sells it. The Play build must show the Pro link and the paywall with the
  * three plans and Restore purchases, lock the 100% tier for a free user, and show no ad slot. The sideload build
  * must show no Pro link, no purchase button and no lock anywhere.
- * Play build: no bookmaker name and no Load button anywhere. Every tab: the header and the
+ * Play build: no bookmaker name on screen. Load is allowed beside Copy. Every tab: the header and the
  * tab bar stay on screen and the last row of content can be scrolled clear of the tab bar.
  */
 @RunWith(AndroidJUnit4.class)
@@ -188,8 +188,7 @@ public class TabsQcTest {
         + "if(tabVisible && last>out.tabTop+1) problem.push('content under tab bar by '+Math.round(last-out.tabTop)+'px');}"
         + "var text=document.body.innerText||'';"
         + "if(" + (BuildConfig.PLAY_STORE ? "true" : "false") + "){"
-        + "if(/sportybet|football\\.com|msport|betika|betpawa|betway/i.test(text)) problem.push('bookmaker name in Play build');"
-        + "var load=[].slice.call(document.querySelectorAll('button,a')).filter(function(n){return /^\\s*load\\s*$/i.test(n.textContent||'');}).length; if(load) problem.push('Load button in Play build x'+load);}"
+        + "if(/sportybet|football\\.com|msport|betika|betpawa|betway/i.test(text)) problem.push('bookmaker name in Play build');}"
         + "if(document.querySelector('.ad-slot')) problem.push('ad slot on screen');"
         + "if(" + (BuildConfig.PLAY_STORE ? "false" : "true") + "){if(/Betspapa Pro|Subscribe with Play|Restore purchases|Early code . Pro/.test(text)) problem.push('Pro text in a build that cannot sell Pro');}"
         + "out.problem=problem.join(' | ');"

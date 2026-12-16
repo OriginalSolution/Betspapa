@@ -45,13 +45,27 @@ describe('bookmaker share links', () => {
     expect(deskOrSporty('unknown')).toBe('sportybet');
   });
 
-  it('a Play build copies the code and does not open any bookmaker', async () => {
+  it('a Play build copies the code and opens the bookmaker', async () => {
     const open = vi.fn();
     const toast = vi.fn();
     const url = await openBookmaker('sportybet', '9B4CVQ', 'https://www.sportybet.com/gh/?shareCode=9B4CVQ', {
       copy: async () => {},
       open,
-      play: true,
+      copyOnly: false,
+      toast,
+    });
+    expect(url).toBe('https://www.sportybet.com/gh/?shareCode=9B4CVQ');
+    expect(open).toHaveBeenCalledWith('https://www.sportybet.com/gh/?shareCode=9B4CVQ');
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('an App Store build copies the code and does not open any bookmaker', async () => {
+    const open = vi.fn();
+    const toast = vi.fn();
+    const url = await openBookmaker('sportybet', '9B4CVQ', 'https://www.sportybet.com/gh/?shareCode=9B4CVQ', {
+      copy: async () => {},
+      open,
+      copyOnly: true,
       toast,
     });
     expect(url).toBe('');

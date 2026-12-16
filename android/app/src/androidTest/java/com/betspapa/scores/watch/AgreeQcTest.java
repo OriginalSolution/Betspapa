@@ -91,9 +91,7 @@ public class AgreeQcTest {
 
     private static String picksReady(boolean play) {
         String tier = play ? "/10" : "%";
-        String load = play
-            ? "if(buttons.indexOf('Load')>=0) return 'load';"
-            : "if(buttons.indexOf('Load')<0) return 'load';";
+        String load = "if(buttons.indexOf('Load')<0) return 'load';";
         return "(function(){"
             + "var splash=document.getElementById('boot-splash');"
             + "if(splash && !splash.classList.contains('is-gone')) return 'splash';"

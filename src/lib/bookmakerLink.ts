@@ -1,5 +1,5 @@
 import { DESK_NAMES, type DeskId } from './engineSlips';
-import { isPlayStoreBuild } from './storeBuild';
+import { showsCodeLoad } from './storeBuild';
 
 /**
  * Share-code URLs, the same ones the server books with (server/bookers.mjs).
@@ -79,7 +79,7 @@ function openUrl(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
-/** A short "Copied" confirmation. Play builds use it instead of opening a bookmaker. */
+/** A short "Copied" confirmation. The App Store build uses it instead of opening a bookmaker. */
 export function showCopiedToast() {
   if (typeof document === 'undefined') return;
   document.querySelectorAll('.copy-toast').forEach((node) => node.remove());
@@ -99,9 +99,9 @@ export async function openBookmaker(
   desk: DeskId,
   code: string,
   link?: string | null,
-  deps: { copy?: (value: string) => Promise<void>; open?: (url: string) => void; play?: boolean; toast?: () => void } = {},
+  deps: { copy?: (value: string) => Promise<void>; open?: (url: string) => void; copyOnly?: boolean; toast?: () => void } = {},
 ): Promise<string> {
-  const play = deps.play ?? isPlayStoreBuild();
+  const copyOnly = deps.copyOnly ?? !showsCodeLoad();
   const url = bookmakerUrl(desk, code, link);
   let copied = false;
   try {
@@ -110,7 +110,7 @@ export async function openBookmaker(
   } catch {
     /* a website build still opens the bookmaker */
   }
-  if (play) {
+  if (copyOnly) {
     if (copied) (deps.toast || showCopiedToast)();
     return '';
   }

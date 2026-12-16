@@ -28,7 +28,7 @@ describe('both teams agree copy', () => {
     expect(play).not.toMatch(/80%\+|90%\+|100%/);
     expect(play).not.toMatch(/sportybet|football\.com|msport|betika|betpawa/i);
     expect(agreeActionLabels(false)).toEqual(['Copy', 'Load', 'Alerts']);
-    expect(agreeActionLabels(true)).toEqual(['Copy', 'Alerts']);
+    expect(agreeActionLabels(true)).toEqual(['Copy', 'Alerts']); // App Store only. Play shows Load.
     expect(agreeCopyText(fixture)).toBe('SC Freiburg v Heidenheim · Over 1.5 · 10/10 and 10/10');
     expect(agreeCopyText(fixture)).not.toMatch(/https?:|sportybet|football\.com|msport|betika|betpawa/i);
     expect(agreeQuote(fixture)?.odds).toBe(1.25);

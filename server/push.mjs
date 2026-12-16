@@ -152,7 +152,7 @@ function teamCrest(competitor, name) {
 
 const BOOKMAKER_URL = /https?:\/\/(?:www\.)?(?:sportybet\.com|football\.com|msport\.com|betika\.com|betpawa\.com(?:\.gh)?)(?:\/\S*)?/gi;
 
-/** A push must not carry a bookmaker link. The Play app cannot be switched back to opening one. */
+/** A push must not carry a bookmaker link. Load in the Play app opens the bookmaker; the notification text does not. */
 export function stripBookmakerUrls(value) {
   return String(value || '').replace(BOOKMAKER_URL, '').replace(/[ \t]{2,}/g, ' ').trim();
 }

@@ -14,7 +14,7 @@ import { isNativeApp, nativeRequestOptions, readJsonBody } from '../lib/nativeHt
 import { tierLabel } from '../lib/pickCodes';
 import { setBell } from '../lib/slipBells';
 import { useSlipBells } from '../lib/useSlipBells';
-import { isPlayStoreBuild } from '../lib/storeBuild';
+import { isPlayStoreBuild, showsCodeLoad } from '../lib/storeBuild';
 import { teamOnList } from '../lib/teamMarks';
 import type { DeskId } from '../lib/engineSlips';
 import type { ListItem } from '../data/board';
@@ -154,27 +154,28 @@ export function BothAgree({ lists, matches, catalog, desk }: { lists: ListItem[]
   );
 }
 
-function codeFrom(group: BookedGroup | undefined, desk: DeskId, play: boolean): { code: string; link: string } | null {
+function codeFrom(group: BookedGroup | undefined, desk: DeskId, anyBook: boolean): { code: string; link: string; desk: DeskId } | null {
   if (!group?.books) return null;
-  const books = play ? Object.values(group.books) : [group.books[desk]];
-  for (const book of books) {
-    const part = book?.parts?.find((item) => item.code);
-    if (part?.code) return { code: part.code, link: play ? '' : part.link || '' };
+  const ids = (anyBook ? Object.keys(group.books) : [desk]) as DeskId[];
+  for (const id of ids) {
+    const part = group.books[id]?.parts?.find((item) => item.code);
+    if (part?.code) return { code: part.code, link: part.link || '', desk: id };
   }
   return null;
 }
 
 function AgreeActions({ row, desk }: { row: AgreeFixture; desk: DeskId }) {
   const play = isPlayStoreBuild();
+  const loadable = showsCodeLoad();
   const bells = useSlipBells();
   const bellId = `agree:${row.id}:${row.market.id}`;
   const bellOn = Boolean(bells[bellId]?.on);
   const quote = agreeQuote(row);
-  const [booked, setBooked] = useState<{ code: string; link: string } | null>(null);
+  const [booked, setBooked] = useState<{ code: string; link: string; desk: DeskId } | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
 
-  const remember = async (): Promise<{ code: string; link: string } | null> => {
+  const remember = async (): Promise<{ code: string; link: string; desk: DeskId } | null> => {
     if (booked) return booked;
     if (!quote) return null;
     setBusy(true);
@@ -216,13 +217,13 @@ function AgreeActions({ row, desk }: { row: AgreeFixture; desk: DeskId }) {
   };
 
   const onLoad = () => {
-    if (play) return;
+    if (!loadable) return;
     if (!quote) {
       setStatus('Outside the odds range.');
       return;
     }
     void remember().then((found) => {
-      if (found) void openBookmaker(desk, found.code, found.link);
+      if (found) void openBookmaker(found.desk, found.code, found.link);
     });
   };
 
@@ -244,13 +245,13 @@ function AgreeActions({ row, desk }: { row: AgreeFixture; desk: DeskId }) {
   return (
     <div className="agree-actions">
       {booked ? (
-        <CodeActions code={booked.code} desk={play ? null : desk} link={play ? '' : booked.link} />
+        <CodeActions code={booked.code} desk={loadable ? booked.desk : null} link={loadable ? booked.link : ''} />
       ) : (
         <span className="code-pair">
           <button type="button" className="btn btn-tiny btn-quiet" disabled={busy} onClick={onCopy}>
             {busy ? 'Wait' : 'Copy'}
           </button>
-          {!play && (
+          {loadable && (
             <button type="button" className="btn btn-tiny" disabled={busy} onClick={onLoad}>
               Load
             </button>
@@ -265,6 +266,7 @@ function AgreeActions({ row, desk }: { row: AgreeFixture; desk: DeskId }) {
 
 function AgreeCodePanel({ parts, desk }: { parts: AgreeCodePart[]; desk: DeskId }) {
   const play = isPlayStoreBuild();
+  const loadable = showsCodeLoad();
   const bells = useSlipBells();
   if (!parts.length) return null;
   return (
@@ -294,7 +296,7 @@ function AgreeCodePanel({ parts, desk }: { parts: AgreeCodePart[]; desk: DeskId 
               {part.total > 1 && <span>Part {part.index}/{part.total}</span>}
               <span>{part.legs} {part.legs === 1 ? 'leg' : 'legs'}</span>
             </div>
-            <CodeActions code={code} desk={play ? null : desk} link={play ? '' : link} />
+            <CodeActions code={code} desk={loadable ? desk : null} link={loadable ? link : ''} />
             <SlipBell on={bellOn} count={part.legs} onToggle={toggleBell} className="slip-bell-small" />
           </div>
         );
