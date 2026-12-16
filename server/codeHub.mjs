@@ -278,6 +278,88 @@ function slipFrom(family, index, legs) {
   };
 }
 
+function kickoffDay(leg) {
+  const ms = Number(leg?.kickMs) || Date.parse(String(leg?.kickoff || ''));
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/** Monday–Sunday GMT dates for the week that contains `iso`. */
+export function gmtWeekDays(iso) {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(iso || '')) ? String(iso) : '';
+  if (!day) return [];
+  const [year, month, date] = day.split('-').map(Number);
+  const utc = new Date(Date.UTC(year, month - 1, date));
+  const dow = utc.getUTCDay();
+  const delta = dow === 0 ? -6 : 1 - dow;
+  const monday = new Date(Date.UTC(year, month - 1, date + delta));
+  return Array.from({ length: 7 }, (_, index) => new Date(Date.UTC(
+    monday.getUTCFullYear(),
+    monday.getUTCMonth(),
+    monday.getUTCDate() + index,
+  )).toISOString().slice(0, 10));
+}
+
+/**
+ * Split the picks already on the week slips into one slip per market per kickoff day.
+ * A day with fewer than 5 picks in a market publishes nothing. A match stays on a slip once.
+ * The week slips themselves are not changed.
+ */
+export function dailySlipsFromWeekSlips(weekSlips) {
+  const buckets = new Map();
+  for (const slip of weekSlips || []) {
+    const booking = Array.isArray(slip?.bookingLegs) && slip.bookingLegs.length ? slip.bookingLegs : (slip?.legs || []);
+    const flags = new Map((slip?.legs || []).map((leg) => [`${leg.eventId}|${leg.market}`, leg.lowerLeague === true]));
+    for (const leg of booking) {
+      const day = kickoffDay(leg);
+      const family = familyOfMarket(leg?.market);
+      if (!day || !family) continue;
+      const key = `${day}|${family.id}`;
+      const row = {
+        ...leg,
+        lowerLeague: flags.get(`${leg.eventId}|${leg.market}`) === true || leg.lowerLeague === true,
+      };
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(row);
+    }
+  }
+  const dailies = [];
+  const keys = [...buckets.keys()].sort((a, b) => a.localeCompare(b));
+  for (const key of keys) {
+    const [day, marketId] = key.split('|');
+    const family = MASTER_MARKET_FAMILIES.find((item) => item.id === marketId);
+    if (!family) continue;
+    const mine = onePerMatch(buckets.get(key)).sort((a, b) => (b.interest || 0) - (a.interest || 0) || a.odds - b.odds || (a.kickMs || 0) - (b.kickMs || 0));
+    const packed = packCleanParts(mine, CODES_PART, MIN_SLIP_LEGS);
+    packed.forEach((group, index) => {
+      if (group.length < MIN_SLIP_LEGS || group.length > CODES_PART || hasDuplicateEvents(group)) return;
+      const slip = slipFrom(family, index, group);
+      slip.id = `daily-${day}-${family.id}-${index + 1}`;
+      slip.day = day;
+      slip.legs = slip.legs.map((leg, legIndex) => (
+        group[legIndex]?.lowerLeague ? { ...leg, lowerLeague: true } : leg
+      ));
+      dailies.push(slip);
+    });
+  }
+  return dailies;
+}
+
+/** Keep a daily slip that already has a booking code. Do not ask the bookmaker for it again. */
+export function ensureDailySlips(weekSlips, existing) {
+  const fresh = dailySlipsFromWeekSlips(weekSlips);
+  const kept = new Map((existing || []).filter((slip) => (slip?.books || []).some((row) => realBookingCode(row?.code))).map((slip) => [slip.id, slip]));
+  const seen = new Set();
+  const next = fresh.map((slip) => {
+    seen.add(slip.id);
+    return kept.get(slip.id) || slip;
+  });
+  for (const slip of kept.values()) {
+    if (!seen.has(slip.id)) next.push(slip);
+  }
+  return next;
+}
+
 /**
  * Keep picks that pass the standing checks, pack each market into slips of
  * 5 to 50, and group those slips into sets of 30. A market under 5 picks
@@ -329,6 +411,7 @@ export function assembleCodeHub(codes, { catalogue = [], histories, now = Date.n
     picksKept: kept.length,
     dropped,
     slips,
+    dailies: dailySlipsFromWeekSlips(slips),
     masters: groupSlipCodes(slips, MASTER_GROUP_SIZE),
   };
 }
@@ -463,11 +546,26 @@ export function publicCodeHub(state) {
       ...(slip.lowerLeague ? { lowerLeague: true } : {}),
     })),
   }));
+  const dailySlips = (state?.dailies || []).map((slip) => ({ ...toPublicSlip(slip), day: slip.day || kickoffDay(slip.legs?.[0]) }));
+  const dailyDays = [];
+  const dailyMap = new Map();
+  for (const slip of dailySlips) {
+    const day = String(slip.day || '');
+    if (!day) continue;
+    if (!dailyMap.has(day)) {
+      dailyMap.set(day, []);
+      dailyDays.push(day);
+    }
+    dailyMap.get(day).push(slip);
+  }
+  dailyDays.sort((a, b) => a.localeCompare(b));
   return {
     label: CODE_HUB_LABEL,
     day: state?.day || '',
+    days: gmtWeekDays(state?.day || ''),
     markets,
     masters,
+    dailies: dailyDays.map((day) => ({ day, slips: dailyMap.get(day) })),
   };
 }
 
@@ -481,6 +579,7 @@ function blankState() {
     picksKept: 0,
     dropped: {},
     slips: [],
+    dailies: [],
     masters: [],
     error: '',
     lastTry: 0,
@@ -492,7 +591,12 @@ function readState(file) {
   try {
     if (!existsSync(file)) return blankState();
     const parsed = JSON.parse(readFileSync(file, 'utf8'));
-    return { ...blankState(), ...parsed, slips: Array.isArray(parsed.slips) ? parsed.slips : [] };
+    return {
+      ...blankState(),
+      ...parsed,
+      slips: Array.isArray(parsed.slips) ? parsed.slips : [],
+      dailies: Array.isArray(parsed.dailies) ? parsed.dailies : [],
+    };
   } catch {
     return blankState();
   }
@@ -506,12 +610,14 @@ function writeState(file, state) {
 }
 
 function writeStateBody(file, state) {
+  const keepLegs = (slip) => {
+    const { bookingLegs, ...rest } = slip;
+    return { ...rest, bookingLegs };
+  };
   const copy = {
     ...state,
-    slips: (state.slips || []).map((slip) => {
-      const { bookingLegs, ...rest } = slip;
-      return { ...rest, bookingLegs };
-    }),
+    slips: (state.slips || []).map(keepLegs),
+    dailies: (state.dailies || []).map(keepLegs),
   };
   writeFileSync(file, JSON.stringify(copy));
 }
@@ -601,8 +707,13 @@ export function createCodeHub({
     for (const slip of board.slips) {
       slips.push(await bookSlip(slip, book === false ? null : book, () => pause()));
     }
+    const dailies = [];
+    for (const slip of dailySlipsFromWeekSlips(slips)) {
+      dailies.push(await bookSlip(slip, book === false ? null : book, () => pause()));
+    }
     const booked = slips.reduce((sum, slip) => sum + (slip.books || []).length, 0);
-    log(`[code-hub] ${gmtDay(clock)} read ${codes.length} codes, kept ${board.picksKept} picks, ${slips.length} slips, ${booked} booking codes.`);
+    const dailyBooked = dailies.reduce((sum, slip) => sum + (slip.books || []).length, 0);
+    log(`[code-hub] ${gmtDay(clock)} read ${codes.length} codes, kept ${board.picksKept} picks, ${slips.length} slips, ${booked} booking codes, ${dailies.length} daily slips, ${dailyBooked} daily booking codes.`);
     return {
       ok: true,
       error: '',
@@ -614,10 +725,24 @@ export function createCodeHub({
       picksKept: board.picksKept,
       dropped: board.dropped,
       slips,
+      dailies,
       masters: groupSlipCodes(slips),
       lastTry: clock,
       attempts: 1,
     };
+  }
+
+  async function fillDailies(clock) {
+    const planned = ensureDailySlips(state.slips, state.dailies);
+    const next = [];
+    for (const slip of planned) {
+      if (!slipNeedsBook(slip)) {
+        next.push(slip);
+        continue;
+      }
+      next.push(await bookSlip(slip, book === false ? null : book, () => pause()));
+    }
+    save({ ...state, dailies: next, lastTry: clock });
   }
 
   async function rebook(clock) {
@@ -644,13 +769,24 @@ export function createCodeHub({
     const today = gmtDay(clock);
     const ready = (catalogue() || []).length > 0 || clock - started >= CATALOGUE_WAIT_MS;
     if (state.day === today && !state.error) {
-      const missing = (state.slips || []).some((slip) => slipNeedsBook(slip));
-      if (!missing || typeof book !== 'function') return state;
-      if ((state.attempts || 0) >= 4) return state;
-      if (clock - (state.lastTry || 0) < RETRY_GAP_MS) return state;
+      const weekMissing = (state.slips || []).some((slip) => slipNeedsBook(slip));
+      const planned = ensureDailySlips(state.slips, state.dailies);
+      const dailyMissing = planned.some((slip) => slipNeedsBook(slip));
+      const dailyIds = (list) => (list || []).map((slip) => slip.id).sort().join('|');
+      const dailyShapeChanged = dailyIds(planned) !== dailyIds(state.dailies);
+      if (!weekMissing && !dailyMissing && !dailyShapeChanged) return state;
+      if (typeof book !== 'function') {
+        if (dailyShapeChanged) save({ ...state, dailies: planned });
+        return state;
+      }
+      const due = clock - (state.lastTry || 0) >= RETRY_GAP_MS;
+      const weekRetry = weekMissing && (state.attempts || 0) < 4 && due;
+      const dailyRetry = (dailyMissing || dailyShapeChanged) && due;
+      if (!weekRetry && !dailyRetry) return state;
       running = true;
       try {
-        await rebook(clock);
+        if (weekRetry) await rebook(clock);
+        if (dailyRetry) await fillDailies(clock);
       } finally {
         running = false;
       }

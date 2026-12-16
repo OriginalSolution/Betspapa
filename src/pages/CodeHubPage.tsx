@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { CodeActions } from '../components/CodeActions';
 import { friendlyError } from '../lib/apiJson';
-import { fetchCodeHub, type CodeHubBook, type CodeHubSlip, type CodeHubView } from '../lib/codeHub';
+import { codeHubDailyMarkets, codeHubWeekDays, fetchCodeHub, type CodeHubBook, type CodeHubSlip, type CodeHubView } from '../lib/codeHub';
 import { codeHubVisible } from '../lib/codeHubGate';
-import { gmtDay, oddsText, oddsTitle } from '../lib/codes';
+import { dayChip, gmtDay, oddsText, oddsTitle } from '../lib/codes';
 import { groupByKickoffDay } from '../lib/kickoffDays';
 import { DESK_NAMES, type DeskId } from '../lib/engineSlips';
+import { cx } from '../lib/format';
 
 function BookLine({ book }: { book: CodeHubBook }) {
   const name = DESK_NAMES[book.desk as DeskId];
@@ -55,9 +56,72 @@ function SlipBlock({ slip }: { slip: CodeHubSlip }) {
   );
 }
 
+function WeekBoard({ data }: { data: CodeHubView }) {
+  return (
+    <>
+      {data.day ? <p className="code-when">{gmtDay(data.day)}</p> : null}
+      {data.markets.length === 0 && <p className="code-empty">No codes yet.</p>}
+      {data.masters.length > 0 && <h2 className="code-section-title">Master codes</h2>}
+      {data.masters.map((group) => (
+        <section className="code-part" key={group.label}>
+          <header>
+            <div>
+              <p>{group.label}</p>
+            </div>
+          </header>
+          {group.slips.map((slip) => (
+            <div key={slip.id}>
+              <p className="code-odds">
+                {slip.marketName} · {slip.legCount} picks · {oddsText(slip.totalOdds)}
+                {slip.lowerLeague ? <em className="lower-league">Lower league</em> : null}
+              </p>
+              {slip.books.map((book) => <BookLine key={`${slip.id}-${book.desk}-${book.code}`} book={book} />)}
+            </div>
+          ))}
+        </section>
+      ))}
+      {data.markets.map((market) => (
+        <section key={market.id}>
+          <h2 className="code-section-title">{market.name}</h2>
+          {market.slips.map((slip) => <SlipBlock key={slip.id} slip={slip} />)}
+        </section>
+      ))}
+    </>
+  );
+}
+
+function DailyBoard({ data, day }: { data: CodeHubView; day: string }) {
+  const markets = codeHubDailyMarkets(data, day);
+  return (
+    <>
+      <p className="code-when">{gmtDay(day).toUpperCase()}</p>
+      {markets.length === 0 && <p className="code-empty">No codes yet.</p>}
+      {markets.map((market) => (
+        <section key={market.id}>
+          <h2 className="code-section-title">{market.name}</h2>
+          {market.slips.map((slip) => <SlipBlock key={slip.id} slip={slip} />)}
+        </section>
+      ))}
+    </>
+  );
+}
+
 export function CodeHubPage() {
   const [data, setData] = useState<CodeHubView | null>(null);
   const [error, setError] = useState('');
+  const [params, setParams] = useSearchParams();
+  const segment = params.get('tab') === 'daily' ? 'daily' : 'week';
+  const days = data?.days?.length === 7 ? data.days : codeHubWeekDays();
+  const today = new Date().toISOString().slice(0, 10);
+  const [day, setDay] = useState(() => (days.includes(today) ? today : days[0] || ''));
+  const selected = days.includes(day) ? day : (days.includes(today) ? today : days[0] || '');
+
+  function setSegment(item: 'week' | 'daily') {
+    const next = new URLSearchParams(params);
+    if (item === 'week') next.delete('tab');
+    else next.set('tab', item);
+    setParams(next, { replace: true });
+  }
 
   useEffect(() => {
     if (!codeHubVisible()) return;
@@ -79,34 +143,29 @@ export function CodeHubPage() {
   return (
     <div className="codes">
       <h1 className="code-section-title">Code Hub</h1>
-      {data?.day ? <p className="code-when">{gmtDay(data.day)}</p> : null}
+      <div className="code-seg is-pair" role="tablist" aria-label="Code Hub">
+        {(['week', 'daily'] as const).map((item) => (
+          <button key={item} type="button" role="tab" aria-selected={segment === item} className={cx(segment === item && 'is-on')} onClick={() => setSegment(item)}>
+            {item === 'week' ? 'Week' : 'Daily'}
+          </button>
+        ))}
+      </div>
       {error && <p className="code-empty">{error}</p>}
-      {!error && data && data.markets.length === 0 && <p className="code-empty">No codes yet.</p>}
-      {data && data.masters.length > 0 && <h2 className="code-section-title">Master codes</h2>}
-      {data?.masters.map((group) => (
-        <section className="code-part" key={group.label}>
-          <header>
-            <div>
-              <p>{group.label}</p>
-            </div>
-          </header>
-          {group.slips.map((slip) => (
-            <div key={slip.id}>
-              <p className="code-odds">
-                {slip.marketName} · {slip.legCount} picks · {oddsText(slip.totalOdds)}
-                {slip.lowerLeague ? <em className="lower-league">Lower league</em> : null}
-              </p>
-              {slip.books.map((book) => <BookLine key={`${slip.id}-${book.desk}-${book.code}`} book={book} />)}
-            </div>
-          ))}
-        </section>
-      ))}
-      {data?.markets.map((market) => (
-        <section key={market.id}>
-          <h2 className="code-section-title">{market.name}</h2>
-          {market.slips.map((slip) => <SlipBlock key={slip.id} slip={slip} />)}
-        </section>
-      ))}
+      {segment === 'daily' && (
+        <div className="code-days">
+          {days.map((iso) => {
+            const chip = dayChip(iso);
+            return (
+              <button key={iso} type="button" className={cx('code-day', iso === selected && 'is-on')} onClick={() => setDay(iso)}>
+                <span>{chip.weekday}</span>
+                <strong>{chip.day}</strong>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {data && segment === 'week' && <WeekBoard data={data} />}
+      {data && segment === 'daily' && <DailyBoard data={data} day={selected} />}
     </div>
   );
 }

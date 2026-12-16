@@ -2701,6 +2701,7 @@ button.banner.banner-alert { font-size: 13px; line-height: 1.35; }
 .codes { display: grid; gap: 12px; padding: 8px 14px 24px; min-width: 0; }
 .codes > * { min-width: 0; }
 .code-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; background: var(--surface); border-radius: 14px; padding: 4px; }
+.code-seg.is-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .code-seg button { border: 0; background: transparent; color: var(--muted); border-radius: 10px; padding: 8px 4px; font-weight: 750; white-space: nowrap; }
 .code-seg button.is-on { background: var(--red); color: #fff; }
 .code-when, .code-empty, .code-mix, .code-read, .code-record-line { margin: 0; color: var(--muted); font-size: 13px; }
