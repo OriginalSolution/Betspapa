@@ -9,6 +9,8 @@ export type CodeHubLeg = {
   market: string;
   odds: number;
   kickoff: string;
+  /** Set when the pick is in a lower league and there is no official table. */
+  lowerLeague?: boolean;
 };
 
 export type CodeHubBook = {
@@ -25,6 +27,7 @@ export type CodeHubSlip = {
   totalOdds: number;
   legs: CodeHubLeg[];
   books: CodeHubBook[];
+  lowerLeague?: boolean;
 };
 
 export type CodeHubMasterSlip = {
@@ -34,6 +37,7 @@ export type CodeHubMasterSlip = {
   legCount: number;
   totalOdds: number;
   books: CodeHubBook[];
+  lowerLeague?: boolean;
 };
 
 export type CodeHubView = {

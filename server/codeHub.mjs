@@ -17,6 +17,7 @@ import { guardPublishedLegs } from './slipValidator.mjs';
 import { hasDuplicateEvents, packCleanParts, MIN_SLIP_LEGS, CODES_PART } from './packSlips.mjs';
 import { MASTER_MARKET_FAMILIES, familyOfMarket } from './masterSlips.mjs';
 import { teamUid } from './occurrence.mjs';
+import { isLowerLeagueException } from './standingsFilter.mjs';
 
 export const CODE_HUB_LABEL = 'Code Hub';
 /** Desks the rest of Betspapa books. A desk is shown only when it returns a real code. */
@@ -260,6 +261,7 @@ function publicLeg(pick) {
     market: pick.market,
     odds: pick.odds,
     kickoff: pick.kickoff,
+    ...(isLowerLeagueException(pick) ? { lowerLeague: true } : {}),
   };
 }
 
@@ -385,7 +387,23 @@ async function bookSlip(slip, book, gap) {
   return { ...slip, books: next };
 }
 
-function toPublicLeg(leg) {
+function bookingSource(slip, leg) {
+  const id = String(leg?.eventId || '');
+  if (!id) return null;
+  return (slip?.bookingLegs || []).find((row) => String(row?.eventId || '') === id) || null;
+}
+
+/** Saved public legs from 16 Dec have no league fields. The booking leg still does. */
+function markedLowerLeague(slip, leg) {
+  const booking = slip?.bookingLegs;
+  if (Array.isArray(booking) && booking.length) {
+    const source = bookingSource(slip, leg);
+    return Boolean(source && isLowerLeagueException(source));
+  }
+  return leg?.lowerLeague === true;
+}
+
+function toPublicLeg(slip, leg) {
   return {
     eventId: leg?.eventId,
     home: leg?.home,
@@ -394,6 +412,7 @@ function toPublicLeg(leg) {
     market: leg?.market,
     odds: leg?.odds,
     kickoff: leg?.kickoff,
+    ...(markedLowerLeague(slip, leg) ? { lowerLeague: true } : {}),
   };
 }
 
@@ -406,14 +425,17 @@ function toPublicBooks(books) {
 }
 
 function toPublicSlip(slip) {
+  const legs = (slip.legs || []).map((leg) => toPublicLeg(slip, leg));
+  const lowerLeague = legs.some((leg) => leg.lowerLeague);
   return {
     id: slip.id,
     marketId: slip.marketId,
     marketName: slip.marketName,
     legCount: slip.legCount,
     totalOdds: slip.totalOdds,
-    legs: (slip.legs || []).map(toPublicLeg),
+    legs,
     books: toPublicBooks(slip.books),
+    ...(lowerLeague ? { lowerLeague: true } : {}),
   };
 }
 
@@ -438,6 +460,7 @@ export function publicCodeHub(state) {
       legCount: slip.legCount,
       totalOdds: slip.totalOdds,
       books: slip.books,
+      ...(slip.lowerLeague ? { lowerLeague: true } : {}),
     })),
   }));
   return {

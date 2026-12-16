@@ -82,7 +82,7 @@ import { rangeReason } from './oddsRange.mjs';
 import { attachTableSides } from './tableSides.mjs';
 import { refreshTablePositions } from './ntTablePositions.mjs';
 import { NT_TABLE_RULES_DAY, ntTableRulesActive } from './ntRules.mjs';
-import { hasLeagueTable } from './standingsFilter.mjs';
+import { hasLeagueTable, isLowerLeagueException } from './standingsFilter.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
 import { bookBody, bookShare, readCode, readDesk, sameSelections, selectionKey } from './bankerRead.mjs';
@@ -282,6 +282,7 @@ function publicLeg(leg, crestFor) {
     status,
     mismatch: Boolean(leg.mismatch),
     ...(leg.highRisk ? { highRisk: true, highRiskWhy: leg.highRiskWhy || '' } : {}),
+    ...(isLowerLeagueException(leg) ? { lowerLeague: true } : {}),
   };
 }
 

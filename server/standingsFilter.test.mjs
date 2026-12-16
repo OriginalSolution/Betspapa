@@ -9,6 +9,7 @@ import {
   dcMarketId,
   excludeTableClashes,
   hasLeagueTable,
+  isLowerLeagueException,
   isTopLeague,
   standingsCoverage,
   standingsNotes,
@@ -60,6 +61,32 @@ test('top-5 v top-5 and bottom-3 v bottom-3 are dropped; a missing table is kept
   const smallLower = standingsVerdict(event({ tournament: 'League One', tableN: 6, hpos: 1, apos: 2 }));
   assert.equal(smallLower.drop, false);
   assert.equal(smallLower.missing, true);
+});
+
+test('lower leagues are second tier and below, including when they have a table', () => {
+  const marked = [
+    'League One', 'League Two', 'National League', 'National League North',
+    'Serie B', '2. Bundesliga', 'Eerste Divisie', 'Challenge League',
+    'Turkiye 1. Lig', 'Azerbaijan First Division', 'EFL Championship', 'Ligue 2',
+    'Segunda Division', 'Division 1', 'Saudi Arabia Division 1',
+    'South Africa Championship', 'Scottish Championship', 'Nationale 1 ACFF',
+    'Azadegan League',
+  ];
+  const unmarked = [
+    'Scotland Premiership', 'Greece Super League', 'Switzerland Super League',
+    'South Africa Premiership', 'Israel Premier League', 'Poland Ekstraklasa',
+    'Croatia HNL', 'Romania Superliga', 'Ghana Premier League', 'Premier League',
+    'FA Cup', 'Belgian First Division A', 'K-League 1 Championship Round',
+    'Gibraltar National League', 'ASEAN Club Championship', '1st Division',
+    'Cyprus 1st Division', 'Division Profesional', '',
+  ];
+  for (const league of marked) {
+    assert.equal(isLowerLeagueException({ league, hpos: 3, apos: 8, tableN: 24, tableSource: 'live' }), true, league);
+  }
+  for (const league of unmarked) {
+    assert.equal(isLowerLeagueException({ league, country: 'England' }), false, league || '(blank)');
+  }
+  assert.equal(isLowerLeagueException({}), false);
 });
 
 test('a cup group table is not treated as a league table, but a 20-team table still applies', () => {

@@ -174,6 +174,70 @@ test('five to fifty qualifying picks become market slips, and four do not', () =
   }
 });
 
+test('a lower league with no official table stays on the slip and is marked', () => {
+  const codes = [1, 2, 3, 4, 5].map((n) => codeFromFeedItem(item({
+    shareCode: `LOW${n}AA`.slice(0, 8),
+    legs: [detail({ eventId: `sr:match:${400 + n}`, homeTeamName: `Side${n} FC`, odds: 1.28 })],
+  })));
+  const catalogue = [1, 2, 3, 4, 5].map((n) => ({
+    eventId: `sr:match:${400 + n}`,
+    home: `Side${n} FC`,
+    away: 'Away FC',
+    league: n === 5 ? 'FA Cup' : 'League One',
+    country: 'England',
+    ...(n === 1 ? { hpos: 8, apos: 14, tableN: 24, tableSource: 'live' } : {}),
+  }));
+  const board = assembleCodeHub(codes, { catalogue, now: NOW });
+  assert.equal(board.slips.length, 1);
+  assert.equal(board.slips[0].legCount, 5);
+  const marked = board.slips[0].legs.filter((leg) => leg.lowerLeague).map((leg) => leg.eventId);
+  assert.deepEqual(marked, ['sr:match:401', 'sr:match:402', 'sr:match:403', 'sr:match:404']);
+  assert.equal(board.slips[0].legs.find((leg) => leg.eventId === 'sr:match:405').lowerLeague, undefined);
+});
+
+test('a saved slip is marked from its booking leg when the public leg has no flag', () => {
+  const view = publicCodeHub({
+    day: '2026-12-16',
+    slips: [{
+      id: 'home-1',
+      marketId: 'home',
+      marketName: 'Home win',
+      legCount: 3,
+      totalOdds: 2.1,
+      legs: [
+        { eventId: 'sr:match:1', home: 'Bolton', away: 'Barnsley', label: 'Home', market: 'home', odds: 1.3, kickoff: '2026-12-16T15:00:00Z' },
+        { eventId: 'sr:match:2', home: 'Celtic', away: 'Rangers', label: 'Home', market: 'home', odds: 1.4, kickoff: '2026-12-16T15:00:00Z', lowerLeague: true },
+        { eventId: 'sr:match:3', home: 'Ajax', away: 'Twente', label: 'Home', market: 'home', odds: 1.28, kickoff: '2026-12-16T15:00:00Z' },
+      ],
+      bookingLegs: [
+        { eventId: 'sr:match:1', league: 'League One', country: 'England', hpos: 4, apos: 10, tableN: 24, tableSource: 'live' },
+        { eventId: 'sr:match:2', league: 'Scotland Premiership', country: 'Scotland', hpos: 1, apos: 2, tableN: 12, tableSource: 'live' },
+      ],
+      books: [],
+    }],
+    masters: [{ index: 1, label: 'Master 1', full: false, slipIds: ['home-1'] }],
+  });
+  const legs = view.markets[0].slips[0].legs;
+  assert.equal(legs.find((leg) => leg.eventId === 'sr:match:1').lowerLeague, true);
+  assert.equal(legs.find((leg) => leg.eventId === 'sr:match:2').lowerLeague, undefined);
+  assert.equal(legs.find((leg) => leg.eventId === 'sr:match:3').lowerLeague, undefined);
+  assert.equal(view.markets[0].slips[0].lowerLeague, true);
+  assert.equal(view.masters[0].slips[0].lowerLeague, true);
+  const kept = publicCodeHub({
+    slips: [{
+      id: 'home-2',
+      marketId: 'home',
+      marketName: 'Home win',
+      legCount: 1,
+      totalOdds: 1.3,
+      legs: [{ eventId: 'sr:match:9', home: 'A', away: 'B', label: 'Home', market: 'home', odds: 1.3, kickoff: '2026-12-16T15:00:00Z', lowerLeague: true }],
+      books: [],
+    }],
+    masters: [],
+  });
+  assert.equal(kept.markets[0].slips[0].legs[0].lowerLeague, true);
+});
+
 test('master groups hold 30 slip codes, and a short day keeps the slips that qualified', () => {
   const slips = Array.from({ length: 35 }, (_, index) => ({ id: `home-${index + 1}`, code: index < 30 ? `C${index}` : null }));
   const groups = groupSlipCodes(slips, MASTER_GROUP_SIZE);

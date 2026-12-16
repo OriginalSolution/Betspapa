@@ -2723,6 +2723,20 @@ i.code-skel-bar { width: 44px; height: 32px; }
 .codehub-legs li { display: grid; gap: 2px; min-width: 0; }
 .codehub-legs strong { font-size: 14px; }
 .codehub-legs span { color: var(--muted); font-size: 13px; }
+.lower-league {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #3a2a12;
+  color: #f0c36a;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-style: normal;
+  vertical-align: middle;
+}
 .code-section-title {
   grid-column: 1 / -1;
   margin: 12px 0 0;
