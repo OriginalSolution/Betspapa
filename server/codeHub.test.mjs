@@ -359,7 +359,7 @@ function weekLeg(index, day, market = 'home') {
   };
 }
 
-test('daily slips keep one kickoff day, skip a market under 5, and leave the week code alone', async () => {
+test('daily slips keep one kickoff day, book from 2 picks, and leave the week code alone', async () => {
   assert.deepEqual(gmtWeekDays('2026-12-16'), [
     '2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20',
   ]);
@@ -382,13 +382,23 @@ test('daily slips keep one kickoff day, skip a market under 5, and leave the wee
     ],
   };
   const built = dailySlipsFromWeekSlips([week]);
-  assert.equal(built.length, 1);
+  assert.equal(built.length, 2);
   assert.equal(built[0].day, '2026-12-16');
   assert.equal(built[0].legCount, 6);
+  assert.equal(built[1].day, '2026-12-17');
+  assert.equal(built[1].legCount, 4);
   assert.ok(built[0].legs.every((leg) => leg.kickoff.startsWith('2026-12-16')));
   assert.equal(new Set(built[0].legs.map((leg) => leg.eventId)).size, 6);
   assert.equal(built[0].legs.find((leg) => leg.eventId === 'sr:match:1').lowerLeague, true);
-  assert.equal(dailySlipsFromWeekSlips([{ ...week, bookingLegs: thursday, legs: thursday }]).length, 0);
+  const thursdayOnly = dailySlipsFromWeekSlips([{ ...week, bookingLegs: thursday, legs: thursday }]);
+  assert.equal(thursdayOnly.length, 1);
+  assert.equal(thursdayOnly[0].legCount, 4);
+  assert.equal(thursdayOnly[0].day, '2026-12-17');
+  const one = dailySlipsFromWeekSlips([{ ...week, bookingLegs: [thursday[0]], legs: [thursday[0]] }]);
+  assert.equal(one.length, 0);
+  const later = Array.from({ length: 6 }, (_, index) => weekLeg(index + 80, '2027-01-20', '1up-home'));
+  const outside = dailySlipsFromWeekSlips([{ ...week, bookingLegs: later, legs: later }], { weekDays: gmtWeekDays('2026-12-16') });
+  assert.equal(outside.length, 0);
 
   const doubled = dailySlipsFromWeekSlips([{
     ...week,
@@ -428,9 +438,10 @@ test('daily slips keep one kickoff day, skip a market under 5, and leave the wee
   });
   await hub.tick();
   const view = hub.view();
-  assert.deepEqual(asked, [['2026-12-16', '2026-12-16', '2026-12-16', '2026-12-16', '2026-12-16', '2026-12-16']]);
+  assert.deepEqual(asked[0], ['2026-12-16', '2026-12-16', '2026-12-16', '2026-12-16', '2026-12-16', '2026-12-16']);
+  assert.deepEqual(asked[1], ['2026-12-17', '2026-12-17', '2026-12-17', '2026-12-17']);
   assert.equal(view.markets[0].slips[0].books.find((row) => row.desk === 'sportybet').code, 'WEEKSB');
-  assert.equal(view.dailies.length, 1);
+  assert.equal(view.dailies.length, 2);
   assert.equal(view.dailies[0].day, '2026-12-16');
   assert.equal(view.dailies[0].slips[0].books.length, 5);
   assert.ok(view.dailies[0].slips[0].books.every((row) => row.code.startsWith('DAY')));
@@ -501,10 +512,103 @@ test('a daily slip still missing a desk is not booked again after 4 attempts', a
     clock += 11 * 60 * 1000;
   }
   assert.equal(calls, 4);
-  assert.equal(hub.state().dailyAttempts, 4);
+  assert.equal(hub.state().dailies[0].bookAttempts, 4);
   assert.equal(hub.view().dailies[0].slips[0].books.some((row) => row.desk === 'betpawa'), false);
   assert.equal(hub.view().markets[0].slips[0].books.find((row) => row.desk === 'sportybet').code, 'WEEKSB');
   await hub.tick();
   assert.equal(calls, 4);
   assert.equal(hub.view().markets[0].slips[0].books.find((row) => row.desk === 'sportybet').code, 'WEEKSB');
+});
+
+test('a new two-pick daily is booked even when older dailies have used their attempts', async () => {
+  const wednesday = Array.from({ length: 6 }, (_, index) => weekLeg(index + 1, '2026-12-16'));
+  const pair = [weekLeg(30, '2026-12-18'), weekLeg(31, '2026-12-18')];
+  const week = {
+    id: 'home-1',
+    marketId: 'home',
+    marketName: 'Home win',
+    legCount: wednesday.length + pair.length,
+    totalOdds: 5,
+    legs: [...wednesday, ...pair].map(({ kickMs, interest, league, country, ...leg }) => leg),
+    bookingLegs: [...wednesday, ...pair],
+    books: [
+      { desk: 'sportybet', code: 'WEEKSB', link: 'https://www.sportybet.com/gh/?shareCode=WEEKSB' },
+      { desk: 'footballcom', code: 'WEEKFB', link: 'https://www.football.com/gh/?shareCode=WEEKFB' },
+      { desk: 'msport', code: 'WEEKMS', link: 'https://www.msport.com/gh/?shareCode=WEEKMS' },
+      { desk: 'betika', code: 'WEEKBT', link: 'https://betika.com/en-gh/share/WEEKBT' },
+      { desk: 'betpawa', code: 'WEEKBP', link: 'https://www.betpawa.com.gh/share-betslip/WEEKBP' },
+    ],
+  };
+  const oldDaily = {
+    id: 'daily-2026-12-16-home-1',
+    day: '2026-12-16',
+    marketId: 'home',
+    marketName: 'Home win',
+    legCount: 6,
+    totalOdds: 4,
+    legs: wednesday.map(({ kickMs, interest, league, country, ...leg }) => leg),
+    bookingLegs: wednesday,
+    bookAttempts: 4,
+    books: [
+      { desk: 'sportybet', code: 'OLDSB1', link: 'https://www.sportybet.com/gh/?shareCode=OLDSB1' },
+      { desk: 'footballcom', code: 'OLDFB1', link: 'https://www.football.com/gh/?shareCode=OLDFB1' },
+      { desk: 'msport', code: 'OLDMS1', link: 'https://www.msport.com/gh/?shareCode=OLDMS1' },
+      { desk: 'betika', code: 'OLDBT1', link: 'https://betika.com/en-gh/share/OLDBT1' },
+    ],
+  };
+  const january = {
+    id: 'daily-2027-01-20-1up-1',
+    day: '2027-01-20',
+    marketId: '1up',
+    marketName: '1UP',
+    legCount: 6,
+    totalOdds: 3,
+    legs: Array.from({ length: 6 }, (_, index) => ({ eventId: `sr:match:${90 + index}`, home: 'H', away: 'A', label: 'Home 1UP', market: '1up-home', odds: 1.22, kickoff: '2027-01-20T18:00:00.000Z' })),
+    bookingLegs: [],
+    books: [{ desk: 'sportybet', code: 'DZ6QX1', link: 'https://www.sportybet.com/gh/?shareCode=DZ6QX1' }],
+  };
+  const dir = mkdtempSync(join(tmpdir(), 'codehub-daily-new-'));
+  writeFileSync(join(dir, 'code-hub.json'), JSON.stringify({
+    day: '2026-12-16',
+    error: '',
+    attempts: 4,
+    dailyAttempts: 4,
+    lastTry: NOW,
+    slips: [week],
+    masters: [{ index: 1, label: 'Master 1', full: false, slipIds: ['home-1'] }],
+    dailies: [oldDaily, january],
+  }));
+  const asked = [];
+  let clock = NOW + 11 * 60 * 1000;
+  const hub = createCodeHub({
+    dir,
+    now: () => clock,
+    gapMs: 0,
+    catalogue: () => [{ eventId: 'sr:match:1' }],
+    request: async () => { throw new Error('the feed must not be read again'); },
+    book: async (legs) => {
+      asked.push(legs.map((leg) => leg.eventId));
+      return {
+        sportybet: { parts: [{ code: 'NEWSB1', legs: legs.length }] },
+        footballcom: { parts: [{ code: 'NEWFB1', legs: legs.length }] },
+        msport: { parts: [{ code: 'NEWMS1', legs: legs.length }] },
+        betika: { parts: [{ code: 'NEWBT1', legs: legs.length }] },
+        betpawa: { parts: [{ code: 'NEWBP1', legs: legs.length }] },
+      };
+    },
+  });
+  await hub.tick();
+  assert.equal(asked.length, 1);
+  assert.deepEqual(asked[0], ['sr:match:30', 'sr:match:31']);
+  const view = hub.view();
+  assert.equal(view.markets[0].slips[0].books.find((row) => row.desk === 'sportybet').code, 'WEEKSB');
+  assert.equal(view.dailies.some((row) => row.day === '2027-01-20'), false);
+  const kept = view.dailies.find((row) => row.day === '2026-12-16').slips[0];
+  assert.equal(kept.books.find((row) => row.desk === 'sportybet').code, 'OLDSB1');
+  assert.equal(kept.books.some((row) => row.desk === 'betpawa'), false);
+  const added = view.dailies.find((row) => row.day === '2026-12-18').slips[0];
+  assert.equal(added.legCount, 2);
+  assert.equal(added.books.find((row) => row.desk === 'betpawa').code, 'NEWBP1');
+  assert.equal(hub.state().dailies.find((slip) => slip.day === '2026-12-16').bookAttempts, 4);
+  assert.equal(hub.state().dailies.find((slip) => slip.day === '2026-12-18').bookAttempts, 1);
 });
