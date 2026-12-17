@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { BOOKING_MAP_VERSION } from './bookers.mjs';
 import { STANDING_RULE } from './standingsFilter.mjs';
 import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
 import {
@@ -549,6 +550,7 @@ test('a new two-pick daily is booked even when older dailies have used their att
     legs: wednesday.map(({ kickMs, interest, league, country, ...leg }) => leg),
     bookingLegs: wednesday,
     bookAttempts: 4,
+    bookMapVersion: BOOKING_MAP_VERSION,
     books: [
       { desk: 'sportybet', code: 'OLDSB1', link: 'https://www.sportybet.com/gh/?shareCode=OLDSB1' },
       { desk: 'footballcom', code: 'OLDFB1', link: 'https://www.football.com/gh/?shareCode=OLDFB1' },
@@ -611,4 +613,82 @@ test('a new two-pick daily is booked even when older dailies have used their att
   assert.equal(added.books.find((row) => row.desk === 'betpawa').code, 'NEWBP1');
   assert.equal(hub.state().dailies.find((slip) => slip.day === '2026-12-16').bookAttempts, 4);
   assert.equal(hub.state().dailies.find((slip) => slip.day === '2026-12-18').bookAttempts, 1);
+});
+
+test('a new desk map asks only the missing mapped desks and keeps the codes already stored', async () => {
+  const legs = Array.from({ length: 6 }, (_, index) => weekLeg(index + 1, '2026-12-16', '1up-home'));
+  const week = {
+    id: '1up-1',
+    marketId: '1up',
+    marketName: '1UP',
+    legCount: legs.length,
+    totalOdds: 4,
+    legs: legs.map(({ kickMs, interest, league, country, ...leg }) => leg),
+    bookingLegs: legs,
+    books: [
+      { desk: 'sportybet', code: 'WEEKSB', link: 'https://www.sportybet.com/gh/?shareCode=WEEKSB' },
+      { desk: 'footballcom', code: 'WEEKFB', link: 'https://www.football.com/gh/?shareCode=WEEKFB' },
+    ],
+  };
+  const daily = {
+    id: 'daily-2026-12-16-1up-1',
+    day: '2026-12-16',
+    marketId: '1up',
+    marketName: '1UP',
+    legCount: 6,
+    totalOdds: 4,
+    legs: week.legs,
+    bookingLegs: legs,
+    bookAttempts: 4,
+    books: [
+      { desk: 'sportybet', code: 'DAYSB1', link: 'https://www.sportybet.com/gh/?shareCode=DAYSB1' },
+      { desk: 'footballcom', code: 'DAYFB1', link: 'https://www.football.com/gh/?shareCode=DAYFB1' },
+      { desk: 'betika', code: 'DAYBT1', link: 'https://betika.com/en-gh/share/DAYBT1' },
+    ],
+  };
+  const dir = mkdtempSync(join(tmpdir(), 'codehub-fresh-map-'));
+  writeFileSync(join(dir, 'code-hub.json'), JSON.stringify({
+    day: '2026-12-16',
+    error: '',
+    attempts: 4,
+    dailyAttempts: 4,
+    lastTry: NOW,
+    slips: [week],
+    masters: [{ index: 1, label: 'Master 1', full: false, slipIds: ['1up-1'] }],
+    dailies: [daily],
+  }));
+  const asked = [];
+  let clock = NOW + 11 * 60 * 1000;
+  const hub = createCodeHub({
+    dir,
+    now: () => clock,
+    gapMs: 0,
+    catalogue: () => [{ eventId: 'sr:match:1' }],
+    request: async () => { throw new Error('the feed must not be read again'); },
+    book: async (bookedLegs, desks) => {
+      asked.push(desks);
+      assert.equal(bookedLegs.length, 6);
+      return {
+        msport: { parts: [{ code: 'FRESHMS', legs: bookedLegs.length }] },
+        betpawa: { parts: [{ code: 'FRESHBP', legs: bookedLegs.length }] },
+      };
+    },
+  });
+  await hub.tick();
+  assert.deepEqual(asked[0], ['msport', 'betpawa']);
+  assert.deepEqual(asked[1], ['msport', 'betpawa']);
+  const view = hub.view();
+  const weekBooks = view.markets[0].slips[0].books;
+  assert.equal(weekBooks.find((row) => row.desk === 'sportybet').code, 'WEEKSB');
+  assert.equal(weekBooks.find((row) => row.desk === 'footballcom').code, 'WEEKFB');
+  assert.equal(weekBooks.find((row) => row.desk === 'msport').code, 'FRESHMS');
+  assert.equal(weekBooks.find((row) => row.desk === 'betpawa').code, 'FRESHBP');
+  const dayBooks = view.dailies[0].slips[0].books;
+  assert.equal(dayBooks.find((row) => row.desk === 'sportybet').code, 'DAYSB1');
+  assert.equal(dayBooks.find((row) => row.desk === 'betika').code, 'DAYBT1');
+  assert.equal(dayBooks.find((row) => row.desk === 'betpawa').code, 'FRESHBP');
+  asked.length = 0;
+  clock += 11 * 60 * 1000;
+  await hub.tick();
+  assert.equal(asked.length, 0);
 });

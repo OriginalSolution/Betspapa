@@ -41,13 +41,27 @@ const BP_MARKETS = {
   // 2nd half total. betPawa market type 4976, same quarter-goal handicap as the other totals (0.5 → 2).
   90: ['4976', 't', { 12: 'Over', 13: 'Under' }],
   166: ['1096783', 't', { 12: 'Over', 13: 'Under' }],
+  // Confirmed on betPawa Ghana v4/events (17 Dec 2026, event 39867504):
+  // 28000810 "1X2 1UP - FT" and 28000850 "1X2 2UP - FT" name the prices 1, X, 2.
+  // 80000 "Double Chance 1UP - FT" names 1X, X2, 12. Sporty away is outcome 3; betPawa names it 2.
+  60200: ['28000810', null, { 1: '1', 3: '2' }],
+  60100: ['28000850', null, { 1: '1', 3: '2' }],
+  60110: ['80000', null, { 9: '1X', 11: 'X2' }],
 };
-// SportyBet 1UP (60200, 60110) and 2UP (60100) are not in this map.
-// betPawa uses its own market-type ids. A leg on those Sporty ids is reported
-// as "betPawa does not list this market" until a real betPawa type id is known.
+
+/**
+ * MSport Ghana match detail (17 Dec 2026, sr:match:72221498) lists its own ids.
+ * 5000002 "1x2 - 1UP": Home 500000201, Away 500000203.
+ * 5000001 "1x2 - 2UP": Home 500000101, Away 500000103.
+ * That payload has no double-chance 1UP market, so 60110 is not translated.
+ */
+const MSPORT_EARLY = {
+  60200: { marketId: '5000002', outcomes: { 1: '500000201', 3: '500000203' } },
+  60100: { marketId: '5000001', outcomes: { 1: '500000101', 3: '500000103' } },
+};
 
 /** Bump when a desk map changes, so slips that already used their hourly retries are asked again. */
-export const BOOKING_MAP_VERSION = 3;
+export const BOOKING_MAP_VERSION = 4;
 
 /**
  * betPawa lookups are cached for a while, never for the life of the process.
@@ -271,6 +285,14 @@ async function footballTry(legs, request, opts = {}) {
   };
 }
 
+function toMsportLeg(leg) {
+  const mapped = MSPORT_EARLY[String(leg.marketId || '')];
+  if (!mapped) return leg;
+  const outcomeId = mapped.outcomes[String(leg.outcomeId || '')];
+  if (!outcomeId) return null;
+  return { ...leg, marketId: mapped.marketId, outcomeId };
+}
+
 function msportSelection(leg) {
   return {
     eventId: leg.eventId,
@@ -282,12 +304,19 @@ function msportSelection(leg) {
 
 async function msportTry(legs, request) {
   const headers = { operid: '3' };
-  const probed = await pool(legs, 5, async (leg) => {
+  const dropped = [];
+  const ready = [];
+  for (const leg of legs) {
+    const next = toMsportLeg(leg);
+    if (!next) dropped.push(drop(leg, 'MSport does not list this market.'));
+    else ready.push(next);
+  }
+  const probed = await pool(ready, 5, async (leg) => {
     if (!leg.marketId || !leg.outcomeId) return null;
     const body = await request('POST', MSPORT_SHARE, { body: { selections: [msportSelection(leg)] }, headers });
     return body?.bizCode === 10000 ? leg : null;
   });
-  const dropped = legs.filter((leg, index) => !probed[index]).map((leg) => drop(leg, 'Not open on MSport (closed, started or suspended).'));
+  dropped.push(...ready.filter((leg, index) => !probed[index]).map((leg) => drop(leg, 'Not open on MSport (closed, started or suspended).')));
   let open = probed.filter(Boolean);
   for (let round = 0; round < 2 && open.length; round += 1) {
     const booked = await request('POST', MSPORT_SHARE, { body: { selections: open.map(msportSelection) }, headers });
@@ -467,6 +496,17 @@ export const BETPAWA_NO_EVENT = 'betPawa does not list this match.';
 export const BETPAWA_NO_MARKET = 'betPawa does not list this market for this match.';
 export const BETPAWA_CLOSED = 'Not open on betPawa.';
 
+/** Live rows put the line on price.handicap and row.specifier.total ("1.5"). Older rows used quarter-goals on row.handicap (0.5 → 2). */
+function betpawaLine(row, price, line) {
+  const same = (value) => {
+    const number = Number(value);
+    return Number.isFinite(number) && Math.abs(number - line) < 0.001;
+  };
+  if (same(price?.handicap) || same(row?.specifier?.total) || same(row?.handicap)) return true;
+  const quarters = Number(row?.handicap);
+  return Number.isFinite(quarters) && quarters === Math.round(line * 4);
+}
+
 /** [priceId, odds] when betPawa sells the leg, otherwise { reason }. */
 async function betpawaPrice(leg, request) {
   const market = BP_MARKETS[String(leg.marketId)];
@@ -480,19 +520,19 @@ async function betpawaPrice(leg, request) {
   }
   if (!full || !Array.isArray(full.markets)) return { reason: BETPAWA_CLOSED };
   const wanted = market[2][String(leg.outcomeId)];
-  let handicap = null;
+  let line = null;
   if (market[1]) {
-    const line = /total=([\d.]+)/.exec(leg.specifier || '');
-    if (!line) return { reason: BETPAWA_NO_MARKET };
-    handicap = Math.round(Number(line[1]) * 4);
+    const found = /total=([\d.]+)/.exec(leg.specifier || '');
+    line = found ? Number(found[1]) : NaN;
+    if (!Number.isFinite(line)) return { reason: BETPAWA_NO_MARKET };
   }
   let listed = false;
   for (const rowMarket of full.markets) {
     if (String(rowMarket.marketType?.id) !== market[0]) continue;
     listed = true;
     for (const row of rowMarket.row || []) {
-      if (handicap != null && Number(row.handicap) !== handicap) continue;
       for (const price of row.prices || []) {
+        if (line != null && !betpawaLine(row, price, line)) continue;
         if (price.name === wanted && !price.suspended && Number(price.odds) > 1) return [price.id, Number(price.odds)];
       }
     }

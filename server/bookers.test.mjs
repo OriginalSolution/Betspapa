@@ -9,6 +9,7 @@ test('maps price markets onto the Betradar ids the share route expects', () => {
     { marketId: over.marketId, outcomeId: over.outcomeId, specifier: over.specifier },
     { marketId: '18', outcomeId: '12', specifier: 'total=1.5' },
   );
+  assert.equal(toSelection({ eventId: 'sr:match:1', market: 'home', odds: 1.4, home: 'Qadsia SC', away: 'Al Sahel' }).match, 'Qadsia SC vs Al Sahel');
   assert.equal(toSelection({ eventId: 'sr:match:1', market: 'home', odds: 1.4 }).outcomeId, '1');
   assert.equal(toSelection({ eventId: 'sr:match:1', market: 'btts', odds: 1.5 }).outcomeId, '74');
   assert.equal(toSelection({ eventId: 'sr:match:1', market: 'btts-no', odds: 1.5 }).outcomeId, '76');
@@ -252,6 +253,72 @@ test('a slow price scan does not hold up Book + track', async () => {
   assert.ok(Date.now() - started < 1000);
   assert.equal(result.sportybet.parts[0].code, 'FAST');
   resetBookerCache();
+});
+
+test('betPawa reads the total line from the price and books 1UP on the listed type', async () => {
+  resetBookerCache();
+  const posts = [];
+  const searches = [];
+  const request = async (method, url, opts = {}) => {
+    if (url.includes('pcUpcomingEvents')) return {};
+    if (url.includes('v3/search')) {
+      searches.push(decodeURIComponent(url.split('name=')[1] || ''));
+      if (url.includes('Qadsia') || url.includes('Alpha')) return { events: [{ id: 'E1', widgets: [{ type: 'SPORTRADAR', id: '9' }] }] };
+      return { events: [] };
+    }
+    if (url.includes('v4/events/E1')) {
+      return {
+        markets: [
+          { marketType: { id: '3743' }, row: [{ prices: [{ id: 'HOME', name: '1', odds: 1.3 }] }] },
+          { marketType: { id: '5000' }, row: [{ specifier: { total: '1.5' }, prices: [{ id: 'OVER15', name: 'Over', handicap: '1.5', odds: 1.25 }] }, { specifier: { total: '2.5' }, prices: [{ id: 'OVER25', name: 'Over', handicap: '2.5', odds: 1.7 }] }] },
+          { marketType: { id: '5006' }, row: [{ specifier: { total: '0.5' }, prices: [{ id: 'SCORE', name: 'Over', handicap: '0.5', odds: 1.22 }] }] },
+          { marketType: { id: '28000810' }, row: [{ prices: [{ id: 'ONEUP', name: '1', odds: 1.28 }, { id: 'DRAW', name: 'X', odds: 4 }] }] },
+          { marketType: { id: '28000850' }, row: [{ prices: [{ id: 'TWOUP', name: '2', odds: 1.4 }] }] },
+          { marketType: { id: '80000' }, row: [{ prices: [{ id: 'DC1', name: '1X', odds: 1.22 }] }] },
+        ],
+      };
+    }
+    if (method === 'POST' && url.includes('booking-number')) {
+      posts.push(opts.body.selections.selections[0].selections);
+      return { code: 'PAWALINE' };
+    }
+    if (url.includes('booking-number')) return { items: [{ selections: [{}] }] };
+    return {};
+  };
+  const over = await bookAll([{ eventId: 'sr:match:9', market: 'over15', odds: 1.25, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  assert.equal(over.betpawa.parts[0].code, 'PAWALINE');
+  assert.deepEqual(posts.at(-1), ['OVER15']);
+  const score = await bookAll([{ eventId: 'sr:match:9', market: 'home-score', odds: 1.22, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  assert.deepEqual(posts.at(-1), ['SCORE']);
+  const one = await bookAll([{ eventId: 'sr:match:9', market: '1up-home', odds: 1.28, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  assert.deepEqual(posts.at(-1), ['ONEUP']);
+  const two = await bookAll([{ eventId: 'sr:match:9', market: '2up-away', odds: 1.4, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  assert.deepEqual(posts.at(-1), ['TWOUP']);
+  const dc = await bookAll([{ eventId: 'sr:match:9', market: 'dc1up-1x', odds: 1.22, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  assert.deepEqual(posts.at(-1), ['DC1']);
+  resetBookerCache();
+  const named = await bookAll([{ eventId: 'sr:match:9', market: 'home', odds: 1.3, home: 'Qadsia SC', away: 'Al Sahel' }], request, undefined, ['betpawa']);
+  assert.equal(named.betpawa.parts[0].code, 'PAWALINE');
+  assert.ok(searches.some((term) => term.includes('Qadsia')));
+});
+
+test('MSport books 1UP and 2UP on its own market ids', async () => {
+  resetBookerCache();
+  const sent = [];
+  const request = async (method, url, opts = {}) => {
+    if (url.includes('pcUpcomingEvents')) return {};
+    if (method === 'POST' && url.includes('msport.com')) {
+      sent.push(opts.body.selections);
+      return { bizCode: 10000, data: { shareCode: 'MS1UP1' } };
+    }
+    if (method === 'GET' && url.includes('msport.com')) return { data: { bettableBetSlip: [] } };
+    return {};
+  };
+  const one = await bookAll([{ eventId: 'sr:match:9', market: '1up-home', odds: 1.28, match: 'Alpha vs Beta' }], request, undefined, ['msport']);
+  assert.equal(one.msport.parts[0].code, 'MS1UP1');
+  assert.deepEqual(sent[0], [{ eventId: 'sr:match:9', marketId: '5000002', specifier: '', outcomeId: '500000201' }]);
+  const two = await bookAll([{ eventId: 'sr:match:9', market: '2up-away', odds: 1.4, match: 'Alpha vs Beta' }], request, undefined, ['msport']);
+  assert.deepEqual(sent.at(-1), [{ eventId: 'sr:match:9', marketId: '5000001', specifier: '', outcomeId: '500000103' }]);
 });
 
 test('ignoreRange no longer books a price that is outside the published band', async () => {

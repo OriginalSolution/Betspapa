@@ -57,6 +57,16 @@ export const SELECTIONS = {
 
 const EVENT_ID = /^sr:match:\d+$/;
 
+/** Code Hub stores home and away and leaves match empty. betPawa searches by that name. */
+export function fixtureName(leg) {
+  const named = String(leg?.match || '').replace(/\s+/g, ' ').trim();
+  if (named) return named.slice(0, 80);
+  const home = String(leg?.home || '').trim();
+  const away = String(leg?.away || '').trim();
+  const built = home && away ? `${home} vs ${away}` : home || away;
+  return built.replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
 export function toSelection(leg) {
   if (!leg || !EVENT_ID.test(String(leg.eventId || ''))) return null;
   const mapped = SELECTIONS[leg.market] || (leg.marketId && leg.outcomeId ? {
@@ -66,7 +76,7 @@ export function toSelection(leg) {
   } : null);
   if (!mapped) return null;
   const odds = Number(leg.odds);
-  const match = String(leg.match || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const match = fixtureName(leg);
   return {
     eventId: String(leg.eventId),
     marketId: mapped.marketId,
