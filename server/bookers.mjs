@@ -42,6 +42,9 @@ const BP_MARKETS = {
   90: ['4976', 't', { 12: 'Over', 13: 'Under' }],
   166: ['1096783', 't', { 12: 'Over', 13: 'Under' }],
 };
+// SportyBet 1UP (60200, 60110) and 2UP (60100) are not in this map.
+// betPawa uses its own market-type ids. A leg on those Sporty ids is reported
+// as "betPawa does not list this market" until a real betPawa type id is known.
 
 /** Bump when a desk map changes, so slips that already used their hourly retries are asked again. */
 export const BOOKING_MAP_VERSION = 3;
