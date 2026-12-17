@@ -18,6 +18,7 @@ import { hasDuplicateEvents, packCleanParts, MIN_SLIP_LEGS, CODES_PART } from '.
 import { MASTER_MARKET_FAMILIES, familyOfMarket } from './masterSlips.mjs';
 import { teamUid } from './occurrence.mjs';
 import { isLowerLeagueException } from './standingsFilter.mjs';
+import { BOOKING_MAP_VERSION } from './bookers.mjs';
 
 export const CODE_HUB_LABEL = 'Code Hub';
 /** Desks the rest of Betspapa books. A desk is shown only when it returns a real code. */
@@ -111,6 +112,7 @@ function legFromDetail(detail) {
     away,
     kickMs,
     kickoff: new Date(kickMs).toISOString(),
+    match: `${home} vs ${away}`,
     label: marketLabel(detail.marketId, desc, side, specifier) || family.name,
     league: '',
     country: '',
@@ -343,6 +345,7 @@ export function dailySlipsFromWeekSlips(weekSlips, { weekDays } = {}) {
       slip.id = `daily-${day}-${family.id}-${index + 1}`;
       slip.day = day;
       slip.bookAttempts = 0;
+      slip.bookMapVersion = BOOKING_MAP_VERSION;
       slip.legs = slip.legs.map((leg, legIndex) => (
         group[legIndex]?.lowerLeague ? { ...leg, lowerLeague: true } : leg
       ));
@@ -355,6 +358,25 @@ export function dailySlipsFromWeekSlips(weekSlips, { weekDays } = {}) {
 function attemptCount(slip, prior = 0) {
   const stored = Number(slip?.bookAttempts);
   return Number.isFinite(stored) && stored >= 0 ? stored : prior;
+}
+
+/** Desks whose map changed in this version. A slip that already used its 4 asks is asked again for these desks only. */
+const FRESH_DESKS = new Set(['msport', 'betpawa']);
+
+function attemptsUsed(slip, desk, state) {
+  const version = Number(slip?.bookMapVersion || state?.bookMapVersion || 1);
+  const counts = slip?.deskAttempts;
+  if (version === BOOKING_MAP_VERSION && counts && Number.isFinite(Number(counts[desk]))) return Number(counts[desk]);
+  if (FRESH_DESKS.has(desk) && version !== BOOKING_MAP_VERSION) return 0;
+  if (slip?.day) return attemptCount(slip, state?.dailyAttempts || 0);
+  const globalAttempts = Number(state?.attempts);
+  if (Number.isFinite(globalAttempts) && globalAttempts > 0) return globalAttempts;
+  return attemptCount(slip, 0);
+}
+
+function desksToAsk(slip, state) {
+  const have = bookedDesks(slip);
+  return CODE_HUB_DESKS.filter((desk) => !have.has(desk) && attemptsUsed(slip, desk, state) < DAILY_ATTEMPTS);
 }
 
 /**
@@ -466,11 +488,6 @@ function bookedDesks(slip) {
   return new Set((slip?.books || []).filter((row) => realBookingCode(row?.code)).map((row) => row.desk));
 }
 
-function slipNeedsBook(slip) {
-  const have = bookedDesks(slip);
-  return CODE_HUB_DESKS.some((desk) => !have.has(desk));
-}
-
 function deskMissReason(book) {
   const error = String(book?.error || '').trim();
   if (error && error !== 'No open selections on this bookmaker.') return error;
@@ -478,19 +495,23 @@ function deskMissReason(book) {
   return reasons.slice(0, 3).join('; ') || error || 'no code';
 }
 
-async function bookSlip(slip, book, gap, log = () => {}) {
+async function bookSlip(slip, book, gap, log = () => {}, state = null) {
   const kept = (slip.books || []).filter((row) => realBookingCode(row?.code));
-  const missing = CODE_HUB_DESKS.filter((desk) => !bookedDesks(slip).has(desk));
+  const missing = desksToAsk(slip, state);
   if (!missing.length || typeof book !== 'function' || !slip.bookingLegs?.length) return { ...slip, books: kept };
   const books = await book(slip.bookingLegs, missing);
   const next = [...kept];
+  const deskAttempts = { ...(slip.deskAttempts || {}) };
   for (const desk of missing) {
     const got = codesFromDesk(desk, books?.[desk]);
-    if (!got.length) log(`[code-hub] ${slip.id} ${desk}: ${deskMissReason(books?.[desk])}`);
+    if (!got.length) {
+      log(`[code-hub] ${slip.id} ${desk}: ${deskMissReason(books?.[desk])}`);
+      deskAttempts[desk] = attemptsUsed(slip, desk, state) + 1;
+    }
     next.push(...got);
   }
   if (gap) await gap();
-  return { ...slip, books: next };
+  return { ...slip, books: next, deskAttempts, bookMapVersion: BOOKING_MAP_VERSION };
 }
 
 function bookingSource(slip, leg) {
@@ -764,11 +785,11 @@ export function createCodeHub({
   async function fillDailies(clock, planned) {
     const next = [];
     for (const slip of planned) {
-      if (!slipNeedsBook(slip) || attemptCount(slip, 0) >= DAILY_ATTEMPTS) {
+      if (!desksToAsk(slip, state).length) {
         next.push(slip);
         continue;
       }
-      const booked = await bookSlip(slip, book === false ? null : book, () => pause(), log);
+      const booked = await bookSlip(slip, book === false ? null : book, () => pause(), log, state);
       next.push({ ...booked, day: slip.day, bookAttempts: attemptCount(slip, 0) + 1 });
     }
     save({
@@ -782,11 +803,11 @@ export function createCodeHub({
   async function rebook(clock) {
     const slips = [];
     for (const slip of state.slips || []) {
-      if (!slipNeedsBook(slip)) {
+      if (!desksToAsk(slip, state).length) {
         slips.push(slip);
         continue;
       }
-      slips.push(await bookSlip(slip, book === false ? null : book, () => pause(), log));
+      slips.push(await bookSlip(slip, book === false ? null : book, () => pause(), log, state));
     }
     save({
       ...state,
@@ -803,21 +824,21 @@ export function createCodeHub({
     const today = gmtDay(clock);
     const ready = (catalogue() || []).length > 0 || clock - started >= CATALOGUE_WAIT_MS;
     if (state.day === today && !state.error) {
-      const weekMissing = (state.slips || []).some((slip) => slipNeedsBook(slip));
+      const weekAsk = (state.slips || []).some((slip) => desksToAsk(slip, state).length > 0);
       const planned = ensureDailySlips(state.slips, state.dailies, {
         weekDays: gmtWeekDays(today),
         priorAttempts: state.dailyAttempts || 0,
       });
       const dailyIds = (list) => (list || []).map((slip) => `${slip.id}:${slip.day || ''}`).sort().join('|');
       const dailyShapeChanged = dailyIds(planned) !== dailyIds(state.dailies);
-      const dailyNeedsBook = planned.some((slip) => slipNeedsBook(slip) && attemptCount(slip, 0) < DAILY_ATTEMPTS);
-      if (!weekMissing && !dailyNeedsBook && !dailyShapeChanged) return state;
+      const dailyNeedsBook = planned.some((slip) => desksToAsk(slip, state).length > 0);
+      if (!weekAsk && !dailyNeedsBook && !dailyShapeChanged) return state;
       if (typeof book !== 'function') {
         if (dailyShapeChanged) save({ ...state, dailies: planned });
         return state;
       }
       const due = clock - (state.lastTry || 0) >= RETRY_GAP_MS;
-      const weekRetry = weekMissing && (state.attempts || 0) < 4 && due;
+      const weekRetry = weekAsk && due;
       const dailyRetry = (dailyNeedsBook || dailyShapeChanged) && due;
       if (!weekRetry && !dailyRetry) {
         if (dailyShapeChanged) save({ ...state, dailies: planned });
