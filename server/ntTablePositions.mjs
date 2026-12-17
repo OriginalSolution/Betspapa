@@ -29,6 +29,25 @@ export function readTablePositions(dataDir) {
 }
 
 let memo = { file: '', mtime: -1, map: new Map() };
+/** Season tables and fixtures, reused across booking passes so a new batch does not refetch leagues already read. Failures are not kept. */
+const seasonMemo = new Map();
+const SEASON_MEMO_MS = 30 * 60 * 1000;
+
+function rememberedSeason(sid, get) {
+  const now = Date.now();
+  const hit = seasonMemo.get(sid);
+  if (hit && now - hit.at < SEASON_MEMO_MS) return hit.promise;
+  const promise = (async () => {
+    const [tables, fixtures] = await Promise.all([get('stats_season_tables/' + sid), get('stats_season_fixtures2/' + sid + '/1')]);
+    if (!tables || !fixtures) {
+      if (seasonMemo.get(sid)?.promise === promise) seasonMemo.delete(sid);
+      return null;
+    }
+    return { tables: reduceTables(tables), matches: finishedMatches(fixtures), checks: new Map() };
+  })();
+  seasonMemo.set(sid, { at: now, promise });
+  return promise;
+}
 /** Cached read for the selection path (re-reads only when the file changed). */
 export function tablePositionsCached(dataDir) {
   const file = join(dataDir, FILE);
@@ -41,9 +60,9 @@ export function tablePositionsCached(dataDir) {
 
 /**
  * Computes positions for the given events (eventId list) whose row is missing, errored, or older than maxAgeMs while the match
- * has not kicked off yet. Season data is fetched once per season per call.
+ * has not kicked off yet. Season tables and fixtures are remembered for 30 minutes, so a later batch does not fetch the same league again.
  */
-export async function refreshTablePositions({ dataDir, eventIds, socks = DEFAULT_TABLE_SOCKS, maxAgeMs = 3 * 3600_000, concurrency = 6, now = () => Date.now(), log = () => {}, fetchJson = curlJson }) {
+export async function refreshTablePositions({ dataDir, eventIds, socks = DEFAULT_TABLE_SOCKS, maxAgeMs = 3 * 3600_000, concurrency = 6, now = () => Date.now(), log = () => {}, fetchJson = curlJson, label = 'nerdytips' }) {
   mkdirSync(join(dataDir, 'learn'), { recursive: true });
   const have = readTablePositions(dataDir);
   const t = now();
@@ -60,17 +79,7 @@ export async function refreshTablePositions({ dataDir, eventIds, socks = DEFAULT
     if (!body && socks) body = await fetchJson(GISMO + path, '');
     return body;
   };
-  const seasons = new Map();
-  const season = (sid) => {
-    if (!seasons.has(sid)) {
-      seasons.set(sid, (async () => {
-        const [tables, fixtures] = await Promise.all([get('stats_season_tables/' + sid), get('stats_season_fixtures2/' + sid + '/1')]);
-        if (!tables || !fixtures) return null;
-        return { tables: reduceTables(tables), matches: finishedMatches(fixtures), checks: new Map() };
-      })());
-    }
-    return seasons.get(sid);
-  };
+  const season = (sid) => rememberedSeason(sid, get);
   const summary = { asked: todo.length, ok: 0, early: 0, unverified: 0, noTable: 0, error: 0 };
   let cursor = 0;
   const file = join(dataDir, FILE);
@@ -106,6 +115,6 @@ export async function refreshTablePositions({ dataDir, eventIds, socks = DEFAULT
     }
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, todo.length) }, worker));
-  if (todo.length) log(`[codes] nerdytips table positions: ${JSON.stringify(summary)}`);
+  if (todo.length) log(`[codes] ${label} table positions: ${JSON.stringify(summary)}`);
   return summary;
 }

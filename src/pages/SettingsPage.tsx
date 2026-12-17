@@ -625,6 +625,7 @@ const BANKER = [
   { id: 'sure100', label: '100-odds Sure' },
   { id: 'ultimate', label: 'Ultimate' },
   { id: 'oneup', label: '1UP early' },
+  { id: 'tablepedigree', label: 'Table Pedigree' },
 ];
 
 const MASTER_ALERTS = [

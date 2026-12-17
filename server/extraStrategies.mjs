@@ -9,6 +9,7 @@ import { packCleanParts, slipHasStarted, MIN_SLIP_RULE } from './packSlips.mjs';
 import { priceInRange, strictInRange, rangeReason } from './oddsRange.mjs';
 import { marketBackedSide } from './lastFiveFilter.mjs';
 import { ONE_UP_FROM, ONE_UP_MAX_EXCL, isOneUpMarket, lostTooMany, oneUpBandText, oneUpPriceOk } from './oneUp.mjs';
+import { TABLE_PEDIGREE, TABLE_PEDIGREE_ID, tablePedigreeDecision, tablePedigreeSkipReason } from './tablePedigree.mjs';
 import { SCORE_MIN, scoreTip, scoredMarket } from './ntScore.mjs';
 import { teamUid } from './occurrence.mjs';
 import { isDc12 } from './dc12.mjs';
@@ -23,6 +24,8 @@ import { sideAllowed } from './strongerSide.mjs';
 import { LADDER_FIRST, LADDER_MAX, LADDER_STEP } from './nerdyLadder.mjs';
 import { SURE_STRATEGIES, sureRules } from './sureStrategies.mjs';
 import { NT_KICK_MARGIN_MS, NT_O25_MIN_ODDS, NT_O25_MAX_ODDS, NT_O25_MIN_SOT, NT_O25_MIN_BTTS, NT_MIN_VENUE_GAMES, NT_MAX_LEGS } from './nerdyTips.mjs';
+
+export { TABLE_PEDIGREE };
 
 export const EXTRA_PART = 50;
 export const SAFETY_SIZE = 10;
@@ -101,6 +104,7 @@ export const EXTRA_STRATEGIES = [
   { id: 'sure80', code: 'S35', name: '80% Sure', week: false },
   { id: 'sure100', code: 'S36', name: '100-odds Sure', week: false },
   { id: 'oneup', code: 'S53', name: '1UP early', week: false },
+  TABLE_PEDIGREE,
 ];
 
 export const EXTRA_BY_ID = new Map(EXTRA_STRATEGIES.map((row) => [row.id, row]));
@@ -135,6 +139,7 @@ export const SHIPPED_EXTRA = [
   { id: 'sure80', code: 'S35', name: '80% Sure', week: false },
   { id: 'sure100', code: 'S36', name: '100-odds Sure', week: false },
   { id: 'oneup', code: 'S53', name: '1UP early', week: false },
+  TABLE_PEDIGREE,
 ];
 export const SHIPPED_EXTRA_IDS = SHIPPED_EXTRA.map((row) => row.id);
 export const SAFETY_PARENTS = ['fortress', 'lategoals', 'youth'];
@@ -1977,6 +1982,32 @@ export function pickOneUp(event, indexes, _cutMs, priceOf) {
   return pick;
 }
 
+function pedigreePrice(event, priceOf) {
+  return (market) => priceOn(event, market, priceOf);
+}
+
+/** One Table Pedigree leg per match. The caller has already applied the standing clash list and the senior-side filter. */
+export function pickTablePedigree(event, _indexes, _cutMs, priceOf) {
+  const decision = tablePedigreeDecision(event, pedigreePrice(event, priceOf));
+  if (!decision.ok) return null;
+  const pick = pickShape(event, decision.market, {
+    strategy: TABLE_PEDIGREE_ID,
+    confidence: 0.74,
+    reason: decision.reason,
+  });
+  pick.odds = decision.odds;
+  pick.hpos = decision.hpos;
+  pick.apos = decision.apos;
+  pick.hposS = decision.hposS;
+  pick.aposS = decision.aposS;
+  pick.tableN = decision.tableN;
+  pick.gap = decision.gap;
+  pick.gpH = decision.gpH;
+  pick.gpA = decision.gpA;
+  pick.tableSource = 'live';
+  return pick;
+}
+
 /**
  * NerdyTips 50 (S28). Books NerdyTips' own best tip for the match, never another
  * market. A win or double chance is booked as 1UP. `options.nerdy.tips` maps
@@ -2340,6 +2371,7 @@ const PICKERS = {
   handicap: pickHandicapBalance,
   nerdytips: pickNerdyTips,
   oneup: pickOneUp,
+  [TABLE_PEDIGREE_ID]: pickTablePedigree,
 };
 
 export function eligibleEvent(event, strategy, { now = 0 } = {}) {
@@ -2409,7 +2441,10 @@ export function pickStrategy(strategy, events, indexes, { now = 0, requireOdds =
       continue;
     }
     if (!pick) {
-      if (keepSkipped) skipped.push({ event, reason: 'did not fit' });
+      if (keepSkipped) {
+        const why = strategy === TABLE_PEDIGREE_ID ? tablePedigreeSkipReason(event, pedigreePrice(event, priceOf)) : '';
+        skipped.push({ event, reason: why || 'did not fit' });
+      }
       continue;
     }
     if (typeof priceOf === 'function') pick.odds = priceOf(event, pick.market) || 0;
@@ -2760,6 +2795,18 @@ export function rulesForExtra(id) {
       form,
       minSlip,
       'Women’s & youth: only women’s, youth, reserve or academy fixtures that SportyBet Ghana prices, never virtual or SRL. The league’s over / BTTS / to-score market must have hit at least 80% over 16 earlier games, and both sides must fit.',
+      pack,
+    ];
+  }
+  if (id === TABLE_PEDIGREE_ID) {
+    return [
+      standing,
+      form,
+      minSlip,
+      'Table Pedigree backs the side that leads by at least 5 places on a verified league table of 8 or more teams. Both clubs must have played at least 5 league games. The lead must also show on the split table: when the home side leads, its home-only place is higher than the away side’s away-only place, and the other way when the away side leads. Places are the match-day Sportradar table (overall, home-only and away-only).',
+      'Home leader: Home win when the price is 1.20–1.30. If the home win is above 1.30 and DC 1X is 1.20–1.30, DC 1X is booked. Otherwise the match is skipped. Draw no bet is not used: in this band it lost money.',
+      'Away leader: only when that side is in the top 3 overall, or the home side is in the bottom 3. DC X2 is booked when it is 1.20–1.30. Away win and away draw no bet are never booked. Double chance 12 is never booked.',
+      'Women’s, youth, reserve and SRL matches are left out. Cup ties are left out. Top-5 v top-5 and bottom-3 v bottom-3 are left out. The leg reason names the overall places, the split places and the gap.',
       pack,
     ];
   }

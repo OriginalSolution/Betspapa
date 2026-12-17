@@ -80,7 +80,8 @@ import { filterCodesLegs } from './codesFilters.mjs';
 import { guardPublishedLegs, inspectSlip } from './slipValidator.mjs';
 import { rangeReason } from './oddsRange.mjs';
 import { attachTableSides } from './tableSides.mjs';
-import { refreshTablePositions } from './ntTablePositions.mjs';
+import { refreshTablePositions, tablePositionsCached } from './ntTablePositions.mjs';
+import { PEDIGREE_REFRESH_BATCH, TABLE_PEDIGREE_ID, TABLE_PEDIGREE_NAME, pedigreeRefreshIds, stampPedigreePositions } from './tablePedigree.mjs';
 import { NT_TABLE_RULES_DAY, ntTableRulesActive } from './ntRules.mjs';
 import { hasLeagueTable, isLowerLeagueException } from './standingsFilter.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
@@ -271,6 +272,7 @@ function publicLeg(leg, crestFor) {
     label: leg.label,
     hpos: leg.hpos || null,
     apos: leg.apos || null,
+    ...(leg.hposS > 0 ? { hposS: leg.hposS, aposS: leg.aposS, gap: leg.gap } : {}),
     tableN: leg.tableN || null,
     tableSource: leg.tableSource || '',
     odds: leg.odds,
@@ -1397,6 +1399,7 @@ export function createBanker(options = {}) {
         market: source.market || source.grade || leg.market || '',
         hpos: source.hpos ?? leg.hpos ?? null,
         apos: source.apos ?? leg.apos ?? null,
+        ...(source.hposS > 0 ? { hposS: source.hposS, aposS: source.aposS, gap: source.gap } : {}),
         tableN: source.tableN ?? leg.tableN ?? null,
         tableSource: source.tableSource || leg.tableSource || '',
         tournament: source.tournament || leg.tournament || '',
@@ -1827,6 +1830,7 @@ export function createBanker(options = {}) {
       open: true,
       hpos: leg.hpos || null,
       apos: leg.apos || null,
+      ...(leg.hposS > 0 ? { hposS: leg.hposS, aposS: leg.aposS, gap: leg.gap } : {}),
       tableN: leg.tableN || null,
       tableSource: leg.tableSource || '',
       ...(leg.highRisk === true ? { highRisk: true } : {}),
@@ -2413,7 +2417,7 @@ export function createBanker(options = {}) {
     for (const row of SHIPPED_EXTRA) {
       // ntOnly: re-run only the NerdyTips family (NerdyTips 50 books Asc/Desc/Conf, Best, by-market, Combos, Ladder and Treble in its own pass).
       if (opts.ntOnly && row.id !== NT_STRATEGY) continue;
-      if (row.id === 'safety' || row.id === LADDER_STRATEGY || row.id === TREBLE_STRATEGY || row.id === NT_COMBO_STRATEGY || row.id === NT_BEST_STRATEGY || NT_MARKET_IDS.includes(row.id) || NT_CAPPED_STRATEGIES.includes(row.id) || SURE_STRATEGIES.includes(row.id)) continue;
+      if (row.id === 'safety' || row.id === TABLE_PEDIGREE_ID || row.id === LADDER_STRATEGY || row.id === TREBLE_STRATEGY || row.id === NT_COMBO_STRATEGY || row.id === NT_BEST_STRATEGY || NT_MARKET_IDS.includes(row.id) || NT_CAPPED_STRATEGIES.includes(row.id) || SURE_STRATEGIES.includes(row.id)) continue;
       let picked;
       let board = fixtures;
       if (row.id === NT_STRATEGY) {
@@ -2563,6 +2567,30 @@ export function createBanker(options = {}) {
     await ensureSureStrategies(id, fixtures, sureIndexes, clock, { ...opts, boxMatches });
     const safety = buildSafetySlip(combined);
     await bookPackedDaily('safety', id, safety, safety.length ? '' : 'no 90%+ legs from Fortress home, Late goals, or Women’s & youth', { ...opts, confirmEmpty: fixtures.length > 0 });
+    // After the other dailies, so a Sportradar table read cannot hold them up. Cached rows are not fetched again.
+    const dir = options.dir || process.env.ENGINE_DATA_DIR || '';
+    try {
+      const cached = tablePositionsCached(dir);
+      const ids = pedigreeRefreshIds(fixtures, cached, clock, PEDIGREE_REFRESH_BATCH);
+      if (ids.length) {
+        await refreshTablePositions({
+          dataDir: dir,
+          eventIds: ids,
+          socks: process.env.LEARN_SOCKS ?? undefined,
+          concurrency: 4,
+          label: 'table pedigree',
+          log: (line) => log.info?.(line),
+        });
+      }
+      const board = stampPedigreePositions(fixtures, tablePositionsCached(dir));
+      const picked = pickStrategy(TABLE_PEDIGREE_ID, board, indexes, {
+        now: clock, requireOdds: true, priceOf, keepSkipped: true,
+      });
+      logOnce(`[codes] tablepedigree ${id}: ${picked.picks.length} legs`);
+      await bookPackedDaily(TABLE_PEDIGREE_ID, id, picked.picks || [], extraSkipWhy(picked, TABLE_PEDIGREE_NAME), { ...opts, confirmEmpty: fixtures.length > 0 });
+    } catch (error) {
+      log.error?.(`[codes] tablepedigree: ${error instanceof Error ? error.message : error}`);
+    }
   }
 
 
