@@ -12,7 +12,7 @@
  *
  * Customer copy is the strategy name and the market label. The cuts live here.
  */
-import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
 import { isCupLeague, isSenior, tableClash } from './bankerFilters.mjs';
 import { leagueKeyOf } from './leagueStats.mjs';
 import { priceAllowed, freePriceOk } from './oddsRange.mjs';
@@ -337,7 +337,8 @@ function placeNumber(value) {
  */
 export function venueGoalsDecision(event, profile, priceOf) {
   if (!event) return fail('none');
-  if (isExcludedCountryMatch(event)) return fail('Vietnam');
+  const excluded = excludedCountryReason(event);
+  if (excluded) return fail(excluded);
   const league = leagueOf(event);
   if (!isSenior(event.country, league, event.home, event.away)) return fail('senior');
   if (isCupLeague(league)) return fail('cup');

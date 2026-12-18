@@ -34,7 +34,7 @@ import {
   U45_REGULAR_SCORED,
   WEEK_MAX_LEGS,
 } from './bankerConfig.mjs';
-import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
 import { dropReason, strongAway } from './bankerFilters.mjs';
 import { standingsVerdict } from './standingsFilter.mjs';
 
@@ -192,7 +192,8 @@ function underCap(picked, cap) {
 }
 
 export function pickLeg(strategy, candidate, config = {}) {
-  if (isExcludedCountryMatch(candidate)) return { drop: 'Vietnam' };
+  const excluded = excludedCountryReason(candidate);
+  if (excluded) return { drop: excluded };
   if (strategy === 'under45') return pickUnder45(candidate);
   if (strategy === 'under45plus') return pickUnder45(candidate, { min: U45_PLUS_MIN });
   const pool = poolDrop(candidate);
