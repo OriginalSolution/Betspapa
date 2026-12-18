@@ -9,6 +9,7 @@
  * Pure functions only: no network, no disk.
  */
 import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { SELECTIONS } from './selection.mjs';
 import { canon, dropReason } from './bankerFilters.mjs';
 
@@ -240,7 +241,7 @@ function favouriteSide(leg, catalogueEvent) {
 }
 
 /** Ultimate's own v1 rules for one leg. '' keeps it. */
-export function ruleDrop(leg, { now = Date.now(), catalogueEvent = null, cuts = null } = {}) {
+function ruleDropInner(leg, { now = Date.now(), catalogueEvent = null, cuts = null } = {}) {
   if (isExcludedCountryMatch(leg) || isExcludedCountryMatch(catalogueEvent)) return 'Vietnam';
   const mid = String(leg.marketId);
   const oid = String(leg.outcomeId);
@@ -280,6 +281,21 @@ export function ruleDrop(leg, { now = Date.now(), catalogueEvent = null, cuts = 
     const l = cuts.leagues?.[leagueBucket(leg.league)];
     if (l) return `bucket cut: ${leg.league} hit ${Math.round(l.rate * 100)}% over ${l.n} settled Ultimate legs`;
   }
+  return '';
+}
+
+export function ruleDrop(leg, options = {}) {
+  const reason = ruleDropInner(leg, options);
+  if (reason) return reason;
+  const event = options.catalogueEvent;
+  const subject = {
+    ...leg,
+    country: leg?.country || event?.country || '',
+    tournament: leg?.league || leg?.tournament || event?.tournament || '',
+    league: leg?.league || event?.tournament || '',
+    eventId: leg?.eventId || event?.eventId,
+  };
+  if (holdQualified(subject, leg?.market)) return LEAGUE_HOLD;
   return '';
 }
 
@@ -338,6 +354,7 @@ export function selectPool(parsed, { now = Date.now(), catalogue = [], cuts = nu
     const event = byId.get(leg.eventId) || null;
     let reason = ruleDrop(leg, { now, catalogueEvent: event, cuts });
     if (!reason && seen.has(leg.eventId)) reason = 'second leg on the same match (the better-ranked one is kept)';
+    if (reason === LEAGUE_HOLD) continue;
     if (reason) {
       dropped.push({ rank: leg.rank, eventId: leg.eventId, match: leg.match, label: leg.label, reason });
       continue;

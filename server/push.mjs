@@ -24,6 +24,7 @@ import { createLivescoreReader, reconcileAfterFallback, refreshFromLivescore } f
 import { looksLikeApnsToken, sendApns } from './apns.mjs';
 import { crestStore } from './crestStore.mjs';
 import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { isBlockedLeague } from './leagueBlacklist.mjs';
 import { isDummyId, isSimulated } from './upcoming.mjs';
 import {
   disallowedCopy,
@@ -340,7 +341,7 @@ export function normalizeLive(payload) {
       if (!id || !home || !away) continue;
       const country = String(tournament?.categoryName || event?.sport?.category?.name || '');
       const competition = String(tournament?.name || event?.sport?.category?.tournament?.name || '');
-      if (isDummyId(id) || isSimulated({ country, tournament: competition, home, away }) || isExcludedCountryMatch({ country, tournament: competition, home, away }) || bothSrl(home, away)) continue;
+      if (isDummyId(id) || isSimulated({ country, tournament: competition, home, away }) || isExcludedCountryMatch({ country, tournament: competition, home, away }) || isBlockedLeague({ country, tournament: competition, home, away }) || bothSrl(home, away)) continue;
       const score = pair(event.setScore);
       const status = liveStatus(event.matchStatus, event.status);
       if (status === 'scheduled') continue;

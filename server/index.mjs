@@ -33,6 +33,7 @@ import { bankerNote, bankerWanted, createBanker } from './banker.mjs';
 import { captureBooked, readScorecard } from './learnLog.mjs';
 import { startMemWatch } from './memWatch.mjs';
 import { withoutExcludedCountry } from '../src/lib/excludedCountry.mjs';
+import { gradeOpenShadows, openLeagueBlacklist, rememberCatalogue, syncLeagueBlacklist, withoutBlockedLeague } from './leagueBlacklist.mjs';
 import { flattenPrematch, loadHandicapPrices, loadUpcomingEvents, mergePrices } from './upcoming.mjs';
 import { createPastFixtures, fixturesCacheControl, isPastRange } from './pastFixtures.mjs';
 import { maybeSaveOddsSnapshot } from './oddsSnapshots.mjs';
@@ -141,6 +142,7 @@ function savedInsight(id, body) {
 loadMarketRules();
 
 const dataDir = process.env.ENGINE_DATA_DIR || join(process.cwd(), 'data', 'engine');
+openLeagueBlacklist(dataDir);
 /** Sent flyers older than a week are never opened again. Their images filled the data disk and pushed crests out. */
 const PROMO_KEEP_DAYS = 7;
 function pruneOldPromos(days = PROMO_KEEP_DAYS) {
@@ -347,6 +349,7 @@ async function publishLineups(events) {
   }
 }
 onEngineBoard(() => {
+  rememberCatalogue(getCachedEvents());
   void publishLineups(getCachedEvents());
   maybeSaveOddsSnapshot(dataDir, getCachedEvents());
 });
@@ -950,7 +953,7 @@ async function handleApi(req, res, url) {
   if (url.pathname === '/api/sportybet/upcoming') {
     // Public fixture feed the Android app reads directly. Real fixtures only.
     try {
-      const events = withoutExcludedCountry(await loadUpcomingEvents({ force: url.searchParams.get('force') === '1', warm: true }));
+      const events = withoutBlockedLeague(withoutExcludedCountry(await loadUpcomingEvents({ force: url.searchParams.get('force') === '1', warm: true })));
       const decorated = withCrests(withOccurrence(events));
       send(req, res, 200, { source: 'betspapa', generatedAt: new Date().toISOString(), count: decorated.length, events: decorated }, 'public, max-age=60');
     } catch (error) {
@@ -1001,14 +1004,14 @@ async function handleApi(req, res, url) {
       } catch (error) {
         console.error(`[fixtures] In-play list was not merged: ${error instanceof Error ? error.message : error}`);
       }
-      const events = withoutExcludedCountry(past
+      const events = withoutBlockedLeague(withoutExcludedCountry(past
         ? await pastFixtures.fixturesForRange({
             fromMs,
             toMs,
             known: filtered,
             resultsView: (day) => results.view(day),
           })
-        : pastFixtures.mergeToday(filtered, fromMs, toMs));
+        : pastFixtures.mergeToday(filtered, fromMs, toMs)));
       send(req, res, 200, { source: 'betspapa', events: withCrests(withOccurrence(events)) }, fixturesCacheControl(fromMs, toMs));
     } catch (error) {
       send(req, res, 502, { error: error.message || 'Fixture feed failed' });
@@ -1220,9 +1223,19 @@ if (invoked) {
     console.error(`[results] Could not record the board already in memory: ${error instanceof Error ? error.message : error}`);
   }
   startMemWatch();
-  void results.settle();
+  try { syncLeagueBlacklist(results.record); } catch (error) { console.error(`[league] ${error instanceof Error ? error.message : error}`); }
+  void results.settle().then(() => syncLeagueBlacklist(results.record)).catch(() => {});
   const settleTimer = setInterval(() => {
-    void results.settle().then(() => banker.lateReads?.()).catch((error) => console.error(`[results] settle tick: ${error instanceof Error ? error.message : error}`));
+    void results.settle().then(async () => {
+      try {
+        rememberCatalogue(getCachedEvents());
+        syncLeagueBlacklist(results.record);
+        await gradeOpenShadows({ fetchImpl: fetch });
+      } catch (error) {
+        console.error(`[league] ${error instanceof Error ? error.message : error}`);
+      }
+      return banker.lateReads?.();
+    }).catch((error) => console.error(`[results] settle tick: ${error instanceof Error ? error.message : error}`));
   }, 3 * 60 * 1000);
   settleTimer.unref?.();
   const lineupTimer = setInterval(() => {
@@ -1249,7 +1262,10 @@ if (invoked) {
   (() => {
     console.log(`Betspapa listening on http://0.0.0.0:${port} (fixtures: live catalogue)`);
     loadUpcomingEvents()
-      .then((events) => console.log(`[fixtures] Warm cache: ${events.length} real fixtures.`))
+      .then((events) => {
+        rememberCatalogue(events);
+        console.log(`[fixtures] Warm cache: ${events.length} real fixtures.`);
+      })
       .catch((error) => console.error(`[fixtures] Warm-up failed: ${error.message}`));
   startEngine();
   guardian.start();
