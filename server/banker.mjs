@@ -804,7 +804,7 @@ export function createBanker(options = {}) {
 
   /**
    * Live fixtures for the unstarted recheck: the engine board, the upcoming board,
-   * and excluded fixtures kept only so a saved Indonesian league can be recognised.
+   * and excluded fixtures kept only so a saved Indonesian or Israeli league can be recognised.
    * Outside tests, a saved leg that still has no official table is filled from the
    * season table (direct read, then the WARP proxy).
    */

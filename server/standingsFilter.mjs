@@ -16,7 +16,7 @@ import { excludedCountryReason, storedKickMs } from '../src/lib/excludedCountry.
 
 export const MIN_TABLE_SIZE = 8;
 export const STANDING_RULE =
-  'Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. A match with no league table is kept, except in a top league such as LaLiga, where a missing table is left off. Double chance 1X or X2 is only booked when the backed team sits higher on an official league table; if there is no table, DC is not booked. Cup ties have no league table, so DC is not booked. A reconstructed history table is not used for DC. Double chance 12 is never booked. Team to score, draw no bet, and double chance 1X or X2 back the higher-placed side when the table is known. Indonesian leagues are never booked.';
+  'Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. A match with no league table is kept, except in a top league such as LaLiga, where a missing table is left off. Double chance 1X or X2 is only booked when the backed team sits higher on an official league table; if there is no table, DC is not booked. Cup ties have no league table, so DC is not booked. A reconstructed history table is not used for DC. Double chance 12 is never booked. Team to score, draw no bet, and double chance 1X or X2 back the higher-placed side when the table is known. Indonesian leagues and Israeli leagues are never booked.';
 
 /** Senior top flights where a missing table must not silently pass the clash check. */
 const TOP_LEAGUE_RE =
