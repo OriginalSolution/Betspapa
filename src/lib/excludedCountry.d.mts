@@ -3,6 +3,8 @@ export function isVietnamMatch(input: unknown): boolean;
 export function isExcludedCountryMatch(input: unknown): boolean;
 export function excludedCountryReason(input: unknown): string;
 export function withoutExcludedCountry<T>(rows: T[] | null | undefined): T[];
+export function storedKickMs(leg: unknown): number;
+export function storedLegOpen(leg: unknown, now?: number | Date): boolean;
 export function shareHasStarted(row: unknown, now?: number | Date): boolean;
 export function excludedShareVerdict(row: unknown, options?: { minLegs?: number; now?: number | Date }): {
   action: 'keep' | 'rebook' | 'drop';

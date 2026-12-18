@@ -89,7 +89,7 @@ import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
 import { bookBody, bookShare, readCode, readDesk, sameSelections, selectionKey } from './bankerRead.mjs';
 import { assemble, priceStillOk, productOdds, unstartedLegOutsideBand } from './bankerRules.mjs';
-import { excludedShareVerdict, reviseStoredBookings } from '../src/lib/excludedCountry.mjs';
+import { excludedShareVerdict, isExcludedCountryMatch, reviseStoredBookings } from '../src/lib/excludedCountry.mjs';
 import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
 import { SURE80, SURE100, SURE_STRATEGIES, SURE_CODE_MIN_TOTAL, SURE_CODE_MAX_LEGS, SURE100_MIN_ACCEPT, SURE_MAX_CODES_PER_MATCH, SURE_SHORT_MIN_LEGS, pickSureDay, sure80Groups, sure100Group, sureSkipWhy } from './sureStrategies.mjs';
 import { ULTIMATE_STRATEGY, ULT_SLIP_MIN, ULT_SLIP_RUNG, selectPool, ultimateGroups, ultimateLabel } from './ultimate.mjs';
@@ -650,14 +650,155 @@ export function createBanker(options = {}) {
     return reviseStoredBookings(rows, { now: now(), minLegs: MIN_SLIP_LEGS }).serve;
   }
 
+  function excludedBookingDays(clock) {
+    const days = new Set([isoDay(clock)]);
+    const due = dueDaily(clock);
+    if (due) days.add(due);
+    return days;
+  }
+
+  function nerdyStoredStrategy(strategy) {
+    return NT_FAMILY.includes(strategy) || strategy === LADDER_STRATEGY || strategy === TREBLE_STRATEGY || strategy === NT_COMBO_STRATEGY;
+  }
+
   /**
-   * Invalidate stored share codes that contain a Vietnam leg. Unstarted codes are
-   * retired here; the next booking pass books a new code from the clean legs when
-   * at least 5 remain, and books nothing when fewer remain. A started code cannot
+   * A daily slip retired for a Vietnam leg is superseded with readOk false, and it may
+   * also have been taken off the day's order. Put today's unstarted slips back when at
+   * least 5 clean legs have not kicked off, so the next pass can book them again.
+   * A day that already has a clean live code is left as it is.
+   */
+  function restoreRetiredExcluded(clock = now()) {
+    const days = excludedBookingDays(clock);
+    const byKey = new Map();
+    for (const row of Object.values(state.codes || {})) {
+      if (!row?.code || row.seed || row.slot !== 'daily' || !days.has(row.day)) continue;
+      const key = slotKey(row.strategy, 'daily', row.day);
+      if (!byKey.has(key)) byKey.set(key, []);
+      byKey.get(key).push(row);
+    }
+    let changed = false;
+    for (const [key, rows] of byKey) {
+      const liveClean = rows.some((row) => row.readOk && !row.superseded && excludedShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS }).action === 'keep');
+      if (liveClean) continue;
+      for (const row of rows) {
+        if ((row.readOk && !row.superseded) || row.replaced || row.frozen || slipHasStarted(row, clock)) continue;
+        const verdict = excludedShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS });
+        if (verdict.action !== 'rebook') continue;
+        row.superseded = false;
+        row.readOk = true;
+        if (nerdyStoredStrategy(row.strategy)) {
+          row.legs = (row.legs || []).map((leg) => (leg?.free === true ? leg : { ...leg, free: true }));
+        }
+        const order = state.order[key] || [];
+        if (!order.includes(row.code)) state.order[key] = [...order, row.code];
+        delete state.empty[key];
+        changed = true;
+        logOnce(`[codes] ${row.strategy} ${row.code}: restored today's retired slip so ${verdict.clean.length} unstarted legs can be rebooked without the excluded-country leg`);
+      }
+    }
+    if (changed) save();
+    return changed;
+  }
+
+  async function replaceExcludedShare(row, clean, clock) {
+    const key = slotKey(row.strategy, 'daily', row.day);
+    const nerdy = nerdyStoredStrategy(row.strategy);
+    const bookable = clean.map((leg) => {
+      const next = { ...leg, market: leg.market || leg.grade || '' };
+      if (nerdy && next.free !== true) next.free = true;
+      return next;
+    });
+    if (bookable.length < MIN_SLIP_LEGS) return false;
+    let placed = [];
+    try {
+      const out = await placeAgree(bookable, { minLegs: MIN_SLIP_LEGS });
+      placed = Array.isArray(out) ? out : out ? [out] : [];
+    } catch (error) {
+      log.error?.(`[codes] ${row.strategy} ${row.code}: excluded-country rebook failed (${error instanceof Error ? error.message : error})`);
+      return false;
+    }
+    const first = placed[0];
+    const legs = first?.legs || [];
+    if (!first?.code || legs.length < MIN_SLIP_LEGS || legs.some((leg) => isExcludedCountryMatch(leg))) {
+      logOnce(`[codes] ${row.strategy} ${row.code}: excluded-country rebook did not return a clean code (${legs.length} legs)`);
+      return false;
+    }
+    const kicks = legs.map((leg) => Number(leg.kickMs) || 0).filter(Boolean);
+    if (first.code === row.code) {
+      row.legs = legs;
+      row.totalOdds = productOdds(legs);
+      row.readOk = true;
+      row.superseded = false;
+      row.readAt = new Date(clock).toISOString();
+      if (kicks.length) {
+        row.firstKick = Math.min(...kicks);
+        row.lastKick = Math.max(...kicks);
+      }
+      delete state.empty[key];
+      logOnce(`[codes] ${row.strategy} ${row.code}: removed the excluded-country leg from the open slip (${legs.length} legs)`);
+      return true;
+    }
+    state.codes[first.code] = {
+      ...row,
+      code: first.code,
+      legs,
+      totalOdds: productOdds(legs),
+      readOk: true,
+      superseded: false,
+      frozen: false,
+      seed: false,
+      replaced: row.code,
+      football: first.football,
+      footballCode: first.footballCode,
+      ...footballMeta(first),
+      readAt: new Date(clock).toISOString(),
+      firstKick: kicks.length ? Math.min(...kicks) : row.firstKick,
+      lastKick: kicks.length ? Math.max(...kicks) : row.lastKick,
+    };
+    retireRow(key, row.strategy, row, first.code);
+    const order = (state.order[key] || []).filter((code) => code !== row.code && code !== first.code);
+    state.order[key] = [...order, first.code];
+    delete state.empty[key];
+    rememberNotice(state.codes[first.code], 'rebooked');
+    logOnce(`[codes] ${row.strategy} ${row.code} replaced by ${first.code}: excluded-country leg removed, ${legs.length} unstarted legs rebooked`);
+    return true;
+  }
+
+  /**
+   * Book today's open slips again without the excluded-country leg. This also covers a slip
+   * that was already retired (superseded, readOk false, sometimes cleared from the order)
+   * while its clean games had not kicked off.
+   */
+  async function rebookExcludedCountryShares(clock = now()) {
+    if (!bookEnabled || !request) return 0;
+    restoreRetiredExcluded(clock);
+    const days = excludedBookingDays(clock);
+    const pending = [];
+    for (const row of Object.values(state.codes || {})) {
+      if (!row?.code || row.seed || row.frozen || row.superseded || !row.readOk) continue;
+      if (row.slot !== 'daily' || !days.has(row.day)) continue;
+      if (slipHasStarted(row, clock)) continue;
+      const verdict = excludedShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS });
+      if (verdict.action !== 'rebook') continue;
+      pending.push({ row, clean: verdict.clean });
+    }
+    let booked = 0;
+    for (const item of pending) {
+      if (await replaceExcludedShare(item.row, item.clean, clock)) booked += 1;
+    }
+    if (booked) save();
+    return booked;
+  }
+
+  /**
+   * Invalidate stored share codes that contain a Vietnam leg. An unstarted slip with at
+   * least 5 clean legs is hidden until those legs are booked again. Fewer than 5 clean
+   * legs, or a settled slip that has not kicked off, is retired. A started code cannot
    * be replaced, so it is only kept out of the served list.
    */
   function quarantineExcludedShares() {
     const clock = now();
+    restoreRetiredExcluded(clock);
     let changed = false;
     for (const [key, codes] of Object.entries(state.order || {})) {
       const rows = uniqueCodes(codes || []).map((code) => state.codes[code]).filter((row) => row && row.readOk && !row.superseded);
@@ -667,7 +808,9 @@ export function createBanker(options = {}) {
         if (!row || row.seed || isLockedCode(row, clock)) continue;
         retireRow(key, row.strategy, row);
         changed = true;
-        logOnce(`[codes] ${row.strategy} ${row.code}: Vietnam leg on a booked code; retired (${(item.legs || []).length} clean legs, below ${MIN_SLIP_LEGS})`);
+        const clean = (item.legs || []).length;
+        const why = clean < MIN_SLIP_LEGS ? `${clean} clean legs, below ${MIN_SLIP_LEGS}` : 'a leg has started or settled';
+        logOnce(`[codes] ${row.strategy} ${row.code}: Vietnam leg on a booked code; retired (${why})`);
       }
       for (const item of plan.rebook) {
         logOnce(`[codes] ${item.row?.strategy} ${item.code}: Vietnam leg on a booked code; hidden until rebook (${(item.legs || []).length} clean legs)`);
@@ -1260,7 +1403,14 @@ export function createBanker(options = {}) {
     const dropped = [];
     for (const row of openRows) {
       const rung = Number(row.rung) || (row.legs || []).length;
-      if (excludedShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS }).action !== 'keep') {
+      const excludedAction = excludedShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS }).action;
+      // An unstarted slip waiting to be rebooked without its Vietnam leg stays on the day.
+      // A thin pass must not retire it and leave the strategy empty.
+      if (excludedAction === 'rebook') {
+        keep.set(rung, row);
+        continue;
+      }
+      if (excludedAction === 'drop') {
         dropped.push(row);
         continue;
       }
@@ -2411,6 +2561,7 @@ export function createBanker(options = {}) {
   async function ensureExtraStrategies(day, opts = {}) {
     if (!bookEnabled || !request) return;
     const clock = now();
+    await rebookExcludedCountryShares(clock);
     // After 21:00 GMT the next calendar day is due, same as the other dailies.
     const id = day || dueDaily(clock) || isoDay(clock);
     let fixtures = [];
@@ -2776,6 +2927,7 @@ export function createBanker(options = {}) {
   /** Book (or keep) the day's Ultimate codes from the stored pool. */
   async function ensureUltimate(day, opts = {}) {
     if (!bookEnabled || !request) return { day, booked: false, reason: 'booking is switched off on this server' };
+    await rebookExcludedCountryShares(now());
     const pool = ultimateStore.readPool(day);
     if (!pool) return { day, booked: false, reason: 'no pool stored for this day' };
     const clock = now();
@@ -2890,6 +3042,7 @@ export function createBanker(options = {}) {
       if (!state.ready || readDue(clock)) await readAll();
       else if (driftDue(clock)) await readUnstarted(clock);
       await ensureFormHistories(clock);
+      await rebookExcludedCountryShares(clock);
       await repackOpenSlots();
       if (state.forceRebookStamp !== FORCE_REBOOK_STAMP) {
         await readUnstarted(clock);
