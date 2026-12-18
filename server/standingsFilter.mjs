@@ -10,12 +10,13 @@
  * booked there. A table reconstructed from match history is not used for DC.
  */
 import { canon, isCupLeague, tableClash } from './bankerFilters.mjs';
-import { strongerSide } from './strongerSide.mjs';
+import { isDc12 } from './dc12.mjs';
+import { backedSide, sideAllowed, strongerSide } from './strongerSide.mjs';
 import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
 
 export const MIN_TABLE_SIZE = 8;
 export const STANDING_RULE =
-  'Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. A match with no league table is kept, except in a top league such as LaLiga, where a missing table is left off. Double chance 1X or X2 is only booked when the backed team sits higher on an official league table; if there is no table, DC is not booked. Cup ties have no league table, so DC is not booked. A reconstructed history table is not used for DC.';
+  'Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. A match with no league table is kept, except in a top league such as LaLiga, where a missing table is left off. Double chance 1X or X2 is only booked when the backed team sits higher on an official league table; if there is no table, DC is not booked. Cup ties have no league table, so DC is not booked. A reconstructed history table is not used for DC. Double chance 12 is never booked. Team to score, draw no bet, and double chance 1X or X2 back the higher-placed side when the table is known. Indonesian leagues are never booked.';
 
 /** Senior top flights where a missing table must not silently pass the clash check. */
 const TOP_LEAGUE_RE =
@@ -142,6 +143,44 @@ export function dcStandingsVerdict(market, hpos, apos, meta = {}) {
 
 export function dcBacksLeader(market, hpos, apos, meta = {}) {
   return !dcStandingsVerdict(market, hpos, apos, meta).drop;
+}
+
+function legIsDc12(leg) {
+  if (isDc12(leg?.market) || isDc12(leg?.grade)) return true;
+  const label = String(leg?.label || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return label === 'double chance 12' || label === 'dc 12' || label === 'dc12';
+}
+
+/**
+ * A stored or candidate leg that must come off an unstarted slip.
+ * Country exclusions and Double chance 12 always count.
+ * A top-5 v top-5 or bottom-3 v bottom-3 clash counts only when the official table is known.
+ * Team to score, draw no bet, and double chance 1X or X2 count only when one side is higher on that table.
+ * A missing or level table does not invent a side, so a booked leg is not stripped for lack of a table here.
+ */
+export function knownStandingBreach(leg) {
+  if (!leg || typeof leg !== 'object') return '';
+  const country = excludedCountryReason(leg);
+  if (country) return country;
+  if (legIsDc12(leg)) return 'Double chance 12 is never booked';
+  if (hasLeagueTable(leg)) {
+    const clash = tableClash(leg.hpos, leg.apos, leg.tableN);
+    if (clash) return clash;
+  }
+  const market = dcMarketId(leg) || String(leg.market || leg.grade || '');
+  const known = Boolean(strongerSide(leg.hpos, leg.apos)) || hasLeagueTable(leg);
+  if (known) {
+    const dc = dcStandingsVerdict(market, leg.hpos, leg.apos, {
+      league: leg.league || leg.tournament,
+      tableSource: leg.tableSource,
+    });
+    if (dc.applies && dc.drop) return dc.reason;
+    if (backedSide(market)) {
+      const side = sideAllowed(market, leg.hpos, leg.apos);
+      if (!side.keep) return side.reason;
+    }
+  }
+  return '';
 }
 
 /**
@@ -279,18 +318,28 @@ export function applyStandingRule(legs, catalogue = []) {
   const kept = [];
   const dropped = [...standing.dropped];
   for (const leg of standing.events) {
-    // NerdyTips codes (free legs) keep only the top-5 / bottom-3 clash rule; the DC table rule does not apply to them.
-    if (leg?.free === true) {
-      kept.push(leg);
+    if (legIsDc12(leg)) {
+      dropped.push({ event: leg, reason: 'Double chance 12 is never booked' });
       continue;
     }
-    const dc = dcStandingsVerdict(dcMarketId(leg), leg.hpos, leg.apos, {
+    const market = dcMarketId(leg) || leg.market || leg.grade || '';
+    const tableKnown = Boolean(strongerSide(leg.hpos, leg.apos)) || hasLeagueTable(leg);
+    const dc = dcStandingsVerdict(market, leg.hpos, leg.apos, {
       league: leg.league || leg.tournament,
       tableSource: leg.tableSource,
     });
-    if (dc.drop) {
+    // Free legs (NerdyTips, Sure, Venue Goals) keep a double chance when the table is missing.
+    // When the table is known, DC still has to back the higher side, including a level table.
+    if (dc.applies && dc.drop && (leg?.free !== true || tableKnown)) {
       dropped.push({ event: leg, reason: dc.reason });
       continue;
+    }
+    if (tableKnown && backedSide(market)) {
+      const side = sideAllowed(market, leg.hpos, leg.apos);
+      if (!side.keep) {
+        dropped.push({ event: leg, reason: side.reason });
+        continue;
+      }
     }
     kept.push(leg);
   }

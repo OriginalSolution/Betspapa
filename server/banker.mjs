@@ -84,7 +84,7 @@ import { refreshTablePositions, tablePositionsCached } from './ntTablePositions.
 import { PEDIGREE_REFRESH_BATCH, TABLE_PEDIGREE_ID, TABLE_PEDIGREE_NAME, pedigreeRefreshIds, stampPedigreePositions } from './tablePedigree.mjs';
 import { VENUE_GOALS_ID, VENUE_GOALS_NAME, VENUE_GOALS_REFRESH_BATCH, stampVenueGoals, venueGoalsRefreshIds, venueGoalsSummary } from './venueGoals.mjs';
 import { NT_TABLE_RULES_DAY, ntTableRulesActive } from './ntRules.mjs';
-import { hasLeagueTable, isLowerLeagueException } from './standingsFilter.mjs';
+import { hasLeagueTable, isLowerLeagueException, knownStandingBreach } from './standingsFilter.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
 import { bookBody, bookShare, readCode, readDesk, sameSelections, selectionKey } from './bankerRead.mjs';
@@ -810,10 +810,10 @@ export function createBanker(options = {}) {
         changed = true;
         const clean = (item.legs || []).length;
         const why = clean < MIN_SLIP_LEGS ? `${clean} clean legs, below ${MIN_SLIP_LEGS}` : 'a leg has started or settled';
-        logOnce(`[codes] ${row.strategy} ${row.code}: Vietnam leg on a booked code; retired (${why})`);
+        logOnce(`[codes] ${row.strategy} ${row.code}: excluded-country leg on a booked code; retired (${why})`);
       }
       for (const item of plan.rebook) {
-        logOnce(`[codes] ${item.row?.strategy} ${item.code}: Vietnam leg on a booked code; hidden until rebook (${(item.legs || []).length} clean legs)`);
+        logOnce(`[codes] ${item.row?.strategy} ${item.code}: excluded-country leg on a booked code; hidden until rebook (${(item.legs || []).length} clean legs)`);
       }
     }
     if (changed) save();
@@ -1187,6 +1187,10 @@ export function createBanker(options = {}) {
    * is locked as before, and no new code is added beside a day's booked codes.
    */
   const NT_STABLE = new Set([...NT_FAMILY, LADDER_STRATEGY, TREBLE_STRATEGY, NT_COMBO_STRATEGY, ULTIMATE_STRATEGY, ...SURE_STRATEGIES]);
+  function openStandingBreach(row, clock) {
+    if (!row || row.seed || slipHasStarted(row, clock)) return false;
+    return (row.legs || []).some((leg) => knownStandingBreach(leg));
+  }
   function hasUnavailableLeg(row, clock) {
     return (row?.legs || []).some((leg) => {
       const kick = Number(leg?.kickMs) || 0;
@@ -1195,6 +1199,7 @@ export function createBanker(options = {}) {
   }
   function stableDay(strategy, live, clock, force) {
     if (force || !NT_STABLE.has(strategy) || !live.length) return false;
+    if (live.some((row) => openStandingBreach(row, clock))) return false;
     if (live.some((row) => !row.seed && !slipHasStarted(row, clock) && excludedShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS }).action !== 'keep')) return false;
     return !live.some((row) => !row.seed && !slipHasStarted(row, clock) && hasUnavailableLeg(row, clock));
   }
@@ -1411,6 +1416,15 @@ export function createBanker(options = {}) {
         continue;
       }
       if (excludedAction === 'drop') {
+        dropped.push(row);
+        continue;
+      }
+      // A known clash, Double chance 12, or weaker side is rebuilt from the filtered pool.
+      // An excluded-country leg is left to the rebook path above so a thin pass cannot retire it.
+      if ((row.legs || []).some((leg) => {
+        const reason = knownStandingBreach(leg);
+        return reason && !isExcludedCountryMatch(leg);
+      })) {
         dropped.push(row);
         continue;
       }

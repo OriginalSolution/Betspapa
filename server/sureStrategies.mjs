@@ -16,8 +16,9 @@
  * - Hard filter: youth, reserve / B teams, women's, SRL / virtual and amateur sides (Welsh Cymru leagues, Israeli
  *   Liga Alef / Bet, Spanish Tercera, regional tiers). Top-5 v top-5 and bottom-3 v bottom-3 are dropped.
  */
-import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
 import { isSenior, tableClash } from './bankerFilters.mjs';
+import { strongerSide } from './strongerSide.mjs';
 import { leagueKeyOf, displayLeague } from './leagueStats.mjs';
 import { extraPriceOf, extraMarketLabel, uidKey, pairKey, attachTables } from './extraStrategies.mjs';
 
@@ -110,7 +111,8 @@ export function knownLeague(country, league) {
 
 /** '' when the fixture may be used, else the reason it is filtered out. */
 export function sureFilterReason(event) {
-  if (isExcludedCountryMatch(event)) return 'Vietnam';
+  const excluded = excludedCountryReason(event);
+  if (excluded) return excluded;
   const country = event?.country || '';
   const league = event?.tournament || event?.league || '';
   const home = event?.home || '';
@@ -291,6 +293,11 @@ export function pickSure(event, ctx) {
     if (SURE_BANNED_RE.test(market)) continue;
     const price = priceOf(event, market);
     if (!(price >= SURE_BAND[0] - 1e-9 && price <= SURE_BAND[1] + 1e-9)) { miss('no market in 1.20–1.45'); continue; }
+    if (market === 'home-score' || market === 'away-score') {
+      const stronger = strongerSide(event.hpos, event.apos);
+      const want = market === 'home-score' ? 'home' : 'away';
+      if (stronger && stronger !== want) { miss('the other side is higher on the table'); continue; }
+    }
     if (market.startsWith('2up')) {
       // A win needs a table with the backed side placed higher.
       const mine = market === '2up-home' ? event.hpos : event.apos;

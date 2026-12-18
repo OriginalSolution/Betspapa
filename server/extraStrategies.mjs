@@ -2,7 +2,7 @@
  * Extra Codes strategies (S11+). Each picker uses only matches that kicked
  * off before the fixture, so a backtest has no lookahead.
  */
-import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { excludedCountryReason, isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { isCupLeague, isSenior, dropReason } from './bankerFilters.mjs';
 import { marketHit as baseMarketHit, leagueKeyOf, displayLeague, matchesBefore, oddsKeyFor } from './leagueStats.mjs';
 import { excludeTableClashes, standingsNotes, MIN_TABLE_SIZE, dcStandingsVerdict } from './standingsFilter.mjs';
@@ -1900,6 +1900,8 @@ export function pickHandicapBalance(event, indexes, cutMs, priceOf, options = {}
  * side higher on the table.
  */
 export function bookNtSelection(event, tipMarket, priceOf, indexes = null) {
+  const excluded = excludedCountryReason(event);
+  if (excluded) return { ok: false, reason: excluded };
   const market = String(tipMarket || '');
   if (!market || isDc12(market) || market === 'draw') return { ok: false, reason: 'not a bookable market' };
   const side = sideAllowed(market, event?.hpos, event?.apos);
@@ -2401,7 +2403,8 @@ const PICKERS = {
 };
 
 export function eligibleEvent(event, strategy, { now = 0 } = {}) {
-  if (isExcludedCountryMatch(event)) return 'Vietnam';
+  const excluded = excludedCountryReason(event);
+  if (excluded) return excluded;
   const kick = kickMsOf(event);
   if (!kick) return 'no kick-off';
   if (now && kick < now) return 'already kicked off';

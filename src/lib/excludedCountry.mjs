@@ -1,8 +1,10 @@
 /**
- * Standing rule: never include a team, league, or match from Vietnam.
- * One check for every pick, slip, catalogue row, and Code Hub leg.
- * Country and league text is matched on its own. Club names are matched
+ * Standing exclusions. One check for every pick, slip, catalogue row, and Code Hub leg.
+ * Vietnam: never a team, league, or match from Vietnam. Club names are matched
  * as whole words so Hannover, Huesca, Longford, Venezuela, and DR Congo stay.
+ * Indonesia (18 Dec 2026): never an Indonesian league. Country Indonesia, or a
+ * competition name that says Indonesia, or a known Indonesian competition when
+ * the country is missing. Another country's Liga 1 or Super League stays.
  */
 
 const PLACE_PHRASES = ['vietnam', 'viet nam', 'vietnamese', 'v league', 'vleague'];
@@ -67,11 +69,14 @@ const TEAM_PHRASES = [
 ];
 
 const PLACE_KEYS = ['country', 'category', 'categoryName', 'area', '_country'];
-const LEAGUE_KEYS = ['tournament', 'league', 'competition', 'competitionName', '_league', 'tournamentName'];
+const LEAGUE_KEYS = ['tournament', 'league', 'competition', 'competitionName', '_league', 'tournamentName', 'tableName'];
+/** Indonesian competitions that are still Indonesian when the country field is blank. Super League and Liga 1 are not in this list. */
+const INDONESIA_KNOWN_RE = /\b(?:bri liga 1|pegadaian liga 2|piala presiden)\b/;
 const HOME_KEYS = ['home', 'homeTeam', 'homeTeamName'];
 const AWAY_KEYS = ['away', 'awayTeam', 'awayTeamName'];
 
 export const EXCLUDED_COUNTRY_REASON = 'Vietnam';
+export const INDONESIA_LEAGUE_REASON = 'Indonesia';
 
 /** Lower-case, diacritics removed. Vietnamese đ/Đ does not decompose on its own. */
 export function foldExcluded(value) {
@@ -143,17 +148,61 @@ export function isVietnamMatch(input) {
   return phrasesHit(places, PLACE_PHRASES) || phrasesHit(teams, TEAM_PHRASES);
 }
 
+function indonesiaTexts(input) {
+  const countries = [];
+  const competitions = [];
+  if (!input || typeof input !== 'object') return { countries, competitions };
+  for (const key of PLACE_KEYS) pushText(countries, input[key]);
+  for (const key of LEAGUE_KEYS) pushText(competitions, input[key]);
+  const competition = input.competition;
+  if (competition && typeof competition === 'object') {
+    pushText(countries, competition.area);
+    pushText(countries, competition.country);
+    pushText(competitions, competition.name);
+    pushText(competitions, competition.tableName);
+  }
+  const sportCategory = input.sport?.category;
+  if (sportCategory && typeof sportCategory === 'object') {
+    pushText(countries, sportCategory.name);
+    pushText(competitions, sportCategory.tournament?.name);
+    pushText(competitions, sportCategory.tournament?.tableName);
+  }
+  return { countries, competitions };
+}
+
 /**
- * Standing exclusion. Vietnam is the excluded country. Further countries
+ * True for an Indonesian competition on a fixture or a booked leg.
+ * Country Indonesia matches on its own (Liga 1, Liga 2, Super League, Championship).
+ * A competition name that contains Indonesia or Indonesian matches even when the country is blank.
+ * BRI Liga 1, Pegadaian Liga 2, and Piala Presiden match when the country is blank.
+ * Bare Liga 1 and bare Super League do not match, so Romania, Peru, Switzerland, Greece, India, and China stay.
+ */
+export function isIndonesianLeague(input) {
+  const { countries, competitions } = indonesiaTexts(input);
+  for (const text of countries) {
+    if (/\bindonesia\b/.test(foldExcluded(text))) return true;
+  }
+  for (const text of competitions) {
+    const folded = foldExcluded(text);
+    if (!folded) continue;
+    if (/\bindonesia(?:n)?\b/.test(folded) || INDONESIA_KNOWN_RE.test(folded)) return true;
+  }
+  return false;
+}
+
+/**
+ * Standing exclusion. Vietnam and Indonesian leagues. Further countries
  * belong in this function so every gate keeps one call.
  */
 export function isExcludedCountryMatch(input) {
-  return isVietnamMatch(input);
+  return isVietnamMatch(input) || isIndonesianLeague(input);
 }
 
 /** '' when the row may be used, otherwise the standing-rule reason. */
 export function excludedCountryReason(input) {
-  return isExcludedCountryMatch(input) ? EXCLUDED_COUNTRY_REASON : '';
+  if (isVietnamMatch(input)) return EXCLUDED_COUNTRY_REASON;
+  if (isIndonesianLeague(input)) return INDONESIA_LEAGUE_REASON;
+  return '';
 }
 
 export function withoutExcludedCountry(rows) {
@@ -279,15 +328,16 @@ function shareStillOpen(row, now) {
 }
 
 /**
- * What to do with a stored share code that contains a Vietnam leg.
- * `keep` — the share has no Vietnam leg.
+ * What to do with a stored share code that contains an excluded-country leg
+ * (Vietnam, or an Indonesian league).
+ * `keep` — the share has no excluded leg.
  * `rebook` — every leg is still open and unstarted, and at least `minLegs` other legs remain.
  * Empty gradeStatus with status "Not start" is unstarted. Kick-off (kickMs, startTime,
  * estimateStartTime) and a settled grade (won, lost, void, push, half won, half lost) are not.
  * The old share code must not be served; those clean legs are booked again.
  * `drop` — it has started, a leg has settled, or fewer than `minLegs` clean legs remain.
  * The share code is invalidated and not served.
- * A settled share that still names a Vietnam match is also `drop`, so the code is not served.
+ * A settled share that still names an excluded match is also `drop`, so the code is not served.
  */
 export function excludedShareVerdict(row, { minLegs = 5, now = Date.now() } = {}) {
   const legs = legList(row);
