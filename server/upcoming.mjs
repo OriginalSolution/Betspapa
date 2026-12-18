@@ -207,25 +207,60 @@ export function isDummyId(eventId) {
   return numeric.startsWith('11111111');
 }
 
+/**
+ * Fixtures the bookable catalogue leaves out (Vietnam, Indonesian leagues) are kept
+ * here so an unstarted booked leg can still be matched to its country. Not served or booked.
+ */
+const excludedLive = new Map();
+
+function rememberExcludedFixture(record) {
+  if (!record?.eventId || !isExcludedCountryMatch(record)) return;
+  excludedLive.set(String(record.eventId), record);
+  while (excludedLive.size > 4000) {
+    const oldest = excludedLive.keys().next().value;
+    excludedLive.delete(oldest);
+  }
+}
+
+/** Indonesian and Vietnam fixtures seen on the live list, for standing-rule matching only. */
+export function excludedLiveFixtures() {
+  return [...excludedLive.values()];
+}
+
+export function clearExcludedLiveFixtures() {
+  excludedLive.clear();
+}
+
+function catalogueRecord(event, tournament) {
+  const kickoffMs = Number(event?.estimateStartTime);
+  if (!event?.eventId || !event?.homeTeamName || !event?.awayTeamName || !Number.isFinite(kickoffMs)) return null;
+  return {
+    eventId: String(event.eventId),
+    home: String(event.homeTeamName),
+    away: String(event.awayTeamName),
+    kickoff: new Date(kickoffMs).toISOString(),
+    kickMs: kickoffMs,
+    homeId: event.homeTeamId ? String(event.homeTeamId) : null,
+    awayId: event.awayTeamId ? String(event.awayTeamId) : null,
+    tournament: tournament?.name || event.sport?.category?.tournament?.name || 'Fixture',
+    league: tournament?.name || event.sport?.category?.tournament?.name || '',
+    country: event.sport?.category?.name || '',
+    odds: parseOdds(event.markets),
+  };
+}
+
 /** Flatten one catalogue page into Betspapa fixture events. */
 export function flattenPage(payload) {
   const events = [];
   for (const tournament of payload?.data?.tournaments || []) {
     for (const event of tournament?.events || []) {
-      const kickoffMs = Number(event?.estimateStartTime);
-      if (!event?.eventId || !event?.homeTeamName || !event?.awayTeamName || !Number.isFinite(kickoffMs)) continue;
-      const record = {
-        eventId: String(event.eventId),
-        home: String(event.homeTeamName),
-        away: String(event.awayTeamName),
-        kickoff: new Date(kickoffMs).toISOString(),
-        homeId: event.homeTeamId ? String(event.homeTeamId) : null,
-        awayId: event.awayTeamId ? String(event.awayTeamId) : null,
-        tournament: tournament.name || event.sport?.category?.tournament?.name || 'Fixture',
-        country: event.sport?.category?.name || '',
-        odds: parseOdds(event.markets),
-      };
-      if (!isDummyId(record.eventId) && !isSimulated(record) && !isExcludedCountryMatch(record)) events.push(record);
+      const record = catalogueRecord(event, tournament);
+      if (!record || isDummyId(record.eventId) || isSimulated(record)) continue;
+      if (isExcludedCountryMatch(record)) {
+        rememberExcludedFixture(record);
+        continue;
+      }
+      events.push(record);
     }
   }
   return events;
@@ -281,18 +316,16 @@ export function flattenPrematch(payload) {
     for (const event of group?.events || []) {
       const kickoffMs = Number(event?.estimateStartTime);
       if (!event?.eventId || !event?.homeTeamName || !event?.awayTeamName || !Number.isFinite(kickoffMs)) continue;
-      const record = {
-        eventId: String(event.eventId),
-        home: String(event.homeTeamName),
-        away: String(event.awayTeamName),
-        kickoff: new Date(kickoffMs).toISOString(),
-        homeId: event.homeTeamId ? String(event.homeTeamId) : null,
-        awayId: event.awayTeamId ? String(event.awayTeamId) : null,
-        tournament: group.name || event.sport?.category?.tournament?.name || 'Fixture',
-        country: event.sport?.category?.name || '',
-        odds: parseOdds(event.markets),
-      };
-      if (!isDummyId(record.eventId) && !isSimulated(record) && !isExcludedCountryMatch(record)) events.push(record);
+      const record = catalogueRecord({
+        ...event,
+        estimateStartTime: kickoffMs,
+      }, { name: group.name || event.sport?.category?.tournament?.name || 'Fixture' });
+      if (!record || isDummyId(record.eventId) || isSimulated(record)) continue;
+      if (isExcludedCountryMatch(record)) {
+        rememberExcludedFixture(record);
+        continue;
+      }
+      events.push(record);
     }
   }
   return events;
