@@ -353,6 +353,7 @@ async function collectCandidatesOnce(request, fetchImpl, { fromMs, toMs, coverag
         row.hpos = positions.hpos;
         row.apos = positions.apos;
         row.tableN = positions.n;
+        row.tableSource = 'live';
       }
       if (!row.cup) {
         const favUid = row.ah.side === 'H' ? row.homeUid : row.awayUid;
@@ -471,6 +472,7 @@ export async function collectUnder45(request, fetchImpl, { fromMs, toMs }) {
     row.hpos = positions.hpos;
     row.apos = positions.apos;
     row.tableN = positions.n;
+    row.tableSource = 'live';
   });
   return rows.map((row) => {
     const { homeUid, awayUid, seasonId, ...rest } = row;

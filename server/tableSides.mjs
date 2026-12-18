@@ -1,5 +1,6 @@
 /** League-table places for open fixtures. A miss leaves the positions blank. */
 import { tablePositions } from './bankerDefence.mjs';
+import { teamMatchKey } from './standingsFilter.mjs';
 
 const GISMO = 'https://stats.fn.sportradar.com/common/en/Europe:Berlin/gismo';
 const TTL_MS = 20 * 60_000;
@@ -23,6 +24,15 @@ async function gismo(path, fetchImpl) {
     if (response.ok) body = await response.json();
   } catch {
     body = null;
+  }
+  // Sportradar answers 403 to the VPS. The same read through the WARP proxy is the official table.
+  if (!body && !process.env.NODE_TEST_CONTEXT) {
+    try {
+      const { curlJson } = await import('./legPositions.mjs');
+      body = await curlJson(`${GISMO}/${path}`, process.env.TABLE_SOCKS || 'socks5h://127.0.0.1:41080');
+    } catch {
+      body = null;
+    }
   }
   cache.set(path, { at: now, body });
   return body;
@@ -59,6 +69,14 @@ export async function attachTableSides(events, fetchImpl = fetch) {
     const table = await seasons.get(season);
     const positions = tablePositions(table, homeUid, awayUid);
     if (!positions) return;
+    const homeName = match?.teams?.home?.mediumname || match?.teams?.home?.name || '';
+    const awayName = match?.teams?.away?.mediumname || match?.teams?.away?.name || '';
+    const wantedHome = teamMatchKey(event.home);
+    const wantedAway = teamMatchKey(event.away);
+    const gotHome = teamMatchKey(homeName);
+    const gotAway = teamMatchKey(awayName);
+    if (wantedHome && gotHome && wantedHome !== gotHome) return;
+    if (wantedAway && gotAway && wantedAway !== gotAway) return;
     event.hpos = positions.hpos;
     event.apos = positions.apos;
     event.tableN = positions.n;
