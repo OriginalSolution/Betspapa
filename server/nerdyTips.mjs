@@ -18,6 +18,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { rowsFromLastX } from './history.mjs';
 import { isCupLeague } from './bankerFilters.mjs';
 
@@ -353,9 +354,11 @@ export function matchNerdyRows(rows, fixtures, dayIso) {
   const out = [];
   const ranked = [...(rows || [])].sort((a, b) => b.confidence - a.confidence);
   for (const row of ranked) {
+    if (isExcludedCountryMatch(row)) continue;
     const kick = nerdyKickMs(row, dayIso);
     let best = null;
     for (const event of fixtures || []) {
+      if (isExcludedCountryMatch(event)) continue;
       const ek = Number(event?.kickMs) || Date.parse(event?.kickoff || '') || 0;
       if (!ek || Math.abs(ek - kick) > NT_KICK_SLACK_MS) continue;
       const score = (nameSimilarity(row.home, event.home) + nameSimilarity(row.away, event.away)) / 2;

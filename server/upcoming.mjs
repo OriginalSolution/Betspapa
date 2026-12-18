@@ -7,6 +7,7 @@
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { catalogueShape, shapeSample } from './guardianOps.mjs';
 
 const BASE = 'https://www.sportybet.com/api/gh';
@@ -224,7 +225,7 @@ export function flattenPage(payload) {
         country: event.sport?.category?.name || '',
         odds: parseOdds(event.markets),
       };
-      if (!isDummyId(record.eventId) && !isSimulated(record)) events.push(record);
+      if (!isDummyId(record.eventId) && !isSimulated(record) && !isExcludedCountryMatch(record)) events.push(record);
     }
   }
   return events;
@@ -291,7 +292,7 @@ export function flattenPrematch(payload) {
         country: event.sport?.category?.name || '',
         odds: parseOdds(event.markets),
       };
-      if (!isDummyId(record.eventId) && !isSimulated(record)) events.push(record);
+      if (!isDummyId(record.eventId) && !isSimulated(record) && !isExcludedCountryMatch(record)) events.push(record);
     }
   }
   return events;

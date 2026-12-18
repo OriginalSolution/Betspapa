@@ -1,3 +1,5 @@
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+
 /** The live catalogue sends every market. The board only reads these lines. */
 const KEEP = new Set(['1', '10', '11', '18', '19', '20', '29', '60', '68']);
 
@@ -7,6 +9,12 @@ export function slimLivePayload(body, crestFor = null) {
   for (const tournament of body.data) {
     const events = [];
     for (const event of tournament?.events || []) {
+      if (isExcludedCountryMatch({
+        home: event?.homeTeamName,
+        away: event?.awayTeamName,
+        country: tournament?.categoryName || event?.sport?.category?.name || '',
+        tournament: tournament?.name || '',
+      })) continue;
       const markets = (event?.markets || [])
         .filter((market) => KEEP.has(String(market?.id)))
         .map((market) => ({

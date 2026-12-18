@@ -1,6 +1,6 @@
 # Betspapa hand-off
 
-Last updated **18 Dec 2026** (S55 Venue Goals. S54 Table Pedigree. Code Hub desk maps: betPawa totals and 1UP/2UP, MSport 1UP/2UP. Strategy rules text is hidden on the strategy screens; booking rules still apply. Owner forever Pro for riddimbossit@gmail.com; Joe replaced the first owner code with a memorable code he chose, and that code is not in this file. Joe approved Pro prices GHS 20 weekly, GHS 59 monthly, GHS 449 yearly). Earlier: **15 Dec 2026, about 22:10 GMT** (S53 1UP early, and NerdyTips now follows every standing rule plus 1UP; earlier sections are as of 14 Dec 2026 unless a later note says otherwise). Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
+Last updated **18 Dec 2026** (Standing rule: never include any team, league, or match from Vietnam. S55 Venue Goals. S54 Table Pedigree. Code Hub desk maps: betPawa totals and 1UP/2UP, MSport 1UP/2UP. Strategy rules text is hidden on the strategy screens; booking rules still apply. Owner forever Pro for riddimbossit@gmail.com; Joe replaced the first owner code with a memorable code he chose, and that code is not in this file. Joe approved Pro prices GHS 20 weekly, GHS 59 monthly, GHS 449 yearly). Earlier: **15 Dec 2026, about 22:10 GMT** (S53 1UP early, and NerdyTips now follows every standing rule plus 1UP; earlier sections are as of 14 Dec 2026 unless a later note says otherwise). Read this file first. It is written so a new person or agent can continue without reviewing the repo or the chat history. It names where secrets live. It never contains passwords, API keys, tokens, private keys, or keystore material.
 
 **Owner:** Riddim Boss. Repo: [OriginalSolution/Betspapa](https://github.com/OriginalSolution/Betspapa), branch `main`. Ready pull requests are merged with a **merge commit**, without asking, once CI is green. Never squash. Keep this file updated in every change that alters behaviour, versions, workflows, or rules.
 
@@ -326,6 +326,8 @@ Full pack: `docs/ios-app-store.md` (risks, listing text, age rating, App Privacy
 ## 4. Engine standing rules
 
 These apply to picks, trends, slips, and the both-teams board. Codes strategies in §5 keep their own price rules. A blacklist always excludes. A green light never adds a leg that did not already qualify, and it never overrides the odds band.
+
+**Vietnam.** Never include any team, league, or match from Vietnam across all Betspapa strategies, Master slips, and Code Hub. The check is `isExcludedCountryMatch` / `isVietnamMatch` in `src/lib/excludedCountry.mjs`. It matches the country or category (`Vietnam`, `Viet Nam`, `Việt Nam`), the competition (`V.League`, `V-League`, `V League`, `Vietnamese`), and Vietnamese club and national-team names, including when the fixture is filed under International, Asia, AFC, ASEAN, a cup, or a friendly. It runs in the standing-rule filter, pick eligibility, the fixture catalogue, read-back, Master slips, and Code Hub. Hannover, Huesca, Longford, DR Congo, Venezuela, and K League are not treated as Vietnam.
 
 ### Odds table
 

@@ -1,5 +1,6 @@
 import { publishableOdds } from './oddsFloor';
 import { deskBook, marketLabel, showOdds, splitMatch, type DeskId, type EngineLeg, type EngineState } from './engineSlips';
+import { isExcludedCountryMatch } from './excludedCountry.mjs';
 import { isSimulatedFixture } from './simulated';
 
 export type CodePart = {
@@ -22,6 +23,7 @@ export type MarketCodeCard = {
 function realLeg(leg: EngineLeg): boolean {
   if (!publishableOdds(leg.odds)) return false;
   const [home, away] = splitMatch(leg.match);
+  if (isExcludedCountryMatch({ home, away, match: leg.match })) return false;
   return !isSimulatedFixture({ home, away });
 }
 

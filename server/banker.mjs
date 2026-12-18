@@ -89,6 +89,7 @@ import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
 import { bookBody, bookShare, readCode, readDesk, sameSelections, selectionKey } from './bankerRead.mjs';
 import { assemble, priceStillOk, productOdds, unstartedLegOutsideBand } from './bankerRules.mjs';
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
 import { SURE80, SURE100, SURE_STRATEGIES, SURE_CODE_MIN_TOTAL, SURE_CODE_MAX_LEGS, SURE100_MIN_ACCEPT, SURE_MAX_CODES_PER_MATCH, SURE_SHORT_MIN_LEGS, pickSureDay, sure80Groups, sure100Group, sureSkipWhy } from './sureStrategies.mjs';
 import { ULTIMATE_STRATEGY, ULT_SLIP_MIN, ULT_SLIP_RUNG, selectPool, ultimateGroups, ultimateLabel } from './ultimate.mjs';
@@ -643,7 +644,10 @@ export function createBanker(options = {}) {
   }
 
   function shown(key) {
-    return uniqueCodes(state.order[key] || []).map((code) => state.codes[code]).filter((row) => row?.readOk);
+    return uniqueCodes(state.order[key] || []).map((code) => state.codes[code]).filter((row) => row?.readOk).map((row) => {
+      const legs = (row.legs || []).filter((leg) => !isExcludedCountryMatch(leg));
+      return legs.length === (row.legs || []).length ? row : { ...row, legs };
+    });
   }
 
   function partOf(row) {

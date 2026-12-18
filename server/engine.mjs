@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { bookAll } from './bookers.mjs';
 import { loadHistories } from './history.mjs';
 import { assertBookingRanges, boardDirty, projectBoard, serveBoard } from './oddsRange.mjs';
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { buildOccurrenceBoard, isOpenToday, isRealFixture, masterPick, teamUid } from './occurrence.mjs';
 import { attachTableSides } from './tableSides.mjs';
 import { loadSettled, rememberSettled, saveSettled } from './research.mjs';
@@ -100,14 +101,15 @@ function slimBooks(books) {
 
 function slimSlip(slip, { cap = 0, includeLegs = true } = {}) {
   if (!slip) return null;
-  const legs = Array.isArray(slip.legs) ? slip.legs : [];
+  const rawLegs = Array.isArray(slip.legs) ? slip.legs : [];
+  const legs = rawLegs.filter((leg) => !isExcludedCountryMatch(leg));
   const shown = !includeLegs ? [] : cap > 0 ? legs.slice(0, cap) : legs;
   return {
     id: slip.id,
     name: slip.name || slip.label || slip.id,
     label: slip.label || slip.name || slip.id,
     market: slip.market || null,
-    legCount: slip.legCount ?? legs.length,
+    legCount: legs.length === rawLegs.length ? (slip.legCount ?? legs.length) : legs.length,
     bookedAt: slip.bookedAt || null,
     books: slimBooks(slip.books),
     legs: shown.map(slimLeg),

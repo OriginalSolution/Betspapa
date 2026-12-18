@@ -2,6 +2,7 @@
  * Extra Codes strategies (S11+). Each picker uses only matches that kicked
  * off before the fixture, so a backtest has no lookahead.
  */
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { isCupLeague, isSenior, dropReason } from './bankerFilters.mjs';
 import { marketHit as baseMarketHit, leagueKeyOf, displayLeague, matchesBefore, oddsKeyFor } from './leagueStats.mjs';
 import { excludeTableClashes, standingsNotes, MIN_TABLE_SIZE, dcStandingsVerdict } from './standingsFilter.mjs';
@@ -294,7 +295,7 @@ function isJunk(event) {
 }
 
 export function isWomenOrYouth(event) {
-  if (isJunk(event)) return false;
+  if (isJunk(event) || isExcludedCountryMatch(event)) return false;
   return Boolean(dropReason(event?.country, event?.tournament || event?.league, event?.home, event?.away));
 }
 
@@ -2400,6 +2401,7 @@ const PICKERS = {
 };
 
 export function eligibleEvent(event, strategy, { now = 0 } = {}) {
+  if (isExcludedCountryMatch(event)) return 'Vietnam';
   const kick = kickMsOf(event);
   if (!kick) return 'no kick-off';
   if (now && kick < now) return 'already kicked off';
