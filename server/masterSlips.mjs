@@ -4,6 +4,7 @@
  * ascending odds, descending odds, special markets (families under 5 picks,
  * combined), and serious leagues only. A match appears once on each slip.
  */
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { packCleanParts, MIN_SLIP_LEGS, MIN_SLIP_RULE, CODES_PART } from './packSlips.mjs';
 import { isSenior, isCupLeague, canon } from './bankerFilters.mjs';
 import { isTopLeague } from './standingsFilter.mjs';
@@ -142,6 +143,10 @@ export function isSeriousLeague(league, country = '', home = '', away = '') {
   return isTopLeague(league, country);
 }
 
+function withoutExcluded(legs) {
+  return (legs || []).filter((leg) => !isExcludedCountryMatch(leg));
+}
+
 function eventKey(leg) {
   return String(leg?.eventId || '').trim();
 }
@@ -213,6 +218,7 @@ export function collectSourceLegs(rows, { day, now } = {}) {
       const status = leg.gradeStatus || 'open';
       if (status && status !== 'open') continue;
       if (day && isoDayOf(kick) !== day) continue;
+      if (isExcludedCountryMatch(leg)) continue;
       out.push({
         ...leg,
         eventId: eventKey(leg),
@@ -235,7 +241,7 @@ function sortByOdds(legs, descending = false) {
 }
 
 export function buildMasterGroups(legs, { min = MIN_SLIP_LEGS } = {}) {
-  const pool = dedupeSameSelection(legs);
+  const pool = dedupeSameSelection(withoutExcluded(legs));
   const byFamily = new Map();
   for (const family of MASTER_MARKET_FAMILIES) byFamily.set(family.id, []);
   const unknown = [];

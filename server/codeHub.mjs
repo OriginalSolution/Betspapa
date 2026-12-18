@@ -7,6 +7,7 @@
  * is not a win probability. No code, price, popularity figure, or result is
  * invented. Play and iOS clients do not read this payload.
  */
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { gradeKey, marketLabel, sideOf } from './bankerMarkets.mjs';
@@ -101,6 +102,14 @@ function legFromDetail(detail) {
   const home = String(detail.homeTeamName || '').trim();
   const away = String(detail.awayTeamName || '').trim();
   if (!home || !away) return null;
+  const legPreview = {
+    home,
+    away,
+    country: detail.categoryName || detail.country || detail.sport?.category?.name || '',
+    tournament: detail.tournamentName || detail.tournament || detail.league || '',
+    category: detail.categoryName || '',
+  };
+  if (isExcludedCountryMatch(legPreview)) return null;
   return {
     eventId,
     market,
@@ -119,6 +128,21 @@ function legFromDetail(detail) {
   };
 }
 
+function detailIsVietnam(detail) {
+  if (!detail || typeof detail !== 'object') return false;
+  if (detail.sportId && String(detail.sportId) !== FOOTBALL) return false;
+  const home = String(detail.homeTeamName || '').trim();
+  const away = String(detail.awayTeamName || '').trim();
+  if (!home && !away) return false;
+  return isExcludedCountryMatch({
+    home,
+    away,
+    country: detail.categoryName || detail.country || detail.sport?.category?.name || '',
+    tournament: detail.tournamentName || detail.tournament || detail.league || '',
+    category: detail.categoryName || '',
+  });
+}
+
 /** One public feed item. Bet-builder cards and non-football cards are skipped. */
 export function codeFromFeedItem(item) {
   const code = item?.code || item;
@@ -126,6 +150,7 @@ export function codeFromFeedItem(item) {
   if (code.sportId && String(code.sportId) !== FOOTBALL) return null;
   const shareCode = realBookingCode(code.shareCode);
   if (!shareCode) return null;
+  if ((code.shareCodeDetail || []).some((detail) => detailIsVietnam(detail))) return null;
   const legs = [];
   const seen = new Set();
   for (const detail of code.shareCodeDetail || []) {
@@ -320,7 +345,7 @@ export function dailySlipsFromWeekSlips(weekSlips, { weekDays } = {}) {
     for (const leg of booking) {
       const day = kickoffDay(leg);
       const family = familyOfMarket(leg?.market);
-      if (!day || !family) continue;
+      if (!day || !family || isExcludedCountryMatch(leg)) continue;
       if (allowed && !allowed.has(day)) continue;
       const key = `${day}|${family.id}`;
       const row = {
@@ -408,6 +433,10 @@ export function assembleCodeHub(codes, { catalogue = [], histories, now = Date.n
     const leg = enrich(pick, byEvent.get(pick.eventId));
     if (!(leg.kickMs > now)) {
       dropped.started += 1;
+      continue;
+    }
+    if (isExcludedCountryMatch(leg)) {
+      dropped.standings += 1;
       continue;
     }
     if (!isSenior(leg.country, leg.league, leg.home, leg.away)) {
@@ -566,8 +595,13 @@ function toPublicSlip(slip) {
   };
 }
 
+function slipKeepsExcluded(slip) {
+  const booking = Array.isArray(slip?.bookingLegs) && slip.bookingLegs.length ? slip.bookingLegs : (slip?.legs || []);
+  return booking.some((leg) => isExcludedCountryMatch(leg));
+}
+
 export function publicCodeHub(state) {
-  const slips = (state?.slips || []).map(toPublicSlip);
+  const slips = (state?.slips || []).filter((slip) => !slipKeepsExcluded(slip)).map(toPublicSlip);
   const byMarket = new Map();
   for (const family of MASTER_MARKET_FAMILIES) byMarket.set(family.id, { id: family.id, name: family.name, slips: [] });
   for (const slip of slips) {
@@ -592,6 +626,7 @@ export function publicCodeHub(state) {
   }));
   const week = new Set(gmtWeekDays(state?.day || ''));
   const dailySlips = (state?.dailies || [])
+    .filter((slip) => !slipKeepsExcluded(slip))
     .map((slip) => ({ ...toPublicSlip(slip), day: slip.day || kickoffDay(slip.legs?.[0]) }))
     .filter((slip) => week.has(slip.day));
   const dailyDays = [];

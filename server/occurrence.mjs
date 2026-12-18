@@ -12,6 +12,7 @@ import { loadMarketRules } from './marketRules.mjs';
 import { MIN_ODDS, priceInRange } from './oddsRange.mjs';
 import { indexLeagues, reviewPick } from './research.mjs';
 import { minConfidence } from './thresholds.mjs';
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { isSimulated } from './upcoming.mjs';
 import { sideAllowed } from './strongerSide.mjs';
 import { excludeTableClashes, standingsNotes, logStandingsMisses } from './standingsFilter.mjs';
@@ -36,7 +37,7 @@ export function teamUid(value) {
 }
 
 export function isRealFixture(event) {
-  if (!event || isSimulated(event)) return false;
+  if (!event || isSimulated(event) || isExcludedCountryMatch(event)) return false;
   return !/\bSRL\b|simulated|virtual/i.test(`${event.home || ''} ${event.away || ''}`);
 }
 

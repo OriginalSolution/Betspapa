@@ -16,6 +16,7 @@
  * - Hard filter: youth, reserve / B teams, women's, SRL / virtual and amateur sides (Welsh Cymru leagues, Israeli
  *   Liga Alef / Bet, Spanish Tercera, regional tiers). Top-5 v top-5 and bottom-3 v bottom-3 are dropped.
  */
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { isSenior, tableClash } from './bankerFilters.mjs';
 import { leagueKeyOf, displayLeague } from './leagueStats.mjs';
 import { extraPriceOf, extraMarketLabel, uidKey, pairKey, attachTables } from './extraStrategies.mjs';
@@ -109,6 +110,7 @@ export function knownLeague(country, league) {
 
 /** '' when the fixture may be used, else the reason it is filtered out. */
 export function sureFilterReason(event) {
+  if (isExcludedCountryMatch(event)) return 'Vietnam';
   const country = event?.country || '';
   const league = event?.tournament || event?.league || '';
   const home = event?.home || '';

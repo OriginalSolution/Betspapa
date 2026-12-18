@@ -1,5 +1,6 @@
 import { mapSportyEvent, type SportyEvent } from '../data/sporty';
 import type { Match, MatchEvent, MatchStatus } from '../types';
+import { isExcludedCountryMatch } from './excludedCountry.mjs';
 import { isDummyEventId, isSimulatedFixture } from './simulated';
 
 /** In-play football on the same fixture service the board already uses. The public label stays Betspapa fixtures. */
@@ -301,6 +302,12 @@ export function parseLiveEvent(event: LiveEvent, tournament?: LiveTournament): M
 
 export function isRealMatch(match: Match): boolean {
   if (isDummyEventId(match.id)) return false;
+  if (isExcludedCountryMatch({
+    country: match.competition.area,
+    tournament: match.competition.name,
+    home: match.home.name,
+    away: match.away.name,
+  })) return false;
   return !isSimulatedFixture({
     country: match.competition.area,
     tournament: match.competition.name,

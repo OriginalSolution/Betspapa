@@ -7,6 +7,7 @@ import { withoutDc12 } from './dc12.mjs';
 import { agreeSideOffers, strongerSide } from './strongerSide.mjs';
 import { fetchTeamLast10 } from './matchInsight.mjs';
 import { attachTableSides } from './tableSides.mjs';
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { excludeTableClashes, logStandingsMisses, standingsNotes } from './standingsFilter.mjs';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -91,6 +92,7 @@ export function selectFixtures(events, now = Date.now(), horizonMs = HORIZON_MS,
     .filter((event) => {
       const kick = Date.parse(event?.kickoff || '');
       if (!Number.isFinite(kick) || kick < clock || kick > clock + horizonMs) return false;
+      if (isExcludedCountryMatch(event)) return false;
       return Boolean(competitorUid(event?.homeId) && competitorUid(event?.awayId) && event?.eventId);
     })
     .sort((a, b) => String(a.kickoff).localeCompare(String(b.kickoff)))

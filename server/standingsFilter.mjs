@@ -11,6 +11,7 @@
  */
 import { canon, isCupLeague, tableClash } from './bankerFilters.mjs';
 import { strongerSide } from './strongerSide.mjs';
+import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
 
 export const MIN_TABLE_SIZE = 8;
 export const STANDING_RULE =
@@ -170,6 +171,11 @@ export function excludeTableClashes(events, options = {}) {
   const dropped = [];
   const missing = [];
   for (const event of Array.isArray(events) ? events : []) {
+    const country = excludedCountryReason(event);
+    if (country) {
+      dropped.push({ event, reason: country });
+      continue;
+    }
     const verdict = standingsVerdict(event, options);
     if (verdict.missing) missing.push({ event, reason: verdict.reason });
     if (verdict.drop) {
@@ -254,6 +260,10 @@ export function applyStandingRule(legs, catalogue = []) {
       apos: live ? event.apos : (leg.apos || event.apos),
       tableN: live ? event.tableN : (leg.tableN || event.tableN),
       tableSource: live ? 'live' : (event.tableSource || leg.tableSource || ''),
+      home: leg.home || event.home || event.homeTeamName || '',
+      away: leg.away || event.away || event.awayTeamName || '',
+      country: leg.country || event.country || event.category || '',
+      match: leg.match || event.match || '',
       tournament: leg.tournament || leg.league || event.tournament || event.league,
       league: leg.league || event.league || event.tournament,
       market: leg.market || leg.grade || dcMarketId(leg) || '',

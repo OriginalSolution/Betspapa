@@ -32,6 +32,7 @@ import { createLineups, lineupNote, lineupWanted } from './lineups.mjs';
 import { bankerNote, bankerWanted, createBanker } from './banker.mjs';
 import { captureBooked, readScorecard } from './learnLog.mjs';
 import { startMemWatch } from './memWatch.mjs';
+import { withoutExcludedCountry } from '../src/lib/excludedCountry.mjs';
 import { flattenPrematch, loadHandicapPrices, loadUpcomingEvents, mergePrices } from './upcoming.mjs';
 import { createPastFixtures, fixturesCacheControl, isPastRange } from './pastFixtures.mjs';
 import { maybeSaveOddsSnapshot } from './oddsSnapshots.mjs';
@@ -949,7 +950,7 @@ async function handleApi(req, res, url) {
   if (url.pathname === '/api/sportybet/upcoming') {
     // Public fixture feed the Android app reads directly. Real fixtures only.
     try {
-      const events = await loadUpcomingEvents({ force: url.searchParams.get('force') === '1', warm: true });
+      const events = withoutExcludedCountry(await loadUpcomingEvents({ force: url.searchParams.get('force') === '1', warm: true }));
       const decorated = withCrests(withOccurrence(events));
       send(req, res, 200, { source: 'betspapa', generatedAt: new Date().toISOString(), count: decorated.length, events: decorated }, 'public, max-age=60');
     } catch (error) {
@@ -1000,14 +1001,14 @@ async function handleApi(req, res, url) {
       } catch (error) {
         console.error(`[fixtures] In-play list was not merged: ${error instanceof Error ? error.message : error}`);
       }
-      const events = past
+      const events = withoutExcludedCountry(past
         ? await pastFixtures.fixturesForRange({
             fromMs,
             toMs,
             known: filtered,
             resultsView: (day) => results.view(day),
           })
-        : pastFixtures.mergeToday(filtered, fromMs, toMs);
+        : pastFixtures.mergeToday(filtered, fromMs, toMs));
       send(req, res, 200, { source: 'betspapa', events: withCrests(withOccurrence(events)) }, fixturesCacheControl(fromMs, toMs));
     } catch (error) {
       send(req, res, 502, { error: error.message || 'Fixture feed failed' });

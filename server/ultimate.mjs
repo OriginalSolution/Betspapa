@@ -8,6 +8,7 @@
  *
  * Pure functions only: no network, no disk.
  */
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { SELECTIONS } from './selection.mjs';
 import { canon, dropReason } from './bankerFilters.mjs';
 
@@ -240,6 +241,7 @@ function favouriteSide(leg, catalogueEvent) {
 
 /** Ultimate's own v1 rules for one leg. '' keeps it. */
 export function ruleDrop(leg, { now = Date.now(), catalogueEvent = null, cuts = null } = {}) {
+  if (isExcludedCountryMatch(leg) || isExcludedCountryMatch(catalogueEvent)) return 'Vietnam';
   const mid = String(leg.marketId);
   const oid = String(leg.outcomeId);
   const key = leg.market || '';

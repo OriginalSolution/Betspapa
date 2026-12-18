@@ -1,6 +1,7 @@
 /** Upcoming fixtures, league tables and last-10 form. No share booking. */
 import { BUSY_FIXTURE_THRESHOLD, BUSY_LEAGUE_SOURCE } from './bankerConfig.mjs';
 import { defenceFor, tablePositions } from './bankerDefence.mjs';
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { canon, isCupLeague, isSenior, leagueKey } from './bankerFilters.mjs';
 import { find1up, find1x2, find2up, findAhMinus1, findO25, findOver15, findTeamO15, findUnder45, isOpenStatus } from './bankerMarkets.mjs';
 import { SHIELD_GA_RATIO, SHIELD_MIN_VENUE_GAMES, U45_FILTER_OVER, U45_LAST_N } from './bankerConfig.mjs';
@@ -128,6 +129,7 @@ async function readUpcoming(request) {
 }
 
 export function candidateFromEvent(event) {
+  if (isExcludedCountryMatch(event)) return null;
   const ah = findAhMinus1(event);
   if (!ah) return null;
   const home = event.homeTeamName || '';
@@ -392,7 +394,7 @@ function goalsCandidate(event) {
   const league = event._league || '';
   const kickMs = Number(event.estimateStartTime) || 0;
   if (!isOpenStatus(event.matchStatus || event.status)) return null;
-  if (!isSenior(country, league, home, away)) return null;
+  if (isExcludedCountryMatch(event) || !isSenior(country, league, home, away)) return null;
   return {
     eventId: String(event.eventId || ''),
     home,

@@ -4,6 +4,7 @@
  * Closed kickoffs are left out.
  */
 
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { priceInRange } from './oddsRange.mjs';
 
 const TIP = 0.8;
@@ -35,6 +36,7 @@ export function qualifyEvents(events, now = new Date()) {
     const kick = new Date(event?.kickoff).getTime();
     if (!Number.isFinite(kick) || kick < nowMs || kick < start || kick > end) continue;
     if (!/^sr:match:\d+$/.test(String(event.eventId || '')) || !event.home || !event.away) continue;
+    if (isExcludedCountryMatch(event)) continue;
     const odds = event.odds && typeof event.odds === 'object' ? event.odds : null;
     if (!odds) continue;
     const homeImp = odds.home ? 1 / odds.home : 0;

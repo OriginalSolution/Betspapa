@@ -89,6 +89,7 @@ import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
 import { bookBody, bookShare, readCode, readDesk, sameSelections, selectionKey } from './bankerRead.mjs';
 import { assemble, priceStillOk, productOdds, unstartedLegOutsideBand } from './bankerRules.mjs';
+import { excludedShareVerdict, reviseStoredBookings } from '../src/lib/excludedCountry.mjs';
 import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
 import { SURE80, SURE100, SURE_STRATEGIES, SURE_CODE_MIN_TOTAL, SURE_CODE_MAX_LEGS, SURE100_MIN_ACCEPT, SURE_MAX_CODES_PER_MATCH, SURE_SHORT_MIN_LEGS, pickSureDay, sure80Groups, sure100Group, sureSkipWhy } from './sureStrategies.mjs';
 import { ULTIMATE_STRATEGY, ULT_SLIP_MIN, ULT_SLIP_RUNG, selectPool, ultimateGroups, ultimateLabel } from './ultimate.mjs';
@@ -643,7 +644,37 @@ export function createBanker(options = {}) {
   }
 
   function shown(key) {
-    return uniqueCodes(state.order[key] || []).map((code) => state.codes[code]).filter((row) => row?.readOk);
+    const rows = uniqueCodes(state.order[key] || []).map((code) => state.codes[code]).filter((row) => row?.readOk);
+    // A share code that still contains a Vietnam leg is never served. The legs stay
+    // intact on the stored row until that code is retired or replaced.
+    return reviseStoredBookings(rows, { now: now(), minLegs: MIN_SLIP_LEGS }).serve;
+  }
+
+  /**
+   * Invalidate stored share codes that contain a Vietnam leg. Unstarted codes are
+   * retired here; the next booking pass books a new code from the clean legs when
+   * at least 5 remain, and books nothing when fewer remain. A started code cannot
+   * be replaced, so it is only kept out of the served list.
+   */
+  function quarantineExcludedShares() {
+    const clock = now();
+    let changed = false;
+    for (const [key, codes] of Object.entries(state.order || {})) {
+      const rows = uniqueCodes(codes || []).map((code) => state.codes[code]).filter((row) => row && row.readOk && !row.superseded);
+      const plan = reviseStoredBookings(rows, { now: clock, minLegs: MIN_SLIP_LEGS });
+      for (const item of plan.drop) {
+        const row = item.row;
+        if (!row || row.seed || isLockedCode(row, clock)) continue;
+        retireRow(key, row.strategy, row);
+        changed = true;
+        logOnce(`[codes] ${row.strategy} ${row.code}: Vietnam leg on a booked code; retired (${(item.legs || []).length} clean legs, below ${MIN_SLIP_LEGS})`);
+      }
+      for (const item of plan.rebook) {
+        logOnce(`[codes] ${item.row?.strategy} ${item.code}: Vietnam leg on a booked code; hidden until rebook (${(item.legs || []).length} clean legs)`);
+      }
+    }
+    if (changed) save();
+    return changed;
   }
 
   function partOf(row) {
@@ -797,6 +828,7 @@ export function createBanker(options = {}) {
   }
 
   function view() {
+    quarantineExcludedShares();
     const clock = now();
     const monday = weekMonday(clock);
     const today = isoDay(clock);
@@ -899,6 +931,7 @@ export function createBanker(options = {}) {
   }
 
   async function readUnstarted(clock = now()) {
+    quarantineExcludedShares();
     const rows = unstartedRows(clock);
     if (rows.length) await mapPool(rows, 3, (row) => readOne(row));
     state.driftReadAt = new Date(clock).toISOString();
@@ -1019,6 +1052,7 @@ export function createBanker(options = {}) {
   }
   function stableDay(strategy, live, clock, force) {
     if (force || !NT_STABLE.has(strategy) || !live.length) return false;
+    if (live.some((row) => !row.seed && !slipHasStarted(row, clock) && excludedShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS }).action !== 'keep')) return false;
     return !live.some((row) => !row.seed && !slipHasStarted(row, clock) && hasUnavailableLeg(row, clock));
   }
 
@@ -1226,6 +1260,10 @@ export function createBanker(options = {}) {
     const dropped = [];
     for (const row of openRows) {
       const rung = Number(row.rung) || (row.legs || []).length;
+      if (excludedShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS }).action !== 'keep') {
+        dropped.push(row);
+        continue;
+      }
       // Stable day: only a code with an unavailable unstarted leg is replaced; every other booked code stays.
       if (stable) {
         // A SHORT S35/S36 code (lean day) is replaced when the pool now reaches a full code, or when more qualifiers joined it.

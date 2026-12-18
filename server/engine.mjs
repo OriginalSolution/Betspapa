@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { bookAll } from './bookers.mjs';
 import { loadHistories } from './history.mjs';
 import { assertBookingRanges, boardDirty, projectBoard, serveBoard } from './oddsRange.mjs';
+import { excludedShareVerdict } from '../src/lib/excludedCountry.mjs';
 import { buildOccurrenceBoard, isOpenToday, isRealFixture, masterPick, teamUid } from './occurrence.mjs';
 import { attachTableSides } from './tableSides.mjs';
 import { loadSettled, rememberSettled, saveSettled } from './research.mjs';
@@ -36,19 +37,31 @@ function emptyState() {
   };
 }
 
+function withoutExcludedShare(slip, now) {
+  if (!slip) return slip;
+  const verdict = excludedShareVerdict(slip, { minLegs: 5, now });
+  if (verdict.action === 'keep') return slip;
+  if (verdict.action === 'drop') return null;
+  return { ...slip, legs: verdict.clean, legCount: verdict.clean.length, books: {}, bookedAt: null };
+}
+
 function publicState(state, now = new Date()) {
   const view = serveBoard(state, now);
+  const master = withoutExcludedShare(view.master, now);
+  const trends = (view.trends || []).map((slip) => withoutExcludedShare(slip, now)).filter(Boolean);
+  const tiers = (view.tiers || []).map((slip) => withoutExcludedShare(slip, now)).filter(Boolean);
+  const masterVerdict = excludedShareVerdict(view.master, { minLegs: 5, now });
   return {
     updatedAt: view.updatedAt,
     feedAt: view.feedAt,
     feedError: view.feedError,
     eventCount: (view.events || state.events || []).length,
-    legCount: view.master?.legCount ?? (view.legs || []).length,
+    legCount: master?.legCount ?? (view.legs || []).length,
     settlement: view.settlement,
-    books: view.books,
-    master: view.master,
-    trends: view.trends || [],
-    tiers: view.tiers || [],
+    books: masterVerdict.action === 'keep' ? view.books : {},
+    master,
+    trends,
+    tiers,
     issues: view.issues,
     cycleNotes: Array.isArray(view.cycleNotes) ? view.cycleNotes : null,
     researchDrops: Array.isArray(view.researchDrops) ? view.researchDrops.slice(0, 40) : [],
@@ -98,18 +111,21 @@ function slimBooks(books) {
   return next;
 }
 
-function slimSlip(slip, { cap = 0, includeLegs = true } = {}) {
+function slimSlip(slip, { cap = 0, includeLegs = true, now = Date.now() } = {}) {
   if (!slip) return null;
-  const legs = Array.isArray(slip.legs) ? slip.legs : [];
+  const rawLegs = Array.isArray(slip.legs) ? slip.legs : [];
+  const verdict = excludedShareVerdict(slip, { minLegs: 5, now });
+  if (verdict.action === 'drop') return null;
+  const legs = verdict.action === 'rebook' ? verdict.clean : rawLegs;
   const shown = !includeLegs ? [] : cap > 0 ? legs.slice(0, cap) : legs;
   return {
     id: slip.id,
     name: slip.name || slip.label || slip.id,
     label: slip.label || slip.name || slip.id,
     market: slip.market || null,
-    legCount: slip.legCount ?? legs.length,
-    bookedAt: slip.bookedAt || null,
-    books: slimBooks(slip.books),
+    legCount: verdict.action === 'rebook' ? legs.length : (slip.legCount ?? legs.length),
+    bookedAt: verdict.action === 'rebook' ? null : (slip.bookedAt || null),
+    books: verdict.action === 'rebook' ? {} : slimBooks(slip.books),
     legs: shown.map(slimLeg),
   };
 }
@@ -183,8 +199,8 @@ export function appEngineState(full) {
     updatedAt: state.updatedAt || null,
     legCount: state.legCount ?? state.master?.legCount ?? 0,
     master: slimSlip(state.master, { cap: 18 }),
-    trends: (state.trends || []).map((slip) => slimSlip(slip)),
-    tiers: (state.tiers || []).map((slip) => slimSlip(slip, { includeLegs: false })),
+    trends: (state.trends || []).map((slip) => slimSlip(slip)).filter(Boolean),
+    tiers: (state.tiers || []).map((slip) => slimSlip(slip, { includeLegs: false })).filter(Boolean),
     issues: Array.isArray(state.issues) ? state.issues.slice(0, 6) : [],
   };
 }
@@ -201,6 +217,7 @@ export function boardHasCodes(state) {
 
 function stillOpen(slip, now) {
   if (!slip) return slip;
+  if (excludedShareVerdict(slip, { now }).action !== 'keep') return { ...slip, legs: [], legCount: 0, books: {} };
   const clock = now instanceof Date ? now.getTime() : Number(now);
   const legs = (slip.legs || []).filter((leg) => {
     const kick = Date.parse(leg.kickoff || '');
@@ -256,6 +273,7 @@ function keptBoard(previous, next, now, note) {
  */
 export function holdMasterCodes(previous, next, now = new Date()) {
   if (!next || slipHasCode(next.master) || !slipHasCode(previous?.master)) return next;
+  if (excludedShareVerdict(previous.master, { now }).action !== 'keep') return next;
   const master = stillOpen(previous.master, now);
   if (!slipHasCode(master)) return next;
   const note = 'Keeping the last master codes until this cycle books the master slip.';

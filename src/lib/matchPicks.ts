@@ -1,6 +1,7 @@
 import { MARKETS } from '../data/board';
 import { marketLabel, type EngineLeg, type EngineState, type FormMark } from './engineSlips';
 import { publishableOdds } from './oddsFloor';
+import { isExcludedCountryMatch } from './excludedCountry.mjs';
 import { isSimulatedFixture } from './simulated';
 import type { Match } from '../types';
 
@@ -257,6 +258,12 @@ export function marketFilterLabel(market: string): string {
 
 function realFixture(card: MatchPickCard, match: Match | undefined): boolean {
   if (match?.feed === 'demo') return false;
+  if (isExcludedCountryMatch({
+    country: match?.competition.area,
+    tournament: match?.competition.name || card.league,
+    home: card.home,
+    away: card.away,
+  })) return false;
   return !isSimulatedFixture({
     country: match?.competition.area,
     tournament: match?.competition.name || card.league,
