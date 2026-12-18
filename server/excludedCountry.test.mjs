@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isExcludedCountryMatch, isVietnamMatch } from '../src/lib/excludedCountry.mjs';
+import { excludedShareVerdict, isExcludedCountryMatch, isVietnamMatch, reviseStoredBookings } from '../src/lib/excludedCountry.mjs';
+import { appEngineState } from './engine.mjs';
 import { applyStandingRule, excludeTableClashes } from './standingsFilter.mjs';
 import { eligibleEvent, buildIndexes, pickStrategy } from './extraStrategies.mjs';
 import { sureFilterReason } from './sureStrategies.mjs';
@@ -257,7 +258,7 @@ test('Code Hub and Master slips never keep a Vietnam leg', () => {
       ],
     },
   });
-  assert.deepEqual(mixed.legs.map((leg) => leg.eventId), ['sr:match:1']);
+  assert.equal(mixed, null);
 
   const board = assembleCodeHub([{
     shareCode: 'VLEAGUE',
@@ -344,4 +345,81 @@ test('Code Hub and Master slips never keep a Vietnam leg', () => {
   const ids = groups.flatMap((board) => (board.legs || []).map((leg) => leg.eventId));
   assert.equal(ids.includes('sr:match:90'), false);
   assert.ok(ids.includes('sr:match:1'));
+});
+
+test('later Vietnamese clubs are excluded, including diacritics', () => {
+  const cup = { country: 'International', tournament: 'AFC Champions League' };
+  const names = ['Bac Ninh', 'Bắc Ninh', 'Xuan Thien Phu Tho', 'Phu Tho', 'Phú Thọ', 'DH van Hien', 'Van Hien', 'Đại học Văn Hiến'];
+  for (const home of names) {
+    assert.equal(isVietnamMatch(row({ ...cup, home, away: 'Al Hilal' })), true, home);
+  }
+  assert.equal(isExcludedCountryMatch(row({ country: 'Thailand', tournament: 'Thai League', home: 'Phuket Andaman', away: 'Chiangmai' })), false);
+});
+
+test('a stored booked code with a Vietnam leg is rebooked or dropped, and the old share code is not served', () => {
+  const now = Date.parse('2026-12-18T12:00:00Z');
+  const kick = Date.parse('2026-12-18T18:00:00Z');
+  const clean = (id, home) => ({
+    eventId: `sr:match:${id}`,
+    market: 'home',
+    home,
+    away: 'Away FC',
+    odds: 1.3,
+    kickMs: kick,
+    kickoff: '2026-12-18T18:00:00Z',
+    gradeStatus: 'open',
+    country: 'England',
+    league: 'Premier League',
+  });
+  const vietnam = {
+    eventId: 'sr:match:90',
+    market: 'home',
+    home: 'Hanoi FC',
+    away: 'Hai Phong',
+    odds: 1.25,
+    kickMs: kick,
+    kickoff: '2026-12-18T18:00:00Z',
+    gradeStatus: 'open',
+    country: 'Vietnam',
+    league: 'V.League 1',
+  };
+  const rebookRow = { code: 'OLDSIX', readOk: true, strategy: 'classic', legs: [1, 2, 3, 4, 5].map((id) => clean(id, `Home ${id}`)).concat(vietnam) };
+  const dropRow = { code: 'OLDFOUR', readOk: true, strategy: 'master-asc', legs: [6, 7, 8, 9].map((id) => clean(id, `Home ${id}`)).concat(vietnam) };
+  const keepRow = { code: 'CLEAN01', readOk: true, strategy: 'sure80', legs: [11, 12, 13, 14, 15].map((id) => clean(id, `Home ${id}`)) };
+  assert.equal(excludedShareVerdict(rebookRow, { now, minLegs: 5 }).action, 'rebook');
+  assert.equal(excludedShareVerdict(dropRow, { now, minLegs: 5 }).action, 'drop');
+  assert.equal(excludedShareVerdict(keepRow, { now, minLegs: 5 }).action, 'keep');
+  const plan = reviseStoredBookings([rebookRow, dropRow, keepRow], { now, minLegs: 5 });
+  assert.deepEqual(plan.serve.map((row) => row.code), ['CLEAN01']);
+  assert.equal(plan.serve[0].legs.length, 5);
+  assert.equal(plan.rebook[0].code, 'OLDSIX');
+  assert.equal(plan.rebook[0].legs.length, 5);
+  assert.equal(plan.rebook[0].legs.some((leg) => isExcludedCountryMatch(leg)), false);
+  assert.equal(plan.drop[0].code, 'OLDFOUR');
+  assert.equal(JSON.stringify(plan.serve).includes('OLDSIX'), false);
+  assert.equal(JSON.stringify(plan.serve).includes('OLDFOUR'), false);
+  assert.equal(JSON.stringify(plan.serve).includes('Hanoi FC'), false);
+});
+
+test('an engine slip does not keep a share code that contains a Vietnam leg', () => {
+  const kickoff = '2099-06-01T15:00:00.000Z';
+  const clean = (id) => ({ eventId: `sr:match:${id}`, market: 'over15', match: `Home ${id} vs Away ${id}`, kickoff, odds: 1.3, occurrence: 0.8, sample: '8/10' });
+  const vietnam = { eventId: 'sr:match:90', market: 'over15', match: 'Hanoi FC vs Hai Phong', home: 'Hanoi FC', away: 'Hai Phong', kickoff, odds: 1.25, occurrence: 0.8, sample: '8/10' };
+  const books = { sportybet: { parts: [{ code: 'BADCODE', link: 'https://www.sportybet.com/gh/?shareCode=BADCODE', totalOdds: 4, legs: 6, matches: [] }] } };
+  const rebooked = appEngineState({
+    master: { id: 'master', label: '80%+ Master Slip', legCount: 6, legs: [1, 2, 3, 4, 5].map(clean).concat(vietnam), books },
+    trends: [],
+    tiers: [],
+  });
+  assert.equal(rebooked.master.books.sportybet, undefined);
+  assert.equal(rebooked.master.legs.length, 5);
+  assert.equal(JSON.stringify(rebooked).includes('BADCODE'), false);
+  assert.equal(JSON.stringify(rebooked).includes('Hanoi FC'), false);
+  const dropped = appEngineState({
+    master: { id: 'master', label: '80%+ Master Slip', legs: [clean(1), clean(2), vietnam], books },
+    trends: [],
+    tiers: [],
+  });
+  assert.equal(dropped.master, null);
+  assert.equal(JSON.stringify(dropped).includes('BADCODE'), false);
 });

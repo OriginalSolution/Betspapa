@@ -128,6 +128,21 @@ function legFromDetail(detail) {
   };
 }
 
+function detailIsVietnam(detail) {
+  if (!detail || typeof detail !== 'object') return false;
+  if (detail.sportId && String(detail.sportId) !== FOOTBALL) return false;
+  const home = String(detail.homeTeamName || '').trim();
+  const away = String(detail.awayTeamName || '').trim();
+  if (!home && !away) return false;
+  return isExcludedCountryMatch({
+    home,
+    away,
+    country: detail.categoryName || detail.country || detail.sport?.category?.name || '',
+    tournament: detail.tournamentName || detail.tournament || detail.league || '',
+    category: detail.categoryName || '',
+  });
+}
+
 /** One public feed item. Bet-builder cards and non-football cards are skipped. */
 export function codeFromFeedItem(item) {
   const code = item?.code || item;
@@ -135,6 +150,7 @@ export function codeFromFeedItem(item) {
   if (code.sportId && String(code.sportId) !== FOOTBALL) return null;
   const shareCode = realBookingCode(code.shareCode);
   if (!shareCode) return null;
+  if ((code.shareCodeDetail || []).some((detail) => detailIsVietnam(detail))) return null;
   const legs = [];
   const seen = new Set();
   for (const detail of code.shareCodeDetail || []) {

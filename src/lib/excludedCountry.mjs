@@ -57,6 +57,13 @@ const TEAM_PHRASES = [
   'dong thap',
   'quang ninh',
   'pho hien',
+  'bac ninh',
+  'xuan thien phu tho',
+  'xuan thien',
+  'phu tho',
+  'dh van hien',
+  'dai hoc van hien',
+  'van hien',
 ];
 
 const PLACE_KEYS = ['country', 'category', 'categoryName', 'area', '_country'];
@@ -151,4 +158,69 @@ export function excludedCountryReason(input) {
 
 export function withoutExcludedCountry(rows) {
   return (Array.isArray(rows) ? rows : []).filter((row) => !isExcludedCountryMatch(row));
+}
+
+function legList(row) {
+  return Array.isArray(row?.legs) ? row.legs : [];
+}
+
+function legStatus(leg) {
+  return String(leg?.gradeStatus || leg?.status || 'open');
+}
+
+/** A booked share has started once any leg has reached kick-off. */
+export function shareHasStarted(row, now = Date.now()) {
+  const clock = now instanceof Date ? now.getTime() : Number(now);
+  const first = Number(row?.firstKick) || 0;
+  if (first > 0 && first <= clock) return true;
+  return legList(row).some((leg) => {
+    const kick = Number(leg?.kickMs) || Date.parse(leg?.kickoff || '');
+    return Number.isFinite(kick) && kick > 0 && kick <= clock;
+  });
+}
+
+function shareStillOpen(row) {
+  return legList(row).some((leg) => legStatus(leg) === 'open');
+}
+
+/**
+ * What to do with a stored share code that contains a Vietnam leg.
+ * `keep` — the share has no Vietnam leg.
+ * `rebook` — it is still open and unstarted, and at least `minLegs` other legs remain.
+ * The old share code must not be served; those clean legs are booked again.
+ * `drop` — it is open and either already started or fewer than `minLegs` clean legs remain.
+ * The share code is invalidated and not served.
+ * A settled share that still names a Vietnam match is also `drop`, so the code is not served.
+ */
+export function excludedShareVerdict(row, { minLegs = 5, now = Date.now() } = {}) {
+  const legs = legList(row);
+  const excluded = [];
+  const clean = [];
+  for (const leg of legs) {
+    if (isExcludedCountryMatch(leg)) excluded.push(leg);
+    else clean.push(leg);
+  }
+  if (!excluded.length) return { action: 'keep', clean, excluded };
+  if (!shareStillOpen(row)) return { action: 'drop', clean, excluded };
+  if (!shareHasStarted(row, now) && clean.length >= minLegs) return { action: 'rebook', clean, excluded };
+  return { action: 'drop', clean, excluded };
+}
+
+/**
+ * Split stored booked rows. `serve` is the only list that may be shown:
+ * each row keeps its original share code and its original legs.
+ * `rebook` rows are removed from that list; their clean legs are booked as a new code.
+ * `drop` rows are invalidated and are not served.
+ */
+export function reviseStoredBookings(rows, options = {}) {
+  const serve = [];
+  const rebook = [];
+  const drop = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const verdict = excludedShareVerdict(row, options);
+    if (verdict.action === 'rebook') rebook.push({ row, code: row?.code || '', legs: verdict.clean });
+    else if (verdict.action === 'drop') drop.push({ row, code: row?.code || '', legs: verdict.clean });
+    else serve.push(row);
+  }
+  return { serve, rebook, drop };
 }
