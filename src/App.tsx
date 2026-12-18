@@ -134,6 +134,7 @@ function screenTitle(pathname: string, search: string): string {
       ultimate: 'Ultimate',
       oneup: '1UP early',
       tablepedigree: 'Table Pedigree',
+      venuegoals: 'Venue Goals',
     };
     const codeId = pathname.split('/')[2] || '';
     return names[codeId] || ntMarketTitle(codeId, isPlayStoreBuild()) || 'Codes';

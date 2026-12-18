@@ -7,7 +7,7 @@
 import { STANDING_RULE } from './standingsFilter.mjs';
 import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
 import { MIN_SLIP_RULE } from './packSlips.mjs';
-import { isExtraStrategy, rulesForExtra, NT_NEW_ROWS, TABLE_PEDIGREE } from './extraStrategies.mjs';
+import { isExtraStrategy, rulesForExtra, NT_NEW_ROWS, TABLE_PEDIGREE, VENUE_GOALS } from './extraStrategies.mjs';
 import { allMasterBoards, isMasterStrategy, rulesForMaster } from './masterSlips.mjs';
 import { ultimateRules } from './ultimate.mjs';
 
@@ -160,6 +160,7 @@ export const STRATEGIES = [
   { id: 'sure100', code: 'S36', name: '100-odds Sure', week: false },
   { id: 'oneup', code: 'S53', name: '1UP early', week: false },
   TABLE_PEDIGREE,
+  VENUE_GOALS,
   { id: 'ultimate', code: 'ULT', name: 'Ultimate', week: false },
   ...allMasterBoards(),
 ];

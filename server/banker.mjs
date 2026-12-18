@@ -82,6 +82,7 @@ import { rangeReason } from './oddsRange.mjs';
 import { attachTableSides } from './tableSides.mjs';
 import { refreshTablePositions, tablePositionsCached } from './ntTablePositions.mjs';
 import { PEDIGREE_REFRESH_BATCH, TABLE_PEDIGREE_ID, TABLE_PEDIGREE_NAME, pedigreeRefreshIds, stampPedigreePositions } from './tablePedigree.mjs';
+import { VENUE_GOALS_ID, VENUE_GOALS_NAME, VENUE_GOALS_REFRESH_BATCH, stampVenueGoals, venueGoalsRefreshIds, venueGoalsSummary } from './venueGoals.mjs';
 import { NT_TABLE_RULES_DAY, ntTableRulesActive } from './ntRules.mjs';
 import { hasLeagueTable, isLowerLeagueException } from './standingsFilter.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
@@ -544,6 +545,7 @@ export function createBanker(options = {}) {
         market: prior?.market || prior?.grade || leg.market || leg.grade || '',
         ...(prior?.highRisk ? { highRisk: true, highRiskWhy: prior.highRiskWhy || '' } : {}),
         ...(row.strategy === ULTIMATE_STRATEGY && prior ? { free: prior.free === true, freeCap: prior.freeCap, rank: prior.rank } : {}),
+        ...(row.strategy === VENUE_GOALS_ID && prior?.free === true ? { free: true, freeCap: prior.freeCap, freeFloor: prior.freeFloor } : {}),
       };
     });
     row.totalOdds = productOdds(row.legs);
@@ -1406,7 +1408,7 @@ export function createBanker(options = {}) {
         reason: source.reason || leg.reason || '',
         confidence: source.confidence ?? leg.confidence,
         ...(source.highRisk === true ? { highRisk: true } : {}),
-        ...(source.free === true ? { free: true, freeCap: source.freeCap, score: source.score } : {}),
+        ...(source.free === true ? { free: true, freeCap: source.freeCap, freeFloor: source.freeFloor, score: source.score } : {}),
         ...(source.ntMarket ? { ntMarket: source.ntMarket } : {}),
         ...(Number(source.oddsCapExclusive) > 1 ? { oddsCapExclusive: Number(source.oddsCapExclusive) } : {}),
       };
@@ -1834,7 +1836,7 @@ export function createBanker(options = {}) {
       tableN: leg.tableN || null,
       tableSource: leg.tableSource || '',
       ...(leg.highRisk === true ? { highRisk: true } : {}),
-      ...(leg.free === true ? { free: true, freeCap: leg.freeCap, score: leg.score } : {}),
+      ...(leg.free === true ? { free: true, freeCap: leg.freeCap, ...(Number(leg.freeFloor) > 1 ? { freeFloor: Number(leg.freeFloor) } : {}), score: leg.score } : {}),
       ...(leg.ntMarket ? { ntMarket: leg.ntMarket } : {}),
       ...(Number(leg.oddsCapExclusive) > 1 ? { oddsCapExclusive: Number(leg.oddsCapExclusive) } : {}),
       ...(leg.highRisk ? { highRisk: true, highRiskWhy: leg.highRiskWhy || '' } : {}),
@@ -2012,7 +2014,7 @@ export function createBanker(options = {}) {
       if (!readLeg) return 'not on the SportyBet read-back (unavailable)';
       if (!readLeg.open) return `closed or suspended on the read-back (${readLeg.status || 'no status'}${readLeg.odds > 1 ? '' : ', no price'})`;
       const flags = {
-        ...(sent?.free === true ? { free: true, freeCap: sent.freeCap } : {}),
+        ...(sent?.free === true ? { free: true, freeCap: sent.freeCap, freeFloor: sent.freeFloor } : {}),
         ...(Number(sent?.oddsCapExclusive) > 1 ? { oddsCapExclusive: Number(sent.oddsCapExclusive) } : {}),
       };
       // The sent leg names the market (the read-back grade is blank for BTTS, DC and other non-Banker markets).
@@ -2417,7 +2419,7 @@ export function createBanker(options = {}) {
     for (const row of SHIPPED_EXTRA) {
       // ntOnly: re-run only the NerdyTips family (NerdyTips 50 books Asc/Desc/Conf, Best, by-market, Combos, Ladder and Treble in its own pass).
       if (opts.ntOnly && row.id !== NT_STRATEGY) continue;
-      if (row.id === 'safety' || row.id === TABLE_PEDIGREE_ID || row.id === LADDER_STRATEGY || row.id === TREBLE_STRATEGY || row.id === NT_COMBO_STRATEGY || row.id === NT_BEST_STRATEGY || NT_MARKET_IDS.includes(row.id) || NT_CAPPED_STRATEGIES.includes(row.id) || SURE_STRATEGIES.includes(row.id)) continue;
+      if (row.id === 'safety' || row.id === TABLE_PEDIGREE_ID || row.id === VENUE_GOALS_ID || row.id === LADDER_STRATEGY || row.id === TREBLE_STRATEGY || row.id === NT_COMBO_STRATEGY || row.id === NT_BEST_STRATEGY || NT_MARKET_IDS.includes(row.id) || NT_CAPPED_STRATEGIES.includes(row.id) || SURE_STRATEGIES.includes(row.id)) continue;
       let picked;
       let board = fixtures;
       if (row.id === NT_STRATEGY) {
@@ -2590,6 +2592,30 @@ export function createBanker(options = {}) {
       await bookPackedDaily(TABLE_PEDIGREE_ID, id, picked.picks || [], extraSkipWhy(picked, TABLE_PEDIGREE_NAME), { ...opts, confirmEmpty: fixtures.length > 0 });
     } catch (error) {
       log.error?.(`[codes] tablepedigree: ${error instanceof Error ? error.message : error}`);
+    }
+    try {
+      const cached = tablePositionsCached(dir);
+      const ids = venueGoalsRefreshIds(fixtures, cached, clock, VENUE_GOALS_REFRESH_BATCH);
+      if (ids.length) {
+        await refreshTablePositions({
+          dataDir: dir,
+          eventIds: ids,
+          maxAgeMs: 0,
+          socks: process.env.LEARN_SOCKS ?? undefined,
+          concurrency: 4,
+          label: 'venue goals',
+          log: (line) => log.info?.(line),
+        });
+      }
+      const board = stampVenueGoals(fixtures, tablePositionsCached(dir));
+      const picked = pickStrategy(VENUE_GOALS_ID, board, indexes, {
+        now: clock, requireOdds: true, priceOf, keepSkipped: true,
+      });
+      const stamped = board.filter((event) => event.goalSplit).length;
+      logOnce(`[codes] venuegoals ${id}: ${venueGoalsSummary(picked.picks, picked.skipped)}; profiles ${stamped}/${board.length}`);
+      await bookPackedDaily(VENUE_GOALS_ID, id, picked.picks || [], extraSkipWhy(picked, VENUE_GOALS_NAME), { ...opts, confirmEmpty: fixtures.length > 0 });
+    } catch (error) {
+      log.error?.(`[codes] venuegoals: ${error instanceof Error ? error.message : error}`);
     }
   }
 

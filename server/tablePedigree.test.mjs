@@ -66,7 +66,7 @@ test('S54 Table Pedigree is registered for booking, rules, and the client', () =
     assert.equal(row.week, false);
   }
   const codes = STRATEGIES.map((row) => row.code).filter((code) => /^S\d+$/.test(code)).map((code) => Number(code.slice(1)));
-  assert.equal(Math.max(...codes), 54);
+  assert.ok(Math.max(...codes) >= 54);
   assert.equal(STRATEGIES.find((row) => row.id === 'oneup').code, 'S53');
   assert.equal(new Set(STRATEGIES.map((row) => row.code)).size, STRATEGIES.length);
   const text = rulesFor(TABLE_PEDIGREE_ID).join(' ');
@@ -289,6 +289,7 @@ test('ensureExtraStrategies books Table Pedigree from the cached match-day table
     gpH: row.gpH,
     gpA: row.gpA,
     tableN: row.tableN,
+    goalSplit: { avgGp: 0, gpm: 0, home: { venue: 0 }, away: { venue: 0 } },
   }));
   writeFileSync(join(dir, 'learn', 'nt-table-positions.jsonl'), `${lines.join('\n')}\n`);
   const booked = [];

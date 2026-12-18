@@ -10,6 +10,7 @@ import { priceInRange, strictInRange, rangeReason } from './oddsRange.mjs';
 import { marketBackedSide } from './lastFiveFilter.mjs';
 import { ONE_UP_FROM, ONE_UP_MAX_EXCL, isOneUpMarket, lostTooMany, oneUpBandText, oneUpPriceOk } from './oneUp.mjs';
 import { TABLE_PEDIGREE, TABLE_PEDIGREE_ID, tablePedigreeDecision, tablePedigreeSkipReason } from './tablePedigree.mjs';
+import { VENUE_GOALS, VENUE_GOALS_ID, profileForEvent, venueGoalsDecision, venueGoalsSkip } from './venueGoals.mjs';
 import { SCORE_MIN, scoreTip, scoredMarket } from './ntScore.mjs';
 import { teamUid } from './occurrence.mjs';
 import { isDc12 } from './dc12.mjs';
@@ -25,7 +26,7 @@ import { LADDER_FIRST, LADDER_MAX, LADDER_STEP } from './nerdyLadder.mjs';
 import { SURE_STRATEGIES, sureRules } from './sureStrategies.mjs';
 import { NT_KICK_MARGIN_MS, NT_O25_MIN_ODDS, NT_O25_MAX_ODDS, NT_O25_MIN_SOT, NT_O25_MIN_BTTS, NT_MIN_VENUE_GAMES, NT_MAX_LEGS } from './nerdyTips.mjs';
 
-export { TABLE_PEDIGREE };
+export { TABLE_PEDIGREE, VENUE_GOALS };
 
 export const EXTRA_PART = 50;
 export const SAFETY_SIZE = 10;
@@ -105,6 +106,7 @@ export const EXTRA_STRATEGIES = [
   { id: 'sure100', code: 'S36', name: '100-odds Sure', week: false },
   { id: 'oneup', code: 'S53', name: '1UP early', week: false },
   TABLE_PEDIGREE,
+  VENUE_GOALS,
 ];
 
 export const EXTRA_BY_ID = new Map(EXTRA_STRATEGIES.map((row) => [row.id, row]));
@@ -140,6 +142,7 @@ export const SHIPPED_EXTRA = [
   { id: 'sure100', code: 'S36', name: '100-odds Sure', week: false },
   { id: 'oneup', code: 'S53', name: '1UP early', week: false },
   TABLE_PEDIGREE,
+  VENUE_GOALS,
 ];
 export const SHIPPED_EXTRA_IDS = SHIPPED_EXTRA.map((row) => row.id);
 export const SAFETY_PARENTS = ['fortress', 'lategoals', 'youth'];
@@ -2008,6 +2011,27 @@ export function pickTablePedigree(event, _indexes, _cutMs, priceOf) {
   return pick;
 }
 
+/** One Venue Goals leg per match. The highest-priority line that fits is the only one returned. */
+export function pickVenueGoals(event, indexes, cutMs, priceOf) {
+  const decision = venueGoalsDecision(event, profileForEvent(event, indexes, cutMs), (market) => priceOn(event, market, priceOf));
+  if (!decision.ok) return null;
+  const pick = pickShape(event, decision.market, {
+    strategy: VENUE_GOALS_ID,
+    confidence: 0.7,
+    reason: '',
+  });
+  pick.odds = decision.odds;
+  pick.marketRank = decision.marketRank;
+  pick.strictness = decision.strictness;
+  if (decision.path) pick.path = decision.path;
+  if (decision.free) {
+    pick.free = true;
+    pick.freeFloor = decision.freeFloor;
+    pick.freeCap = decision.freeCap;
+  }
+  return pick;
+}
+
 /**
  * NerdyTips 50 (S28). Books NerdyTips' own best tip for the match, never another
  * market. A win or double chance is booked as 1UP. `options.nerdy.tips` maps
@@ -2372,6 +2396,7 @@ const PICKERS = {
   nerdytips: pickNerdyTips,
   oneup: pickOneUp,
   [TABLE_PEDIGREE_ID]: pickTablePedigree,
+  [VENUE_GOALS_ID]: pickVenueGoals,
 };
 
 export function eligibleEvent(event, strategy, { now = 0 } = {}) {
@@ -2443,7 +2468,10 @@ export function pickStrategy(strategy, events, indexes, { now = 0, requireOdds =
     if (!pick) {
       if (keepSkipped) {
         const why = strategy === TABLE_PEDIGREE_ID ? tablePedigreeSkipReason(event, pedigreePrice(event, priceOf)) : '';
-        skipped.push({ event, reason: why || 'did not fit' });
+        if (strategy === VENUE_GOALS_ID) {
+          const skip = venueGoalsSkip(event, indexes, cut, priceOf);
+          skipped.push({ event, reason: skip.public || 'did not fit', detail: skip.detail || '' });
+        } else skipped.push({ event, reason: why || 'did not fit' });
       }
       continue;
     }
@@ -2465,6 +2493,7 @@ export function pickStrategy(strategy, events, indexes, { now = 0, requireOdds =
     nerdyconf: (a, b) => b.confidence - a.confidence || a.odds - b.odds,
     // S37 and S38-S52 choose by league-index rating, then NerdyTips confidence, then the lower price.
     [NT_BEST_STRATEGY]: (a, b) => b.score - a.score || b.confidence - a.confidence || a.odds - b.odds,
+    [VENUE_GOALS_ID]: (a, b) => a.marketRank - b.marketRank || b.strictness - a.strictness,
     ...Object.fromEntries(NT_MARKET_IDS.map((id) => [id, (a, b) => b.score - a.score || b.confidence - a.confidence || a.odds - b.odds])),
   }[strategy] || ((a, b) => b.confidence - a.confidence);
   picks.sort((a, b) => order(a, b) || a.kickMs - b.kickMs || String(a.eventId).localeCompare(String(b.eventId)));
@@ -2795,6 +2824,15 @@ export function rulesForExtra(id) {
       form,
       minSlip,
       'Women’s & youth: only women’s, youth, reserve or academy fixtures that SportyBet Ghana prices, never virtual or SRL. The league’s over / BTTS / to-score market must have hit at least 80% over 16 earlier games, and both sides must fit.',
+      pack,
+    ];
+  }
+  if (id === VENUE_GOALS_ID) {
+    return [
+      standing,
+      form,
+      minSlip,
+      'Venue Goals books one goals leg for a match. The match is used once. Women’s, youth, reserve and SRL matches are left out. Cup ties are left out.',
       pack,
     ];
   }

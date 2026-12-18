@@ -147,10 +147,12 @@ export function isFreeLeg(leg) {
   return Boolean(leg) && leg.free === true;
 }
 
-/** A free leg needs a real price; the Ascending / Descending / Confidence codes also carry their own `freeCap` (1.45). */
+/** A free leg needs a real price. `freeCap` is its ceiling. `freeFloor`, when set, is its own floor. */
 export function freePriceOk(leg, price) {
   const value = Number(price);
   if (!Number.isFinite(value) || value <= 1.01) return false;
+  const floor = Number(leg?.freeFloor);
+  if (Number.isFinite(floor) && floor > 1 && value + 1e-9 < floor) return false;
   const cap = Number(leg?.freeCap);
   return !(Number.isFinite(cap) && cap > 1 && value > cap + 1e-9);
 }
@@ -189,7 +191,14 @@ export function priceNearRange(market, price, leg) {
 }
 
 export function rangeReason(market, price, leg) {
-  if (isFreeLeg(leg)) return Number(leg?.freeCap) > 1 ? `${Number(price).toFixed(2)} is outside 1.01–${Number(leg.freeCap).toFixed(2)}.` : `${Number(price).toFixed(2)} is not a bookable price.`;
+  if (isFreeLeg(leg)) {
+    const cap = Number(leg?.freeCap);
+    const floor = Number(leg?.freeFloor);
+    const shown = Number.isFinite(Number(price)) ? Number(price).toFixed(2) : 'missing';
+    if (floor > 1 && cap > 1) return `${shown} is outside ${floor.toFixed(2)}–${cap.toFixed(2)}.`;
+    if (cap > 1) return `${shown} is outside 1.01–${cap.toFixed(2)}.`;
+    return `${shown} is not a bookable price.`;
+  }
   const range = rangeFor(market);
   const value = Number(price);
   const shown = Number.isFinite(value) ? value.toFixed(2) : 'missing';
