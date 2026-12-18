@@ -208,7 +208,7 @@ export function isDummyId(eventId) {
 }
 
 /**
- * Fixtures the bookable catalogue leaves out (Vietnam, Indonesian leagues) are kept
+ * Fixtures the bookable catalogue leaves out (Vietnam, Indonesian leagues, Israeli leagues) are kept
  * here so an unstarted booked leg can still be matched to its country. Not served or booked.
  */
 const excludedLive = new Map();
@@ -222,7 +222,7 @@ function rememberExcludedFixture(record) {
   }
 }
 
-/** Indonesian and Vietnam fixtures seen on the live list, for standing-rule matching only. */
+/** Indonesian, Israeli, and Vietnam fixtures seen on the live list, for standing-rule matching only. */
 export function excludedLiveFixtures() {
   return [...excludedLive.values()];
 }

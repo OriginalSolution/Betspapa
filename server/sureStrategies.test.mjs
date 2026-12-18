@@ -79,7 +79,7 @@ test('price outside 1.20-1.45 or above the league fit is skipped', () => {
 
 test('filters youth, reserve, women, SRL and amateur tiers', () => {
   assert.equal(sureFilterReason({ country: 'Wales', tournament: 'Cymru Premier', home: 'A', away: 'B' }), 'amateur / regional tier');
-  assert.equal(sureFilterReason({ country: 'Israel', tournament: 'Liga Alef', home: 'A', away: 'B' }), 'amateur / regional tier');
+  assert.equal(sureFilterReason({ country: 'Israel', tournament: 'Liga Alef', home: 'A', away: 'B' }), 'Israel');
   assert.equal(sureFilterReason({ country: 'Spain', tournament: 'Tercera Federacion', home: 'A', away: 'B' }), 'amateur / regional tier');
   assert.equal(sureFilterReason({ country: 'Germany', tournament: 'Regionalliga West', home: 'A', away: 'B' }), 'amateur / regional tier');
   assert.equal(sureFilterReason({ country: 'Spain', tournament: 'Segunda', home: 'Real Madrid Castilla', away: 'B' }), 'reserve / B team');

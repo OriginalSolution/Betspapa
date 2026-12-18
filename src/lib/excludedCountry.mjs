@@ -5,6 +5,9 @@
  * Indonesia (18 Dec 2026): never an Indonesian league. Country Indonesia, or a
  * competition name that says Indonesia, or a known Indonesian competition when
  * the country is missing. Another country's Liga 1 or Super League stays.
+ * Israel (18 Dec 2026): never an Israeli league. Country Israel, a competition
+ * name that says Israel or Israeli, or a known Israeli competition when the
+ * country is missing. Another country's Premier League or State Cup stays.
  */
 
 const PLACE_PHRASES = ['vietnam', 'viet nam', 'vietnamese', 'v league', 'vleague'];
@@ -72,11 +75,31 @@ const PLACE_KEYS = ['country', 'category', 'categoryName', 'area', '_country'];
 const LEAGUE_KEYS = ['tournament', 'league', 'competition', 'competitionName', '_league', 'tournamentName', 'tableName'];
 /** Indonesian competitions that are still Indonesian when the country field is blank. Super League and Liga 1 are not in this list. */
 const INDONESIA_KNOWN_RE = /\b(?:bri liga 1|pegadaian liga 2|piala presiden)\b/;
+/**
+ * Israeli competitions that stay Israeli when the country field is blank.
+ * Premier League and State Cup are not in this list.
+ * Toto Cup is only used when the country is blank: a named other country keeps its own cup.
+ */
+const ISRAEL_KNOWN = [
+  'ligat ha al',
+  'ligat haal',
+  'ligat al',
+  'liga leumit',
+  'ligat leumit',
+  'liga alef',
+  'liga aleph',
+  'liga bet',
+  'liga gimel',
+  'gvia ha medina',
+  'gvia hamedina',
+];
+const ISRAEL_KNOWN_WHEN_BLANK = ['toto cup'];
 const HOME_KEYS = ['home', 'homeTeam', 'homeTeamName'];
 const AWAY_KEYS = ['away', 'awayTeam', 'awayTeamName'];
 
 export const EXCLUDED_COUNTRY_REASON = 'Vietnam';
 export const INDONESIA_LEAGUE_REASON = 'Indonesia';
+export const ISRAEL_LEAGUE_REASON = 'Israel';
 
 /** Lower-case, diacritics removed. Vietnamese đ/Đ does not decompose on its own. */
 export function foldExcluded(value) {
@@ -148,7 +171,7 @@ export function isVietnamMatch(input) {
   return phrasesHit(places, PLACE_PHRASES) || phrasesHit(teams, TEAM_PHRASES);
 }
 
-function indonesiaTexts(input) {
+function countryAndCompetition(input) {
   const countries = [];
   const competitions = [];
   if (!input || typeof input !== 'object') return { countries, competitions };
@@ -168,6 +191,10 @@ function indonesiaTexts(input) {
     pushText(competitions, sportCategory.tournament?.tableName);
   }
   return { countries, competitions };
+}
+
+function indonesiaTexts(input) {
+  return countryAndCompetition(input);
 }
 
 /**
@@ -190,18 +217,45 @@ export function isIndonesianLeague(input) {
   return false;
 }
 
+function mentionsIsrael(folded) {
+  return /\bisrael(?:i)?\b/.test(folded);
+}
+
 /**
- * Standing exclusion. Vietnam and Indonesian leagues. Further countries
- * belong in this function so every gate keeps one call.
+ * True for an Israeli competition on a fixture or a booked leg.
+ * Country Israel matches on its own, including a generic Premier League or State Cup.
+ * A competition name that contains Israel or Israeli matches even when another country is set.
+ * Ligat Ha'Al, Liga Leumit, Liga Alef, Liga Bet, Liga Gimel, and Gvia HaMedina match by name.
+ * Toto Cup matches only when the country is blank. Plain Premier League and plain State Cup do not.
+ */
+export function isIsraelLeague(input) {
+  const { countries, competitions } = countryAndCompetition(input);
+  const foldedCountries = countries.map((text) => foldExcluded(text)).filter(Boolean);
+  if (foldedCountries.some((text) => mentionsIsrael(text))) return true;
+  const countryKnown = foldedCountries.length > 0;
+  for (const text of competitions) {
+    const folded = foldExcluded(text);
+    if (!folded) continue;
+    if (mentionsIsrael(folded)) return true;
+    if (ISRAEL_KNOWN.some((phrase) => hasPhrase(folded, phrase))) return true;
+    if (!countryKnown && ISRAEL_KNOWN_WHEN_BLANK.some((phrase) => hasPhrase(folded, phrase))) return true;
+  }
+  return false;
+}
+
+/**
+ * Standing exclusion. Vietnam, Indonesian leagues, and Israeli leagues.
+ * Further countries belong in this function so every gate keeps one call.
  */
 export function isExcludedCountryMatch(input) {
-  return isVietnamMatch(input) || isIndonesianLeague(input);
+  return isVietnamMatch(input) || isIndonesianLeague(input) || isIsraelLeague(input);
 }
 
 /** '' when the row may be used, otherwise the standing-rule reason. */
 export function excludedCountryReason(input) {
   if (isVietnamMatch(input)) return EXCLUDED_COUNTRY_REASON;
   if (isIndonesianLeague(input)) return INDONESIA_LEAGUE_REASON;
+  if (isIsraelLeague(input)) return ISRAEL_LEAGUE_REASON;
   return '';
 }
 
@@ -329,7 +383,7 @@ function shareStillOpen(row, now) {
 
 /**
  * What to do with a stored share code that contains an excluded-country leg
- * (Vietnam, or an Indonesian league).
+ * (Vietnam, an Indonesian league, or an Israeli league).
  * `keep` — the share has no excluded leg.
  * `rebook` — every leg is still open and unstarted, and at least `minLegs` other legs remain.
  * Empty gradeStatus with status "Not start" is unstarted. Kick-off (kickMs, startTime,
