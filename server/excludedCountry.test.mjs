@@ -423,3 +423,103 @@ test('an engine slip does not keep a share code that contains a Vietnam leg', ()
   assert.equal(dropped.master, null);
   assert.equal(JSON.stringify(dropped).includes('BADCODE'), false);
 });
+
+function storedLeg(id, patch = {}) {
+  const kick = Date.parse('2026-12-18T18:00:00Z');
+  return {
+    eventId: `sr:match:${id}`,
+    home: `Home ${id}`,
+    away: `Away ${id}`,
+    country: 'England',
+    league: 'Premier League',
+    market: 'over15',
+    grade: 'over15',
+    label: 'Over 1.5',
+    odds: 1.31,
+    marketId: '18',
+    outcomeId: '12',
+    specifier: 'total=1.5',
+    gradeStatus: '',
+    status: 'Not start',
+    kickMs: kick,
+    estimateStartTime: kick,
+    startTime: kick,
+    open: true,
+    ...patch,
+  };
+}
+
+test('stored unstarted legs with an empty grade and Not start are rebooked, not retired', () => {
+  const now = Date.parse('2026-12-18T12:00:00Z');
+  const vietnam = storedLeg(90, { home: 'Hanoi FC', away: 'Hai Phong', country: 'Vietnam', league: 'V.League 1' });
+  const rebook = {
+    code: '9EV0BL',
+    strategy: 'nerdytips',
+    readOk: true,
+    legs: [1, 2, 3, 4, 5].map((id) => storedLeg(id)).concat(vietnam),
+  };
+  assert.equal(excludedShareVerdict(rebook, { now, minLegs: 5 }).action, 'rebook');
+  assert.equal(excludedShareVerdict(rebook, { now, minLegs: 5 }).clean.length, 5);
+  assert.equal(excludedShareVerdict(rebook, { now, minLegs: 5 }).clean.some((leg) => isExcludedCountryMatch(leg)), false);
+
+  const openGrades = ['', null, undefined, 'open', 'pending'];
+  const openStatuses = ['Not start', 'not started', 'NS', 'open', 'scheduled', ''];
+  for (const gradeStatus of openGrades) {
+    for (const status of openStatuses) {
+      const row = {
+        code: 'OPEN',
+        legs: [1, 2, 3, 4, 5].map((id) => storedLeg(id, { gradeStatus, status })).concat(storedLeg(90, { home: 'Hanoi FC', away: 'Hai Phong', country: 'Vietnam', league: 'V.League 1', gradeStatus, status })),
+      };
+      assert.equal(excludedShareVerdict(row, { now, minLegs: 5 }).action, 'rebook', `grade ${JSON.stringify(gradeStatus)} status ${JSON.stringify(status)}`);
+    }
+  }
+
+  const short = { code: 'DYNC83', legs: [6, 7, 8, 9].map((id) => storedLeg(id)).concat(vietnam) };
+  assert.equal(excludedShareVerdict(short, { now, minLegs: 5 }).action, 'drop');
+
+  const started = {
+    code: 'ASEGMZ',
+    firstKick: Date.parse('2026-12-18T09:00:00Z'),
+    legs: [1, 2, 3, 4, 5].map((id) => storedLeg(id, { kickMs: Date.parse('2026-12-18T09:00:00Z'), estimateStartTime: Date.parse('2026-12-18T09:00:00Z'), startTime: Date.parse('2026-12-18T09:00:00Z') })).concat(vietnam),
+  };
+  assert.equal(excludedShareVerdict(started, { now, minLegs: 5 }).action, 'drop');
+
+  const past = Date.parse('2026-12-18T09:00:00Z');
+  const byEstimate = {
+    code: 'EST',
+    legs: [1, 2, 3, 4, 5].map((id) => {
+      const leg = storedLeg(id);
+      delete leg.kickMs;
+      delete leg.kickoff;
+      delete leg.startTime;
+      leg.estimateStartTime = past;
+      return leg;
+    }).concat(storedLeg(90, { home: 'Hanoi FC', away: 'Hai Phong', country: 'Vietnam', league: 'V.League 1', kickMs: undefined, startTime: undefined, estimateStartTime: past })),
+  };
+  assert.equal(excludedShareVerdict(byEstimate, { now, minLegs: 5 }).action, 'drop');
+  const byStart = {
+    code: 'START',
+    legs: [1, 2, 3, 4, 5].map((id) => {
+      const leg = storedLeg(id);
+      delete leg.kickMs;
+      delete leg.estimateStartTime;
+      leg.startTime = past;
+      return leg;
+    }).concat(storedLeg(91, { home: 'Viettel', away: 'Al Hilal', country: 'International', league: 'AFC Champions League', kickMs: undefined, estimateStartTime: undefined, startTime: past })),
+  };
+  assert.equal(excludedShareVerdict(byStart, { now, minLegs: 5 }).action, 'drop');
+
+  for (const gradeStatus of ['won', 'lost', 'void', 'push', 'half_won', 'half_lost', 'half-won']) {
+    const settled = {
+      code: gradeStatus,
+      legs: [1, 2, 3, 4, 5].map((id) => storedLeg(id, { gradeStatus, status: 'Ended' })).concat(storedLeg(90, { home: 'Hanoi FC', away: 'Hai Phong', country: 'Vietnam', league: 'V.League 1', gradeStatus, status: 'Ended' })),
+    };
+    assert.equal(excludedShareVerdict(settled, { now, minLegs: 5 }).action, 'drop', gradeStatus);
+  }
+
+  const plan = reviseStoredBookings([rebook, short, started], { now, minLegs: 5 });
+  assert.deepEqual(plan.serve, []);
+  assert.equal(plan.rebook[0].code, '9EV0BL');
+  assert.equal(plan.rebook[0].legs.length, 5);
+  assert.deepEqual(plan.drop.map((row) => row.code).sort(), ['ASEGMZ', 'DYNC83']);
+});

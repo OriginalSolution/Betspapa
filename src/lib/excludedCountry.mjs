@@ -164,31 +164,128 @@ function legList(row) {
   return Array.isArray(row?.legs) ? row.legs : [];
 }
 
-function legStatus(leg) {
-  return String(leg?.gradeStatus || leg?.status || 'open');
+const OPEN_TEXT = new Set([
+  '',
+  'open',
+  'pending',
+  'not start',
+  'not started',
+  'ns',
+  'scheduled',
+  'prematch',
+  'pre match',
+  'upcoming',
+  '0',
+]);
+
+const SETTLED_TEXT = new Set([
+  'won',
+  'lost',
+  'void',
+  'voided',
+  'push',
+  'half won',
+  'half lost',
+  'halfwon',
+  'halflost',
+  'bust',
+  'cancelled',
+  'canceled',
+  'cashout',
+  'cashed out',
+  'refund',
+  'refunded',
+  'postponed',
+  'abandoned',
+  'walkover',
+]);
+
+function foldStatus(value) {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+}
+
+function statusOpen(value) {
+  const folded = foldStatus(value);
+  return OPEN_TEXT.has(folded) || OPEN_TEXT.has(folded.replace(/ /g, ''));
+}
+
+function statusSettled(value) {
+  const folded = foldStatus(value);
+  if (!folded) return false;
+  return SETTLED_TEXT.has(folded) || SETTLED_TEXT.has(folded.replace(/ /g, ''));
+}
+
+/**
+ * Kick-off from the fields a stored banker leg actually carries.
+ * Share read-back stores millis on kickMs (copied from estimateStartTime).
+ * A raw startTime / estimateStartTime may be millis, unix seconds, or an ISO string.
+ */
+export function storedKickMs(leg) {
+  if (!leg || typeof leg !== 'object') return 0;
+  for (const value of [leg.kickMs, leg.firstKick, leg.startTime, leg.estimateStartTime]) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) continue;
+    if (n >= 1e11) return n;
+    if (n >= 1e9) return n * 1000;
+  }
+  for (const value of [leg.kickoff, leg.startTime, leg.estimateStartTime]) {
+    if (typeof value !== 'string' || !value.trim()) continue;
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return 0;
+}
+
+/**
+ * A stored leg is still open for an excluded-country rebook when it has not
+ * settled and has not reached kick-off. Real banker rows keep gradeStatus ""
+ * and status "Not start" until the match starts; that is unstarted, not settled.
+ */
+export function storedLegOpen(leg, now = Date.now()) {
+  if (!leg || typeof leg !== 'object') return false;
+  if (statusSettled(leg.gradeStatus) || statusSettled(leg.status)) return false;
+  const grade = foldStatus(leg.gradeStatus);
+  const gradeOpen = grade === '' || grade === 'open' || grade === 'pending' || statusOpen(grade);
+  if (!gradeOpen || !statusOpen(leg.status)) return false;
+  const clock = now instanceof Date ? now.getTime() : Number(now);
+  const kick = storedKickMs(leg);
+  if (Number.isFinite(clock) && kick > 0 && kick <= clock) return false;
+  return true;
 }
 
 /** A booked share has started once any leg has reached kick-off. */
 export function shareHasStarted(row, now = Date.now()) {
   const clock = now instanceof Date ? now.getTime() : Number(now);
-  const first = Number(row?.firstKick) || 0;
+  const first = storedKickMs({
+    kickMs: row?.firstKick,
+    startTime: row?.startTime,
+    estimateStartTime: row?.estimateStartTime,
+    kickoff: row?.kickoff,
+  });
   if (first > 0 && first <= clock) return true;
   return legList(row).some((leg) => {
-    const kick = Number(leg?.kickMs) || Date.parse(leg?.kickoff || '');
-    return Number.isFinite(kick) && kick > 0 && kick <= clock;
+    const kick = storedKickMs(leg);
+    return kick > 0 && kick <= clock;
   });
 }
 
-function shareStillOpen(row) {
-  return legList(row).some((leg) => legStatus(leg) === 'open');
+function shareStillOpen(row, now) {
+  const legs = legList(row);
+  return legs.length > 0 && legs.every((leg) => storedLegOpen(leg, now));
 }
 
 /**
  * What to do with a stored share code that contains a Vietnam leg.
  * `keep` — the share has no Vietnam leg.
- * `rebook` — it is still open and unstarted, and at least `minLegs` other legs remain.
+ * `rebook` — every leg is still open and unstarted, and at least `minLegs` other legs remain.
+ * Empty gradeStatus with status "Not start" is unstarted. Kick-off (kickMs, startTime,
+ * estimateStartTime) and a settled grade (won, lost, void, push, half won, half lost) are not.
  * The old share code must not be served; those clean legs are booked again.
- * `drop` — it is open and either already started or fewer than `minLegs` clean legs remain.
+ * `drop` — it has started, a leg has settled, or fewer than `minLegs` clean legs remain.
  * The share code is invalidated and not served.
  * A settled share that still names a Vietnam match is also `drop`, so the code is not served.
  */
@@ -201,7 +298,7 @@ export function excludedShareVerdict(row, { minLegs = 5, now = Date.now() } = {}
     else clean.push(leg);
   }
   if (!excluded.length) return { action: 'keep', clean, excluded };
-  if (!shareStillOpen(row)) return { action: 'drop', clean, excluded };
+  if (!shareStillOpen(row, now)) return { action: 'drop', clean, excluded };
   if (!shareHasStarted(row, now) && clean.length >= minLegs) return { action: 'rebook', clean, excluded };
   return { action: 'drop', clean, excluded };
 }
