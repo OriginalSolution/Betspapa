@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { iterTables, uidKey } from './bankerDefence.mjs';
 import { applyResult, newState, positionsFrom, rankTable } from './tableSplit.mjs';
+import { goalSplitFromSeason } from './venueGoals.mjs';
 
 const GISMO = 'https://stats.fn.sportradar.com/common/en/Europe:Berlin/gismo/';
 const FILE = join('learn', 'leg-positions.jsonl');
@@ -123,7 +124,8 @@ export function eventPositions(eventId, match, table, matches, check) {
   const p = positionsFrom(buildState(ids, matches, kickMs, table.tid), home, away);
   if (!p) return { ...base, status: 'no-table' };
   const status = !check.verified ? 'unverified' : (p.gpH < MIN_GAMES || p.gpA < MIN_GAMES ? 'early' : 'ok');
-  return { ...base, status, tableN: table.rows.length, tableName: table.label, hpos: p.hpos, apos: p.apos, hposS: p.hposS, aposS: p.aposS, gpH: p.gpH, gpA: p.gpA, homeGp: p.homeGp, awayGp: p.awayGp, check: { teams: check.teams, gpPts: check.gpPts, placeAll: check.placeAll, placeHome: check.placeHome, placeAway: check.placeAway } };
+  const goalSplit = check?.verified ? goalSplitFromSeason(matches, home, away, kickMs, { tid: table.tid, tableN: table.rows.length, ids }) : null;
+  return { ...base, status, tableN: table.rows.length, tableName: table.label, hpos: p.hpos, apos: p.apos, hposS: p.hposS, aposS: p.aposS, gpH: p.gpH, gpA: p.gpA, homeGp: p.homeGp, awayGp: p.awayGp, ...(goalSplit ? { goalSplit } : {}), check: { teams: check.teams, gpPts: check.gpPts, placeAll: check.placeAll, placeHome: check.placeHome, placeAway: check.placeAway } };
 }
 
 /** Reduced match list of one day (sport_matches). Finished days are kept on disk. */

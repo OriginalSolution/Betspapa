@@ -626,6 +626,7 @@ const BANKER = [
   { id: 'ultimate', label: 'Ultimate' },
   { id: 'oneup', label: '1UP early' },
   { id: 'tablepedigree', label: 'Table Pedigree' },
+  { id: 'venuegoals', label: 'Venue Goals' },
 ];
 
 const MASTER_ALERTS = [
