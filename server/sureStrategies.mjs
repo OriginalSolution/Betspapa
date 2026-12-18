@@ -17,6 +17,7 @@
  *   Liga Alef / Bet, Spanish Tercera, regional tiers). Top-5 v top-5 and bottom-3 v bottom-3 are dropped.
  */
 import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { isSenior, tableClash } from './bankerFilters.mjs';
 import { leagueKeyOf, displayLeague } from './leagueStats.mjs';
 import { extraPriceOf, extraMarketLabel, uidKey, pairKey, attachTables } from './extraStrategies.mjs';
@@ -317,6 +318,7 @@ export function pickSure(event, ctx) {
   if (best.est.parts.some((part) => Math.abs(part.hits / part.n - SURE_SIDE_MIN) < 1e-9)) risk.push('one source is exactly 70%');
   if (best.fit.near) risk.push(`price is near the top of the league range (typical ${best.fit.median.toFixed(2)})`);
   if (best.fit.n === SURE_FIT_MIN_N) risk.push('only 2 league comparables');
+  if (holdQualified(event, best.market)) return { skip: LEAGUE_HOLD };
   const highRisk = risk.length > 0;
   const backing = best.est.parts.map((part) => `${part.label} ${part.hits}/${part.n}`).join(', ');
   const reason = `${highRisk ? 'HIGH RISK · ' : ''}${marketText(best.market, event)} @${best.price.toFixed(2)}: ${backing}${h2h.length >= SURE_H2H_MIN_N ? '' : ' (no usable H2H)'}; data ${pct(best.est.p)}; league typical ${best.fit.median.toFixed(2)} from ${best.fit.n} games.${highRisk ? ` Borderline: ${risk.join('; ')}.` : ''}`;
@@ -422,6 +424,7 @@ export function pickSureDay(board, indexes, { day, now = 0, priceOf = extraPrice
   const withTables = indexes?.tables ? attachTables(board || [], indexes.tables) : (board || []);
   for (const event of withTables) {
     const out = pickSure(event, ctx);
+    if (out.skip === LEAGUE_HOLD) continue;
     if (out.leg) legs.push(out.leg);
     else skipped[out.skip] = (skipped[out.skip] || 0) + 1;
   }

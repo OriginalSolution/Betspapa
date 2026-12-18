@@ -35,6 +35,7 @@ import {
   WEEK_MAX_LEGS,
 } from './bankerConfig.mjs';
 import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { dropReason, strongAway } from './bankerFilters.mjs';
 import { standingsVerdict } from './standingsFilter.mjs';
 
@@ -191,7 +192,17 @@ function underCap(picked, cap) {
   return picked && !picked.drop && picked.odds <= cap + 1e-9;
 }
 
-export function pickLeg(strategy, candidate, config = {}) {
+function bankerMarket(label) {
+  const text = String(label || '').toLowerCase();
+  if (text.includes('2up')) return text.includes('away') ? '2up-away' : '2up-home';
+  if (text.includes('1up')) return text.includes('away') ? '1up-away' : '1up-home';
+  if (text.includes('over 2.5')) return 'over25';
+  if (text.includes('over 1.5')) return 'over15';
+  if (text.includes('2+')) return text.includes('away') ? 'away-over15' : 'home-over15';
+  return '';
+}
+
+function chooseLeg(strategy, candidate, config = {}) {
   if (isExcludedCountryMatch(candidate)) return { drop: 'Vietnam' };
   if (strategy === 'under45') return pickUnder45(candidate);
   if (strategy === 'under45plus') return pickUnder45(candidate, { min: U45_PLUS_MIN });
@@ -249,6 +260,15 @@ export function pickLeg(strategy, candidate, config = {}) {
   return { drop: 'unknown strategy' };
 }
 
+export function pickLeg(strategy, candidate, config = {}) {
+  const picked = chooseLeg(strategy, candidate, config);
+  if (!picked?.drop) {
+    const market = picked?.market || picked?.grade || bankerMarket(picked?.label);
+    if (market && holdQualified({ ...candidate, market }, market)) return { drop: LEAGUE_HOLD };
+  }
+  return picked;
+}
+
 export function maxLegs(slot) {
   return slot === 'daily' ? DAILY_MAX_LEGS : WEEK_MAX_LEGS;
 }
@@ -268,7 +288,9 @@ export function assemble(strategy, candidates, { slot = 'week', cap, counts = ne
     }
     const picked = pickLeg(strategy, candidate, { cap });
     if (picked.drop) {
-      dropped.push({ eventId: candidate.eventId, match: `${candidate.home} v ${candidate.away}`, reason: picked.drop, ah: candidate.u45?.price ?? candidate.ah?.price ?? null });
+      if (picked.drop !== LEAGUE_HOLD) {
+        dropped.push({ eventId: candidate.eventId, match: `${candidate.home} v ${candidate.away}`, reason: picked.drop, ah: candidate.u45?.price ?? candidate.ah?.price ?? null });
+      }
       continue;
     }
     kept.push(picked);

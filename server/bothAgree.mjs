@@ -8,6 +8,7 @@ import { agreeSideOffers, strongerSide } from './strongerSide.mjs';
 import { fetchTeamLast10 } from './matchInsight.mjs';
 import { attachTableSides } from './tableSides.mjs';
 import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { holdQualified } from './leagueBlacklist.mjs';
 import { excludeTableClashes, logStandingsMisses, standingsNotes } from './standingsFilter.mjs';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -125,7 +126,10 @@ export function buildAgreeBoard(events, sides, now = Date.now()) {
   const fixtures = [];
   for (const event of clash.events) {
     const row = agreeFixture(event, sides.get(competitorUid(event.homeId)), sides.get(competitorUid(event.awayId)));
-    if (row) fixtures.push(row);
+    if (!row) continue;
+    const market = row.market?.id || row.market?.market || 'agree';
+    if (holdQualified({ ...event, market }, market)) continue;
+    fixtures.push(row);
   }
   const standings = { dropped: clash.dropped, missing: clash.missing, notes: standingsNotes(clash, 'both-agree fixtures') };
   const rank = { '100': 0, '90': 1, '80': 2 };

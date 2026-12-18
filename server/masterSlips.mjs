@@ -5,6 +5,7 @@
  * combined), and serious leagues only. A match appears once on each slip.
  */
 import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { isBlockedLeague } from './leagueBlacklist.mjs';
 import { packCleanParts, MIN_SLIP_LEGS, MIN_SLIP_RULE, CODES_PART } from './packSlips.mjs';
 import { isSenior, isCupLeague, canon } from './bankerFilters.mjs';
 import { isTopLeague } from './standingsFilter.mjs';
@@ -143,8 +144,12 @@ export function isSeriousLeague(league, country = '', home = '', away = '') {
   return isTopLeague(league, country);
 }
 
+function hiddenLeg(leg) {
+  return isExcludedCountryMatch(leg) || isBlockedLeague(leg);
+}
+
 function withoutExcluded(legs) {
-  return (legs || []).filter((leg) => !isExcludedCountryMatch(leg));
+  return (legs || []).filter((leg) => !hiddenLeg(leg));
 }
 
 function eventKey(leg) {
@@ -218,7 +223,7 @@ export function collectSourceLegs(rows, { day, now } = {}) {
       const status = leg.gradeStatus || 'open';
       if (status && status !== 'open') continue;
       if (day && isoDayOf(kick) !== day) continue;
-      if (isExcludedCountryMatch(leg)) continue;
+      if (hiddenLeg(leg)) continue;
       out.push({
         ...leg,
         eventId: eventKey(leg),

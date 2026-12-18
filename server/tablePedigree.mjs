@@ -11,6 +11,7 @@
  * board before picking, so this module only reads the fields on the event.
  */
 import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { isCupLeague, isSenior, tableClash } from './bankerFilters.mjs';
 import { priceAllowed, rangeReason } from './oddsRange.mjs';
 
@@ -86,7 +87,7 @@ function priced(market, odds) {
  * @param {(market: string) => number} priceOf
  * @returns {{ ok: true, market: string, odds: number, reason: string, hpos: number, apos: number, hposS: number, aposS: number, tableN: number, gap: number, gpH: number, gpA: number } | { ok: false, reason: string }}
  */
-export function tablePedigreeDecision(event, priceOf) {
+function tablePedigreeDecisionInner(event, priceOf) {
   const skip = (reason) => ({ ok: false, reason });
   const read = typeof priceOf === 'function' ? priceOf : () => 0;
   if (!event) return skip('no fixture');
@@ -143,6 +144,12 @@ export function tablePedigreeDecision(event, priceOf) {
     return { ok: true, market: 'dc-x2', odds: dc, reason: reasonFor(facts, 'dc-x2', dc), ...meta };
   }
   return skip('no table leader');
+}
+
+export function tablePedigreeDecision(event, priceOf) {
+  const decision = tablePedigreeDecisionInner(event, priceOf);
+  if (decision?.ok && holdQualified(event, decision.market)) return { ok: false, reason: LEAGUE_HOLD };
+  return decision;
 }
 
 export function tablePedigreeSkipReason(event, priceOf) {

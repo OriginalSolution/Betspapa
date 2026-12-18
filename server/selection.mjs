@@ -1,5 +1,6 @@
 /** SportyBet GH / Betradar selection ids used by the no-login share route. */
 import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { holdQualified } from './leagueBlacklist.mjs';
 import { CATALOGUE_MARKETS } from './upcoming.mjs';
 
 export const SELECTIONS = {
@@ -69,7 +70,7 @@ export function fixtureName(leg) {
 }
 
 export function toSelection(leg) {
-  if (!leg || isExcludedCountryMatch(leg) || !EVENT_ID.test(String(leg.eventId || ''))) return null;
+  if (!leg || isExcludedCountryMatch(leg) || holdQualified(leg, leg.market || leg.grade) || !EVENT_ID.test(String(leg.eventId || ''))) return null;
   const mapped = SELECTIONS[leg.market] || (leg.marketId && leg.outcomeId ? {
     marketId: String(leg.marketId),
     outcomeId: String(leg.outcomeId),
