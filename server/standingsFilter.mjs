@@ -17,7 +17,7 @@ import { excludedCountryReason, storedKickMs } from '../src/lib/excludedCountry.
 
 export const MIN_TABLE_SIZE = 8;
 export const STANDING_RULE =
-  'Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. A domestic league match with no official league table is left off. A genuine knockout cup or international with no league table may still pass the clash check. Double chance 1X or X2 is only booked when the backed team sits higher on an official league table; if there is no table, DC is not booked. Cup ties have no league table, so DC is not booked. A reconstructed history table is not used for DC. Double chance 12 is never booked. Team to score, team 2+, draw no bet, and double chance 1X or X2 need an official league table of at least 8 teams and back the higher-placed side. A missing table drops the leg. Indonesian leagues and Israeli leagues are never booked.';
+  'Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. A domestic league match with no official league table is left off. A genuine knockout cup or international with no league table may still pass the clash check. Double chance 1X or X2 is only booked when the backed team sits higher on an official league table; if there is no table, DC is not booked. Cup ties have no league table, so DC is not booked. A reconstructed history table is not used for DC. Double chance 12 is never booked. Team to score, team 2+, draw no bet, and double chance 1X or X2 need an official league table of at least 8 teams and back the higher-placed side. A missing table drops the leg. Indonesian leagues, Israeli leagues, and Greece are never booked.';
 
 /** Senior top flights where a missing table must not silently pass the clash check. */
 const TOP_LEAGUE_RE =

@@ -14,7 +14,7 @@
  *   (Ra's record, 1 won and 23 lost, traced most misses to legs without comparables).
  * - Busy day (300+ senior fixtures that day): known and capable leagues only.
  * - Hard filter: youth, reserve / B teams, women's, SRL / virtual and amateur sides (Welsh Cymru leagues,
- *   Spanish Tercera, regional tiers). Israeli leagues are a standing exclusion. Top-5 v top-5 and bottom-3 v bottom-3 are dropped.
+ *   Spanish Tercera, regional tiers). Israeli leagues and Greece are a standing exclusion. Top-5 v top-5 and bottom-3 v bottom-3 are dropped.
  */
 import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
 import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
@@ -448,7 +448,7 @@ export function sureRules(id) {
   const legs = 'Each leg is priced 1.20–1.45 on SportyBet Ghana and also inside the published odds table for that market, and is one of: home or away team to score (the team scores often and the opponent concedes often), match Over 1.5, match Over 2.5, or a win booked as 2UP (market 60100). No NG, no double chance, no draw no bet / AH 0 / AH +0.5, no market 60180 and no Unders.';
   const data = 'Data backing: each team’s last 10 finished games (at least 6) and the head-to-head when there are 3 or more meetings. Every source must reach 70% (7 of 10) and the average must be above 80%. A win also needs the backed side higher on the table and better goals for and against.';
   const fit = 'League price fit: the price must be at most 8% above the typical (median) price for that market in the same league on the day’s board, from at least 2 other games. A league with fewer comparables is left out rather than capped, because most misses in the first 24 codes came from such leagues.';
-  const filters = 'Left out: youth, reserve and B teams, women’s, SRL / virtual, amateur or regional sides (Welsh Cymru leagues, Spanish Tercera, regional tiers), and every Israeli league. Top-5 v top-5 and bottom-3 v bottom-3 are dropped. On a busy day (300+ fixtures) only known and capable leagues are used.';
+  const filters = 'Left out: youth, reserve and B teams, women’s, SRL / virtual, amateur or regional sides (Welsh Cymru leagues, Spanish Tercera, regional tiers), every Israeli league, and Greece. Top-5 v top-5 and bottom-3 v bottom-3 are dropped. On a busy day (300+ fixtures) only known and capable leagues are used.';
   const risk = 'A leg is marked HIGH RISK when it is borderline: data under 85%, fewer than 8 recent games for a team, a source exactly at 70%, a price near the top of the league range, or only 2 comparables. Each leg carries its reason.';
   const stable = 'A match sits on at most 2 of the 80% Sure and 100-odds Sure codes. Codes stay the same all day once booked; one is replaced only if a leg becomes unavailable before kick-off. Every code is graded the next day in the record. SportyBet and Football.com (a Football.com code with the legs it lists, shown as “N of M legs”).';
   if (id === SURE80) {

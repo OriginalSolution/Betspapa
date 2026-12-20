@@ -8,6 +8,9 @@
  * Israel (18 Dec 2026): never an Israeli league. Country Israel, a competition
  * name that says Israel or Israeli, or a known Israeli competition when the
  * country is missing. Another country's Premier League or State Cup stays.
+ * Greece (20 Dec 2026): never a Greek team, league, or match. Country Greece,
+ * Greek, or GRC, a competition name that says Greece or Greek, known Greek
+ * competitions, and Greek clubs. Cyprus clubs that share a name stem stay.
  */
 
 const PLACE_PHRASES = ['vietnam', 'viet nam', 'vietnamese', 'v league', 'vleague'];
@@ -71,7 +74,7 @@ const TEAM_PHRASES = [
   'van hien',
 ];
 
-const PLACE_KEYS = ['country', 'category', 'categoryName', 'area', '_country'];
+const PLACE_KEYS = ['country', 'category', 'categoryName', 'area', '_country', 'code'];
 const LEAGUE_KEYS = ['tournament', 'league', 'competition', 'competitionName', '_league', 'tournamentName', 'tableName'];
 /** Indonesian competitions that are still Indonesian when the country field is blank. Super League and Liga 1 are not in this list. */
 const INDONESIA_KNOWN_RE = /\b(?:bri liga 1|pegadaian liga 2|piala presiden)\b/;
@@ -94,12 +97,73 @@ const ISRAEL_KNOWN = [
   'gvia hamedina',
 ];
 const ISRAEL_KNOWN_WHEN_BLANK = ['toto cup'];
+/**
+ * Greek competitions that stay Greek when the country field is blank.
+ * Bare Super League is not in this list.
+ */
+const GREECE_KNOWN = [
+  'super league greece',
+  'greek super league',
+  'super league greece 2',
+  'super league 2',
+  'gamma ethniki',
+  'greek cup',
+  'kypello elladas',
+  'kypello ellados',
+];
+/**
+ * Greek clubs and the Greece national side. Whole words only.
+ * Bare AEK, Aris, AEL, and Olympiakos Nicosia are not in this list.
+ */
+const GREECE_TEAMS = [
+  'greece',
+  'greece women',
+  'olympiacos',
+  'olympiacos piraeus',
+  'olympiakos piraeus',
+  'panathinaikos',
+  'paok',
+  'aek athens',
+  'aris thessaloniki',
+  'aris salonika',
+  'asteras tripolis',
+  'asteras tripoli',
+  'asteras aktor',
+  'atromitos',
+  'ofi',
+  'ofi crete',
+  'volos',
+  'volos nfc',
+  'volos nps',
+  'lamia',
+  'pas giannina',
+  'giannina',
+  'panserraikos',
+  'levadiakos',
+  'athens kallithea',
+  'kallithea',
+  'panetolikos',
+  'panionios',
+  'ionikos',
+  'apollon smyrnis',
+  'ael larissa',
+  'larissa',
+  'xanthi',
+  'platanias',
+  'kerkyra',
+  'veria',
+  'ergotelis',
+  'panachaiki',
+  'kalamata',
+  'iraklis',
+];
 const HOME_KEYS = ['home', 'homeTeam', 'homeTeamName'];
 const AWAY_KEYS = ['away', 'awayTeam', 'awayTeamName'];
 
 export const EXCLUDED_COUNTRY_REASON = 'Vietnam';
 export const INDONESIA_LEAGUE_REASON = 'Indonesia';
 export const ISRAEL_LEAGUE_REASON = 'Israel';
+export const GREECE_REASON = 'Greece';
 
 /** Lower-case, diacritics removed. Vietnamese đ/Đ does not decompose on its own. */
 export function foldExcluded(value) {
@@ -143,6 +207,7 @@ function blobs(input) {
     pushText(places, competition.area);
     pushText(places, competition.name);
     pushText(places, competition.country);
+    pushText(places, competition.code);
   }
   const sportCategory = input.sport?.category;
   if (sportCategory && typeof sportCategory === 'object') {
@@ -181,6 +246,7 @@ function countryAndCompetition(input) {
   if (competition && typeof competition === 'object') {
     pushText(countries, competition.area);
     pushText(countries, competition.country);
+    pushText(countries, competition.code);
     pushText(competitions, competition.name);
     pushText(competitions, competition.tableName);
   }
@@ -202,7 +268,7 @@ function indonesiaTexts(input) {
  * Country Indonesia matches on its own (Liga 1, Liga 2, Super League, Championship).
  * A competition name that contains Indonesia or Indonesian matches even when the country is blank.
  * BRI Liga 1, Pegadaian Liga 2, and Piala Presiden match when the country is blank.
- * Bare Liga 1 and bare Super League do not match, so Romania, Peru, Switzerland, Greece, India, and China stay.
+ * Bare Liga 1 and bare Super League do not match, so Romania, Peru, Switzerland, India, and China stay.
  */
 export function isIndonesianLeague(input) {
   const { countries, competitions } = indonesiaTexts(input);
@@ -243,12 +309,47 @@ export function isIsraelLeague(input) {
   return false;
 }
 
+function mentionsGreece(folded) {
+  return /\b(?:greece|greek|grc)\b/.test(folded);
+}
+
+function cyprusSide(folded) {
+  return /\b(?:nicosia|larnaca|limassol|cyprus|lefkosia)\b/.test(folded);
+}
+
+function greekTeamHit(folded) {
+  if (!folded || cyprusSide(folded)) return false;
+  if (hasPhrase(folded, 'olympiakos') && !hasPhrase(folded, 'nicosia')) return true;
+  return GREECE_TEAMS.some((phrase) => hasPhrase(folded, phrase));
+}
+
 /**
- * Standing exclusion. Vietnam, Indonesian leagues, and Israeli leagues.
+ * True for a Greek team, league, or match on a fixture or a booked leg.
+ * Country Greece, Greek, or GRC matches on its own, including a generic Super League.
+ * A competition name that contains Greece or Greek matches even when another country is set.
+ * Super League Greece, Super League 2, Gamma Ethniki, Greek Cup, and Kypello Elladas match by name.
+ * Greek clubs match even in an international cup. Bare Super League does not.
+ * Cyprus clubs such as AEK Larnaca, Aris Limassol, AEL Limassol, and Olympiakos Nicosia stay.
+ */
+export function isGreeceMatch(input) {
+  const { countries, competitions } = countryAndCompetition(input);
+  if (countries.some((text) => mentionsGreece(foldExcluded(text)))) return true;
+  for (const text of competitions) {
+    const folded = foldExcluded(text);
+    if (!folded) continue;
+    if (mentionsGreece(folded)) return true;
+    if (GREECE_KNOWN.some((phrase) => hasPhrase(folded, phrase))) return true;
+  }
+  const { teams } = blobs(input);
+  return teams.some((text) => greekTeamHit(foldExcluded(text)));
+}
+
+/**
+ * Standing exclusion. Vietnam, Indonesian leagues, Israeli leagues, and Greece.
  * Further countries belong in this function so every gate keeps one call.
  */
 export function isExcludedCountryMatch(input) {
-  return isVietnamMatch(input) || isIndonesianLeague(input) || isIsraelLeague(input);
+  return isVietnamMatch(input) || isIndonesianLeague(input) || isIsraelLeague(input) || isGreeceMatch(input);
 }
 
 /** '' when the row may be used, otherwise the standing-rule reason. */
@@ -256,6 +357,7 @@ export function excludedCountryReason(input) {
   if (isVietnamMatch(input)) return EXCLUDED_COUNTRY_REASON;
   if (isIndonesianLeague(input)) return INDONESIA_LEAGUE_REASON;
   if (isIsraelLeague(input)) return ISRAEL_LEAGUE_REASON;
+  if (isGreeceMatch(input)) return GREECE_REASON;
   return '';
 }
 
@@ -383,7 +485,7 @@ function shareStillOpen(row, now) {
 
 /**
  * What to do with a stored share code that contains an excluded-country leg
- * (Vietnam, an Indonesian league, or an Israeli league).
+ * (Vietnam, an Indonesian league, an Israeli league, or Greece).
  * `keep` — the share has no excluded leg.
  * `rebook` — every leg is still open and unstarted, and at least `minLegs` other legs remain.
  * Empty gradeStatus with status "Not start" is unstarted. Kick-off (kickMs, startTime,

@@ -305,6 +305,7 @@ export function isRealMatch(match: Match): boolean {
   if (isExcludedCountryMatch({
     country: match.competition.area,
     tournament: match.competition.name,
+    code: match.competition.code,
     home: match.home.name,
     away: match.away.name,
   })) return false;

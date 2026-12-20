@@ -91,6 +91,7 @@ test('v1 rules drop every banned leg and keep the clean ones', () => {
   assert.match(reasonFor({ league: 'Women Premier' }), /women/);
   assert.match(reasonFor({ league: 'Cymru North' }), /amateur/);
   assert.match(reasonFor({ league: 'Liga Alef North' }), /Israel/);
+  assert.match(reasonFor({ country: 'Greece', league: 'Super League', home: 'Olympiacos', away: 'PAOK' }), /Greece/);
   assert.match(reasonFor({ market_id: '18', specifier: 'total=0.5', outcome_id: '12', label: 'Over 0.5' }), /published odds table/);
 });
 

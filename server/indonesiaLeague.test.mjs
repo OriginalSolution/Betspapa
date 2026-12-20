@@ -48,7 +48,6 @@ test('Indonesian leagues match on country, competition text, and known names, an
     row({ country: 'Romania', tournament: 'Liga 1', league: 'Liga 1', home: 'FCSB', away: 'CFR Cluj' }),
     row({ country: 'Peru', tournament: 'Liga 1', league: 'Liga 1', home: 'Sport Huancayo', away: 'Melgar' }),
     row({ country: 'Switzerland', tournament: 'Super League', league: 'Super League', home: 'Young Boys', away: 'Basel' }),
-    row({ country: 'Greece', tournament: 'Super League', league: 'Super League', home: 'Olympiacos', away: 'PAOK' }),
     row({ country: 'India', tournament: 'Indian Super League', league: 'Indian Super League', home: 'Mumbai City', away: 'Goa' }),
     row({ country: 'China', tournament: 'Chinese Super League', league: 'Chinese Super League', home: 'Shanghai Port', away: 'Shandong' }),
     row({ country: 'Malaysia', tournament: 'Super League', league: 'Super League', home: 'Johor', away: 'Selangor' }),
