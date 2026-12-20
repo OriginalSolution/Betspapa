@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { writeJsonFile } from './jsonFile.mjs';
-import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { isExcludedCountryMatch, storedKickMs, storedLegOpen } from '../src/lib/excludedCountry.mjs';
 import { isDc12 } from './dc12.mjs';
 import { filterCodesLegs } from './codesFilters.mjs';
 import { guardPublishedLegs } from './slipValidator.mjs';
@@ -83,7 +83,9 @@ function marketOf(leg) {
 }
 
 function statusOf(leg) {
-  return String(leg?.gradeStatus || leg?.status || 'open');
+  // Banker settlement lives on gradeStatus. SportyBet match status ("Not start")
+  // is not a grade; an empty grade is still open, same as banker.mjs.
+  return String(leg?.gradeStatus || 'open');
 }
 
 function stripFree(leg) {
@@ -287,11 +289,13 @@ export function collectOpenRecordsLegs(rows, { day, now } = {}) {
     if (isRecordsStrategy(row.strategy) || String(row.strategy || '').startsWith('master-')) continue;
     if (SKIP_SOURCE.has(row.strategy)) continue;
     for (const leg of row.legs || []) {
-      const kick = Number(leg?.kickMs) || Date.parse(leg?.kickoff || '');
+      const kick = storedKickMs(leg) || Number(leg?.kickMs) || Date.parse(leg?.kickoff || '');
       if (!(kick > clock)) continue;
       if (leg.open === false) continue;
-      const status = statusOf(leg);
-      if (status && status !== 'open') continue;
+      // Same unstarted check as stored banker shares: gradeStatus "" with
+      // status "Not start" is still open. Settled grades and live/in-play
+      // statuses stay out, as does a kick-off that has already arrived.
+      if (!storedLegOpen({ ...leg, kickMs: kick }, clock)) continue;
       if (day && dayOf({ ...leg, kickMs: kick }) !== day) continue;
       if (isExcludedCountryMatch(leg)) continue;
       out.push(stripFree({
@@ -646,7 +650,7 @@ export async function runRecordsPass({
 }
 
 function slipStarted(slip, clock) {
-  const first = Math.min(...(slip?.legs || []).map((leg) => Number(leg.kickMs) || Date.parse(leg.kickoff || '')).filter((ms) => ms > 0));
+  const first = Math.min(...(slip?.legs || []).map((leg) => storedKickMs(leg) || Number(leg.kickMs) || Date.parse(leg.kickoff || '')).filter((ms) => ms > 0));
   return Number.isFinite(first) && first <= clock;
 }
 
