@@ -71,7 +71,7 @@ export function CodeAlertCard({ notice, onOpen }: { notice: CodeNotice; onOpen: 
   return (
     <div className="code-alert">
       <button type="button" className="code-alert-open" onClick={onOpen}>
-        <span className="code-alert-kicker">Betspapa · Codes</span>
+        <span className="code-alert-kicker">Betspapa · Strategies</span>
         <strong>{notice.title}</strong>
         <span className="code-alert-body">{notice.body}</span>
         {(notice.home || notice.away) && (

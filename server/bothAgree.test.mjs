@@ -91,7 +91,7 @@ test('a fixture is listed from real last-10 samples and a short sample does not 
     home,
     away,
   );
-  assert.deepEqual(wide.quote, { market: 'over15', odds: 1.08 });
+  assert.equal(wide.quote, null);
   const fallback = agreeFixture(
     { ...event('sr:match:12', 'sr:competitor:9', 'sr:competitor:8', '2026-11-28T10:00:00.000Z'), odds: { 'over-15': 1.22, 'sh-over-05': 1.19 } },
     side('Home', [

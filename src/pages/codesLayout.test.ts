@@ -62,4 +62,10 @@ describe('Codes leg and Code Hub row layout', () => {
     expect(flexAt).toBeGreaterThan(css.lastIndexOf('@media (max-width: 799px)', flexAt));
     expect(noneAt).toBeGreaterThan(css.lastIndexOf('@media (min-width: 800px)', noneAt));
   });
+
+  it('keeps the Strategies tab label on one line on phones', () => {
+    expect(cascaded(css, '.tab-name', 'white-space')).toBe('nowrap');
+    expect(cascaded(css, '.tab-name', 'overflow')).toBe('visible');
+    expect(cascaded(css, '.tab-name', 'text-overflow')).toBe('clip');
+  });
 });

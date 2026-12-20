@@ -17,7 +17,8 @@ describe('pageMeta', () => {
     expect(pageMeta('/record', 'Record').description).toContain('80%+');
     expect(pageMeta('/picks', 'Picks').description).toContain('80%+');
     expect(pageMeta('/slips', 'Slips').description).toContain('80%+');
-    expect(pageMeta('/codes', 'Codes').description).toContain('Banker');
+    expect(pageMeta('/codes', 'Strategies').description).toContain('Banker');
+    expect(pageMeta('/codes', 'Strategies').title).toBe('Strategies · Betspapa');
   });
   it('describes a match by its real teams', () => {
     const meta = pageMeta('/match/sr:match:1', 'Chelsea vs Leeds United', { home: 'Chelsea', away: 'Leeds United', competition: 'Premier League' });
