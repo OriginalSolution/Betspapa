@@ -192,9 +192,17 @@ test('treble: the 3 best league-index scores, and nothing when fewer than 3 qual
 });
 
 test('a 3-leg code passes the code guard only when the caller allows 3 as the minimum', () => {
-  const legs = ['a', 'b', 'c'].map((id, i) => ({ eventId: `sr:match:${i}`, market: 'home', odds: 1.3, home: id, away: `${id}2`, kickMs: Date.parse('2026-12-05T16:00:00Z'), tournament: 'Primeira Liga', country: 'Portugal', hpos: 6, apos: 14, tableN: 18, homeId: `sr:competitor:${i + 1}`, awayId: `sr:competitor:${i + 51}` }));
-  assert.equal(guardPublishedLegs(legs, { kind: 'codes' }).length, 0);
-  assert.equal(guardPublishedLegs(legs, { kind: 'codes', minLegs: 3 }).length, 3);
+  const kick = Date.parse('2026-12-05T16:00:00Z');
+  const legs = ['a', 'b', 'c'].map((id, i) => ({ eventId: `sr:match:${i}`, market: 'home', odds: 1.3, home: id, away: `${id}2`, kickMs: kick, tournament: 'Primeira Liga', country: 'Portugal', hpos: 6, apos: 14, tableN: 18, tableSource: 'live', homeId: `sr:competitor:${i + 1}`, awayId: `sr:competitor:${i + 51}` }));
+  const histories = new Map();
+  for (const leg of legs) {
+    for (const id of [leg.homeId, leg.awayId]) {
+      const uid = Number(String(id).replace(/\D/g, ''));
+      histories.set(uid, [1, 2, 3, 4, 5].map((n) => ({ teamIsHome: true, ftHome: 2, ftAway: 0, uts: Math.floor(kick / 1000) - n * 86400, matchId: uid * 10 + n })));
+    }
+  }
+  assert.equal(guardPublishedLegs(legs, { kind: 'codes', histories }).length, 0);
+  assert.equal(guardPublishedLegs(legs, { kind: 'codes', minLegs: 3, histories }).length, 3);
 });
 
 test('the Treble books exactly 3 tips as one code and stays empty with fewer than 3', async () => {

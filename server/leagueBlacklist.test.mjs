@@ -212,9 +212,9 @@ test('strategies, Master slips and Code Hub enforce the ban and public payloads 
     strategy: 'classic',
     legs: [
       { ...classic, market: 'home', grade: 'home', odds: 1.3, gradeStatus: 'open', open: true },
-      { eventId: 'sr:match:8', home: 'Arsenal', away: 'Chelsea', country: 'England', league: 'Premier League', market: 'home', grade: 'home', odds: 1.3, kickMs: kick, gradeStatus: 'open', open: true },
+      { eventId: 'sr:match:8', home: 'Arsenal', away: 'Chelsea', homeId: 'sr:competitor:8', awayId: 'sr:competitor:9', country: 'England', league: 'Premier League', market: 'home', grade: 'home', odds: 1.3, kickMs: kick, gradeStatus: 'open', open: true, hpos: 8, apos: 12, tableN: 20, tableSource: 'live' },
     ],
-  }], { day: '2026-12-19', now: NOW });
+  }], { day: '2026-12-19', now: NOW, histories: new Map([[8, [1, 2, 3, 4, 5].map((n) => ({ teamIsHome: true, ftHome: 2, ftAway: 0, uts: Math.floor(kick / 1000) - n * 86400, matchId: 70 + n }))]]) });
   assert.equal(master.some((leg) => leg.eventId === 'sr:match:1'), false);
   assert.equal(master.some((leg) => leg.eventId === 'sr:match:8'), true);
 
@@ -268,7 +268,16 @@ test('strategies, Master slips and Code Hub enforce the ban and public payloads 
     league: 'Cupboard League',
     reasons: ['blacklist Zorbland Cupboard League'],
   };
-  const cleanLegs = [0, 1, 2, 3, 4].map((index) => ({ ...clean, eventId: `sr:match:${80 + index}` }));
+  const cleanLegs = [0, 1, 2, 3, 4].map((index) => ({
+    ...clean,
+    eventId: `sr:match:${80 + index}`,
+    homeId: `sr:competitor:${80 + index}`,
+    awayId: `sr:competitor:${180 + index}`,
+    hpos: 8,
+    apos: 12,
+    tableN: 20,
+    tableSource: 'live',
+  }));
   const slip = {
     id: 'hub-1',
     marketId: 'home',
@@ -280,7 +289,14 @@ test('strategies, Master slips and Code Hub enforce the ban and public payloads 
     books: [{ desk: 'sportybet', code: 'ZORB1234', link: 'https://www.sportybet.com/gh/?shareCode=ZORB1234' }],
   };
   // Five clean legs after the banned one is removed: the old share code is not served.
-  const revised = reviseCodeHubSlips([slip], { now: NOW, minLegs: 5 });
+  const histories = new Map();
+  for (const leg of cleanLegs) {
+    for (const id of [leg.homeId, leg.awayId]) {
+      const uid = Number(String(id).replace(/\D/g, ''));
+      histories.set(uid, [1, 2, 3, 4, 5].map((n) => ({ teamIsHome: true, ftHome: 2, ftAway: 0, uts: Math.floor(kick / 1000) - n * 86400, matchId: uid * 10 + n })));
+    }
+  }
+  const revised = reviseCodeHubSlips([slip], { now: NOW, minLegs: 5, histories });
   assert.equal(revised.changed, true);
   assert.equal(revised.slips.length, 1);
   assert.equal(revised.slips[0].books.length, 0);

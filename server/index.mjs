@@ -370,7 +370,7 @@ const banker = createBanker({
 const codeHub = createCodeHub({
   dir: dataDir,
   request: requestJson,
-  book: process.env.NODE_TEST_CONTEXT ? false : (legs, desks) => bookAll(legs, requestJson, null, desks),
+  book: process.env.NODE_TEST_CONTEXT ? false : (legs, desks, opts = {}) => bookAll(legs, requestJson, null, desks, opts),
   catalogue: () => getCachedEvents(),
   attachTables: (events) => attachTableSides(events, fetch),
   loadHistories: (ids, opts = {}) => loadHistories(ids, { fetchImpl: fetch, now: opts.now, scoresOnly: true }),
@@ -581,7 +581,21 @@ async function handleApi(req, res, url) {
       if (Array.isArray(body.groups)) {
         const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim();
         const { requestJson } = await import('./curl-request.mjs');
-        send(req, res, 200, await bookGroups(body.groups, requestJson, new Date(), ip));
+        const catalogue = typeof getCachedEvents === 'function' ? (getCachedEvents() || []) : [];
+        const ids = [];
+        for (const event of catalogue) {
+          if (event?.homeId) ids.push(event.homeId);
+          if (event?.awayId) ids.push(event.awayId);
+        }
+        let histories = new Map();
+        try {
+          const loaded = ids.length ? await loadHistories(ids, { scoresOnly: true }) : null;
+          if (loaded?.histories instanceof Map) histories = loaded.histories;
+          else if (loaded instanceof Map) histories = loaded;
+        } catch {
+          histories = new Map();
+        }
+        send(req, res, 200, await bookGroups(body.groups, requestJson, new Date(), ip, { catalogue, histories }));
         return;
       }
       send(req, res, 200, submitBooking(body.legs));

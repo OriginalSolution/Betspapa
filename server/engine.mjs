@@ -605,7 +605,7 @@ export function createEngine(options = {}) {
         booking = await bookSlips({
           slips: queue,
           cache: priorCache,
-          book: (slipLegs, desks) => bookAll(slipLegs, request, undefined, desks),
+          book: (slipLegs, desks) => bookAll(slipLegs, request, undefined, desks, { catalogue: events, histories: loaded?.histories || loaded, now: bookNow() }),
           now: bookNow,
           gapMs: 0,
           concurrency: options.slipConcurrency ?? SLIP_CONCURRENCY,

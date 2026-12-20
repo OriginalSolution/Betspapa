@@ -16,6 +16,13 @@ function fixture(id, quote, kickoff = '2026-11-29T12:00:00.000Z') {
     homeId: 'sr:competitor:1',
     awayId: 'sr:competitor:2',
     kickoff,
+    tournament: 'League One',
+    league: 'League One',
+    country: 'England',
+    hpos: 8,
+    apos: 12,
+    tableN: 20,
+    tableSource: 'live',
     market: { id: quote?.market || 'over15', label: 'Over 1.5', tier: '100' },
     quote,
   };
@@ -48,6 +55,7 @@ test('the both-agree board is booked in slips of 50, with a last slip of at leas
     football: false,
     footballCode: '',
     legs: group.map((leg) => ({
+      ...leg,
       eventId: leg.eventId,
       home: leg.home,
       away: leg.away,
@@ -83,6 +91,7 @@ test('new priced tips rebook an open slip instead of starting a tiny extra part'
     football: false,
     footballCode: '',
     legs: group.map((leg) => ({
+      ...leg,
       eventId: leg.eventId,
       home: leg.home,
       away: leg.away,
@@ -118,6 +127,7 @@ test('a started slip is left alone and later tips go on a new slip', async () =>
     football: false,
     footballCode: '',
     legs: group.map((leg) => ({
+      ...leg,
       eventId: leg.eventId,
       home: leg.home,
       away: leg.away,
@@ -152,6 +162,7 @@ test('legs under the market floor are dropped, and the rest are packed onto one 
     football: false,
     footballCode: '',
     legs: group.map((leg) => ({
+      ...leg,
       eventId: leg.eventId,
       home: leg.home,
       away: leg.away,
@@ -194,6 +205,7 @@ test('an open slip is taken off the board when every leg is outside the market b
     football: false,
     footballCode: '',
     legs: group.map((leg) => ({
+      ...leg,
       eventId: leg.eventId,
       home: leg.home,
       away: leg.away,
@@ -239,6 +251,7 @@ test('a both-agree board failure still drops out-of-band leftover slips and pack
         football: false,
         footballCode: '',
         legs: group.map((leg) => ({
+          ...leg,
           eventId: leg.eventId,
           home: leg.home,
           away: leg.away,
@@ -306,6 +319,7 @@ test('a down both-agree board still packs leftover 1-leg slips onto one code', a
           label: leg.label,
           grade: leg.market,
           odds: leg.odds,
+          ...leg,
           kickMs: Date.parse(leg.kickoff || '') || leg.kickMs,
         })),
       }];
@@ -331,6 +345,13 @@ test('a down both-agree board still packs leftover 1-leg slips onto one code', a
       label: 'Over 1.5',
       odds: 1.22,
       kickMs: Date.parse('2026-11-29T12:00:00.000Z'),
+      kickoff: '2026-11-29T12:00:00.000Z',
+      league: 'League One',
+      country: 'England',
+      hpos: 8,
+      apos: 12,
+      tableN: 20,
+      tableSource: 'live',
       open: true,
     }],
   };

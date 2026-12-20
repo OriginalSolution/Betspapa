@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gradeBanker } from './bankerGrade.mjs';
 import { gradeRecorded } from './results.mjs';
-import { oneUpPriceOk } from './oneUp.mjs';
+import { lostTooMany, oneUpPriceOk } from './oneUp.mjs';
 import { pickStrategy, buildIndexes, extraPriceOf } from './extraStrategies.mjs';
 import { rulesFor, STRATEGIES } from './bankerConfig.mjs';
 
@@ -39,12 +39,25 @@ test('1UP prices under 1.31, and double chance also stays inside 1.20–1.30', (
   assert.equal(oneUpPriceOk('dc1up-x2', 1.19), false);
 });
 
-test('S53 books one 1UP leg under 1.31 and prefers the win over double chance', () => {
-  const row = STRATEGIES.find((item) => item.id === 'oneup');
-  assert.equal(row.code, 'S53');
-  assert.equal(row.name, '1UP early');
-  assert.match(rulesFor('oneup').join(' '), /60200/);
-  assert.match(rulesFor('oneup').join(' '), /60110/);
+function formWins(teamId, kickMs, startId) {
+  return [1, 2, 3, 4, 5].map((n) => ({
+    matchId: startId + n,
+    eventId: `sr:match:${startId + n}`,
+    kickMs: kickMs - n * 86_400_000,
+    ftHome: 2,
+    ftAway: 0,
+    homeId: teamId,
+    awayId: `sr:competitor:${startId + 50 + n}`,
+    home: 'Form',
+    away: 'Opp',
+    tournament: 'Ligue 2',
+    country: 'Tunisia',
+  }));
+}
+
+test('S53 drops a 1UP leg when last-5 form cannot be verified', () => {
+  assert.equal(lostTooMany([], 'sr:competitor:1', Date.parse('2026-12-16T15:00:00.000Z'), 'sr:match:42').drop, true);
+  assert.equal(lostTooMany([], '', Date.parse('2026-12-16T15:00:00.000Z'), 'sr:match:42').drop, true);
   const event = {
     eventId: 'sr:match:42', home: 'CO Medenine', away: 'Stade Gabesien', homeId: 'sr:competitor:1', awayId: 'sr:competitor:2',
     tournament: 'Ligue 2', country: 'Tunisia', kickoff: '2026-12-16T15:00:00.000Z', kickMs: Date.parse('2026-12-16T15:00:00.000Z'),
@@ -52,10 +65,28 @@ test('S53 books one 1UP leg under 1.31 and prefers the win over double chance', 
     odds: { '1up-home': 1.4, '1up-away': 1.22, 'dc1up-1x': 1.28, 'dc1up-x2': 1.24 },
   };
   const picked = pickStrategy('oneup', [event], buildIndexes([]), { now: Date.parse('2026-12-16T10:00:00.000Z'), requireOdds: true, priceOf: extraPriceOf });
+  assert.equal(picked.picks.length, 0);
+});
+
+test('S53 books one 1UP leg under 1.31 and prefers the win over double chance', () => {
+  const row = STRATEGIES.find((item) => item.id === 'oneup');
+  assert.equal(row.code, 'S53');
+  assert.equal(row.name, '1UP early');
+  assert.match(rulesFor('oneup').join(' '), /60200/);
+  assert.match(rulesFor('oneup').join(' '), /60110/);
+  const kickMs = Date.parse('2026-12-16T15:00:00.000Z');
+  const event = {
+    eventId: 'sr:match:42', home: 'CO Medenine', away: 'Stade Gabesien', homeId: 'sr:competitor:1', awayId: 'sr:competitor:2',
+    tournament: 'Ligue 2', country: 'Tunisia', kickoff: '2026-12-16T15:00:00.000Z', kickMs,
+    hpos: 8, apos: 4, tableN: 16, tableSource: 'live',
+    odds: { '1up-home': 1.4, '1up-away': 1.22, 'dc1up-1x': 1.28, 'dc1up-x2': 1.24 },
+  };
+  const indexes = buildIndexes([...formWins('sr:competitor:1', kickMs, 100), ...formWins('sr:competitor:2', kickMs, 200)]);
+  const picked = pickStrategy('oneup', [event], indexes, { now: Date.parse('2026-12-16T10:00:00.000Z'), requireOdds: true, priceOf: extraPriceOf });
   assert.equal(picked.picks.length, 1);
   assert.equal(picked.picks[0].market, '1up-away');
   assert.equal(picked.picks[0].odds, 1.22);
   event.odds['1up-away'] = 1.4;
-  const dc = pickStrategy('oneup', [event], buildIndexes([]), { now: Date.parse('2026-12-16T10:00:00.000Z'), requireOdds: true, priceOf: extraPriceOf });
+  const dc = pickStrategy('oneup', [event], indexes, { now: Date.parse('2026-12-16T10:00:00.000Z'), requireOdds: true, priceOf: extraPriceOf });
   assert.equal(dc.picks[0].market, 'dc1up-x2');
 });

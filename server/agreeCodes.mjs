@@ -38,6 +38,13 @@ export function agreeBookableLegs(fixtures, now = Date.now()) {
       match: `${row.home || ''} vs ${row.away || ''}`.replace(/\s+/g, ' ').trim(),
       label: labelForBooked(row, market),
       tier: row.market?.tier || '',
+      league: row.league || row.tournament || '',
+      tournament: row.tournament || row.league || '',
+      country: row.country || '',
+      hpos: row.hpos,
+      apos: row.apos,
+      tableN: row.tableN,
+      tableSource: row.tableSource,
     });
   }
   return legs;

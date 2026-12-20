@@ -30,7 +30,7 @@ function event(patch = {}) {
   };
 }
 
-test('top-5 v top-5 and bottom-3 v bottom-3 are dropped; a missing table is kept only outside a top league', () => {
+test('top-5 v top-5 and bottom-3 v bottom-3 are dropped; a missing domestic table is dropped', () => {
   assert.equal(tableClash(2, 4, 20), 'top-5 v top-5');
   assert.equal(tableClash(18, 20, 20), 'bottom-3 v bottom-3');
   assert.equal(tableClash(16, 18, 18), 'bottom-3 v bottom-3');
@@ -42,14 +42,20 @@ test('top-5 v top-5 and bottom-3 v bottom-3 are dropped; a missing table is kept
   const missingTop = standingsVerdict(event({ hpos: null, apos: null, tableN: 0 }));
   assert.equal(missingTop.drop, true);
   assert.equal(missingTop.missing, true);
-  assert.equal(missingTop.reason, 'no official league table for a top league');
+  assert.equal(missingTop.reason, 'no official league table');
   const missingLower = standingsVerdict(event({ tournament: 'League One', hpos: null, apos: null, tableN: 0 }));
-  assert.equal(missingLower.drop, false);
+  assert.equal(missingLower.drop, true);
   assert.equal(missingLower.missing, true);
-  assert.equal(missingLower.reason, 'no league table');
+  assert.equal(missingLower.reason, 'no official league table');
   const ghana = standingsVerdict(event({ tournament: 'Ghana Premier League', country: 'Ghana', hpos: null, apos: null, tableN: 0 }));
-  assert.equal(ghana.drop, false);
+  assert.equal(ghana.drop, true);
   assert.equal(ghana.missing, true);
+  const cup = standingsVerdict(event({ tournament: 'FA Cup', hpos: null, apos: null, tableN: 0 }));
+  assert.equal(cup.drop, false);
+  assert.equal(cup.missing, true);
+  const world = standingsVerdict(event({ tournament: 'FIFA World Cup', country: 'International', hpos: null, apos: null, tableN: 0 }));
+  assert.equal(world.drop, false);
+  assert.equal(standingsVerdict(event({ tournament: 'League One', hpos: null, apos: null, tableN: 0, free: true }), { freeMissing: true }).drop, true);
   assert.equal(isTopLeague('Ghana Premier League', 'Ghana'), false);
   assert.equal(isTopLeague('Premier League', 'England'), true);
   assert.equal(isTopLeague('Premier League'), true);
@@ -57,9 +63,9 @@ test('top-5 v top-5 and bottom-3 v bottom-3 are dropped; a missing table is kept
   const small = standingsVerdict(event({ tableN: 6, hpos: 1, apos: 2 }));
   assert.equal(small.drop, true);
   assert.equal(small.missing, true);
-  assert.equal(small.reason, 'no official league table for a top league');
+  assert.equal(small.reason, 'no official league table');
   const smallLower = standingsVerdict(event({ tournament: 'League One', tableN: 6, hpos: 1, apos: 2 }));
-  assert.equal(smallLower.drop, false);
+  assert.equal(smallLower.drop, true);
   assert.equal(smallLower.missing, true);
 });
 
@@ -106,16 +112,15 @@ test('excludeTableClashes drops only clash fixtures and notes coverage', () => {
     event({ eventId: 'sr:match:4', home: 'Reserve', away: 'Town', hpos: null, apos: null, tableN: 0, tournament: 'League One' }),
   ];
   const result = excludeTableClashes(events);
-  assert.deepEqual(result.events.map((row) => row.eventId), ['sr:match:3', 'sr:match:4']);
-  assert.equal(result.dropped.length, 2);
+  assert.deepEqual(result.events.map((row) => row.eventId), ['sr:match:3']);
+  assert.equal(result.dropped.length, 3);
   assert.equal(result.missing.length, 1);
   const coverage = standingsCoverage(events);
   assert.deepEqual(coverage, { total: 4, covered: 1, missing: 1, clashes: 2 });
   const notes = standingsNotes(result, 'fixtures').join('\n');
-  assert.match(notes, /2 fixtures were left off/);
+  assert.match(notes, /3 fixtures were left off/);
   assert.match(notes, /Arsenal vs Chelsea top-5 v top-5 \(table 2–3 of 20\)/);
   assert.match(notes, /Burnley vs Sheffield United bottom-3 v bottom-3/);
-  assert.match(notes, /1 fixtures had no league table, so the standing rule was not applied/);
 });
 
 test('every strategy lists the standing rule, and a cup with a league table is dropped', () => {
@@ -167,7 +172,7 @@ test('a LaLiga top-5 clash is dropped, and a missing LaLiga table does not pass'
     tableN: 0,
   }));
   assert.equal(missing.drop, true);
-  assert.equal(missing.reason, 'no official league table for a top league');
+  assert.equal(missing.reason, 'no official league table');
 });
 
 test('DC 1X and X2 only back the side that sits higher on the table', () => {

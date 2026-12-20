@@ -118,9 +118,15 @@ export function bookBody(legs) {
 }
 
 /** POST one share code. Only the two Ghana desks. Never a stake, never another book. */
-export async function bookShare(request, base, legs) {
+export async function bookShare(request, base, legs, opts = {}) {
   if (base !== SPORTY_SHARE && base !== FOOTBALL_SHARE) return { code: '', status: 'desk not used for Banker codes' };
-  const guarded = guardPublishedLegs(legs || [], { kind: 'codes' });
+  const guarded = guardPublishedLegs(legs || [], {
+    kind: 'codes',
+    catalogue: opts.catalogue,
+    histories: opts.histories,
+    now: opts.now,
+    minLegs: opts.minLegs,
+  });
   if (!guarded.length) return { code: '', status: 'blocked by standing rules' };
   if (guarded.length > 50) return { code: '', status: 'over 50 legs' };
   if (guarded.some((leg) => !BOOK_MARKETS.has(String(leg.marketId)))) return { code: '', status: 'market not allowed' };

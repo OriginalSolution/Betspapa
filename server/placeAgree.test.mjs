@@ -31,6 +31,35 @@ function fixture(i) {
   };
 }
 
+function formHistory(events, kickMs = KICK) {
+  const ids = new Set(['sr:competitor:99', 'sr:competitor:98']);
+  for (const event of events || []) {
+    if (event?.homeId) ids.add(event.homeId);
+    if (event?.awayId) ids.add(event.awayId);
+  }
+  const rows = [];
+  let n = 0;
+  for (const id of ids) {
+    for (let i = 1; i <= 5; i += 1) {
+      n += 1;
+      rows.push({
+        matchId: 80000 + n,
+        eventId: `sr:match:${80000 + n}`,
+        kickMs: kickMs - i * 86_400_000,
+        ftHome: 2,
+        ftAway: 0,
+        homeId: id,
+        awayId: `sr:competitor:${90000 + n}`,
+        home: 'Form',
+        away: 'Opp',
+        tournament: 'Primeira Liga',
+        country: 'Portugal',
+      });
+    }
+  }
+  return rows;
+}
+
 // A SportyBet / Football.com share desk that echoes the booked selections back on read.
 // The two sites share one code space (identical selections give the same code, and a SportyBet code
 // reads on Football.com). `absent` events are not listed on Football.com: a Football.com POST that
@@ -107,7 +136,7 @@ async function runNerdyTips(events, deskOptions, strategy = 'nerdytips') {
     book: true,
     request: sim.request,
     extraBoard: async () => events,
-    statsHistory: async () => [],
+    statsHistory: async () => formHistory(events),
     nerdyFeed: nerdyFeed(events),
     log: { info: (line) => lines.push(String(line)), error: (line) => lines.push(String(line)) },
   });
@@ -205,7 +234,7 @@ test('retiring a code for one strategy does not kill it for the strategy that sh
     book: true,
     request: sharedCodeDesk(),
     extraBoard: async () => board,
-    statsHistory: async () => [],
+    statsHistory: async () => formHistory(board),
     nerdyFeed: { prepare: async () => ({ ready: true, tips: tipsOf(), note: '', rows: 6, tipped: 6 }), status: () => ({}) },
     log: { info: () => {}, error: () => {} },
   });

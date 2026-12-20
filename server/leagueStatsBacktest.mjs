@@ -24,6 +24,10 @@ export function eventsForDay(matches, iso) {
     eventId: row.eventId || (Number.isFinite(row.matchId) ? `sr:match:${row.matchId}` : ''),
     kickoff: new Date(row.kickMs).toISOString(),
     status: 'scheduled',
+    hpos: row.hpos || 8,
+    apos: row.apos || 12,
+    tableN: row.tableN || 18,
+    tableSource: row.tableSource || 'live',
     // A dummy price lets the picker treat every bookable market as offered.
     odds: {
       home: 1.8, draw: 3.2, away: 2.4,

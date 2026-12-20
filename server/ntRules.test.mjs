@@ -20,7 +20,35 @@ function fixture(i, tournament, country, odds = {}, over = {}) {
   };
 }
 const tip = (market, confidence, league, extra = {}) => ({ market, tip: market, confidence, league, ...extra });
-const run = (id, board, tips) => pickStrategy(id, board, buildIndexes([]), { now: NOW, requireOdds: true, priceOf: extraPriceOf, nerdy: { tips: new Map(tips) } });
+function formIndexes(board, kickMs = KICK_MS) {
+  const ids = new Set();
+  for (const row of board || []) {
+    if (row?.homeId) ids.add(row.homeId);
+    if (row?.awayId) ids.add(row.awayId);
+  }
+  const rows = [];
+  let n = 0;
+  for (const id of ids) {
+    for (let i = 1; i <= 5; i += 1) {
+      n += 1;
+      rows.push({
+        matchId: 80000 + n,
+        eventId: `sr:match:${80000 + n}`,
+        kickMs: kickMs - i * 86_400_000,
+        ftHome: 2,
+        ftAway: 0,
+        homeId: id,
+        awayId: `sr:competitor:${90000 + n}`,
+        home: 'Form',
+        away: 'Opp',
+        tournament: 'Primeira Liga',
+        country: 'Portugal',
+      });
+    }
+  }
+  return buildIndexes(rows);
+}
+const run = (id, board, tips) => pickStrategy(id, board, formIndexes(board), { now: NOW, requireOdds: true, priceOf: extraPriceOf, nerdy: { tips: new Map(tips) } });
 
 test('item 1-3: the three exclusions match league AND country, nothing else', () => {
   assert.match(ntBlockedReason({ market: 'dc-x2', league: 'Premier League', country: 'England' }), /dc-x2 in England Premier League/);
@@ -109,10 +137,11 @@ test('S31-S33 and nerdym-* desks: a ruled-out best tip falls to the next best ti
   const event = fixture(0, 'Premier League', 'England');
   const priceOf = extraPriceOf;
   const best = tip('dc-x2', 9, 'Premier League', { cols: { goals: { market: 'over15', trust: 8, pick: 'Over 1.5' } } });
-  const usable = nerdyUsableTip(event, best, priceOf);
+  const indexes = formIndexes([event]);
+  const usable = nerdyUsableTip(event, best, priceOf, indexes);
   assert.equal(usable.market, 'over15');
   assert.equal(usable.nextBest, true);
-  assert.equal(nerdyUsableTip(event, tip('dc-x2', 9, 'Premier League'), priceOf), null);
+  assert.equal(nerdyUsableTip(event, tip('dc-x2', 9, 'Premier League'), priceOf, indexes), null);
   const capped = run('nerdyasc', [event], [[event.eventId, tip('dc-x2', 9, 'Premier League')]]);
   assert.equal(capped.picks.length, 0);
   assert.match(capped.skipped[0].reason, /owner rule 14 Dec/);
@@ -123,16 +152,17 @@ test('S31-S33 and nerdym-* desks: a ruled-out best tip falls to the next best ti
 test('S34 combos: no blocked market in any combination', () => {
   const event = fixture(0, 'Bundesliga', 'Germany', { 'dc-1x': 1.3 }, { hpos: 3, apos: 12 });
   const cols = { goals: { market: 'under35', trust: 9, pick: 'Under 3.5' } };
-  const blocked = nerdyComboPicks([event], buildIndexes([]), { now: NOW, priceOf: extraPriceOf, nerdy: { tips: new Map([[event.eventId, tip('dc-1x', 9, 'Bundesliga', { cols })]]) } });
+  const blocked = nerdyComboPicks([event], formIndexes([event]), { now: NOW, priceOf: extraPriceOf, nerdy: { tips: new Map([[event.eventId, tip('dc-1x', 9, 'Bundesliga', { cols })]]) } });
   assert.ok(!blocked.picks.some((pick) => pick.market === 'dc-1x'));
   assert.ok(blocked.picks.some((pick) => pick.market === 'under35'), 'other markets in the same match are untouched');
 });
 
 test('standing rules still hold: DC 12 and the weaker side never come back through the new code path', () => {
   const event = fixture(0, 'Primeira Liga', 'Portugal');
-  assert.equal(nerdyUsableTip(event, tip('dc-12', 9, 'Primeira Liga'), extraPriceOf), null);
-  assert.equal(nerdyUsableTip(event, tip('dc-1x', 9, 'Primeira Liga'), extraPriceOf), null, 'dc-1x backs the lower-table home side');
-  assert.equal(nerdyUsableTip(event, tip('dc-x2', 9, 'Primeira Liga'), extraPriceOf).market, 'dc-x2');
+  const indexes = formIndexes([event]);
+  assert.equal(nerdyUsableTip(event, tip('dc-12', 9, 'Primeira Liga'), extraPriceOf, indexes), null);
+  assert.equal(nerdyUsableTip(event, tip('dc-1x', 9, 'Primeira Liga'), extraPriceOf, indexes), null, 'dc-1x backs the lower-table home side');
+  assert.equal(nerdyUsableTip(event, tip('dc-x2', 9, 'Primeira Liga'), extraPriceOf, indexes).market, 'dc-x2');
 });
 
 test('booked legs: ntLegRuleReason strips rule-violating legs (used by the one-shot re-book)', () => {

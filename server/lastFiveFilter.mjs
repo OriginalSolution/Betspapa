@@ -6,15 +6,16 @@
  * team overs) are checked on that side. Match-level markets (totals, GG/NG,
  * half totals, DC 12, Draw or Under 2.5, Draw in either half) are not checked
  * unless the strategy has already named a stronger or favourite side on the
- * leg (`backedSide` or banker `side` H/A). A side with fewer than 5 finished
- * games, or with no history, is kept — the rule cannot be applied.
+ * leg (`backedSide` or banker `side` H/A). A backed-team market with no team
+ * id, fewer than 5 finished games, or no history is dropped — the rule cannot
+ * be verified. `free: true` does not skip this check.
  */
 import { teamUid } from './occurrence.mjs';
 
 export const LAST_FIVE_N = 5;
 export const LAST_FIVE_MAX_LOSSES = 2;
 export const LAST_FIVE_RULE =
-  'Form rule: the team we back must not have lost 3 or more of its last 5 finished games, in all competitions. A side with fewer than 5 finished games is kept. Totals, both teams to score, and draw-type markets are only checked when the strategy has already named a stronger team.';
+  'Form rule: the team we back must not have lost 3 or more of its last 5 finished games, in all competitions. A backed-team market with no team id, fewer than 5 finished games, or no history is dropped. Totals, both teams to score, and draw-type markets are only checked when the strategy has already named a stronger team.';
 
 /** Markets that back one named side. */
 const HOME_MARKETS = new Set([
@@ -121,7 +122,9 @@ export function lastFiveRecord(rows, options = {}) {
 
 /**
  * @returns {{ drop: boolean, missing: boolean, reason: string, sample: number, losses: number, side: string }}
- * `missing` means the rule could not be applied, so the pick is kept.
+ * `missing` means the rule could not be applied. A backed-team market is
+ * dropped in that case. A match-level market with no named side is kept.
+ * `free: true` is ignored.
  */
 export function lastFiveVerdict(leg, histories, now = Date.now()) {
   const side = backedSideOf(leg);
@@ -130,15 +133,15 @@ export function lastFiveVerdict(leg, histories, now = Date.now()) {
   }
   const teamId = side === 'home' ? (leg?.homeId || '') : (leg?.awayId || '');
   if (teamUid(teamId) == null) {
-    return { drop: false, missing: true, reason: 'no team id', sample: 0, losses: 0, side };
+    return { drop: true, missing: true, reason: 'no team id, so last-5 form was not verified', sample: 0, losses: 0, side };
   }
   const kick = Number(leg?.kickMs) || Date.parse(leg?.kickoff || '') || Number(now) || Date.now();
   const record = lastFiveRecord(rowsOf(histories, teamId), { beforeMs: kick, eventId: leg?.eventId });
   if (record.sample < LAST_FIVE_N) {
     return {
-      drop: false,
+      drop: true,
       missing: true,
-      reason: record.sample ? `only ${record.sample} finished games` : 'no recent results',
+      reason: record.sample ? `only ${record.sample} finished games, so last-5 form was not verified` : 'no recent results, so last-5 form was not verified',
       sample: record.sample,
       losses: record.losses,
       side,
@@ -158,7 +161,7 @@ export function lastFiveVerdict(leg, histories, now = Date.now()) {
   return { drop: false, missing: false, reason: '', sample: record.sample, losses: record.losses, side };
 }
 
-/** Drop sides that lost 3+ of their last 5; keep everything else. */
+/** Drop sides that lost 3+ of their last 5, and backed-team markets whose last-5 form cannot be verified. */
 export function applyLastFiveRule(legs, { catalogue = [], histories, now } = {}) {
   const byId = new Map();
   for (const event of catalogue || []) {

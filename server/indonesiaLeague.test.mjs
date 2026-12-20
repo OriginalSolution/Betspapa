@@ -89,8 +89,8 @@ test('the standing guard, NerdyTips, Sure, Table Pedigree, Ultimate, and Master 
     { ...romania, market: 'over15', odds: 1.25 },
     { eventId: 'sr:match:3', market: 'dc-12', odds: 1.22, home: 'Arsenal', away: 'Chelsea', country: 'England', tournament: 'Premier League', hpos: 2, apos: 8, tableN: 20, tableSource: 'live' },
     { eventId: 'sr:match:4', market: 'home-score', odds: 1.22, home: 'Low', away: 'High', country: 'England', tournament: 'League One', hpos: 12, apos: 3, tableN: 20, tableSource: 'live' },
-    { eventId: 'sr:match:5', market: 'home-score', odds: 1.22, home: 'High', away: 'Low', country: 'England', tournament: 'League One', hpos: 3, apos: 12, tableN: 20, tableSource: 'live' },
-  ]);
+    { eventId: 'sr:match:5', market: 'home-score', odds: 1.22, home: 'High', away: 'Low', homeId: 'sr:competitor:5', awayId: 'sr:competitor:15', country: 'England', tournament: 'League One', hpos: 3, apos: 12, tableN: 20, tableSource: 'live' },
+  ], { histories: new Map([[5, [1, 2, 3, 4, 5].map((n) => ({ teamIsHome: true, ftHome: 2, ftAway: 0, uts: 1_700_000_000 - n * 86400, matchId: 50 + n }))]]) });
   assert.deepEqual(filtered.legs.map((leg) => leg.eventId), ['sr:match:2', 'sr:match:5']);
   assert.ok(filtered.standingDropped.some((item) => item.reason === 'Indonesia'));
   assert.ok(filtered.standingDropped.some((item) => /Double chance 12/.test(item.reason)));
@@ -114,7 +114,7 @@ test('the standing guard, NerdyTips, Sure, Table Pedigree, Ultimate, and Master 
     strategy: 'classic',
     code: 'MASTER1',
     legs: [
-      { eventId: 'sr:match:2', market: 'over15', home: 'FCSB', away: 'CFR Cluj', odds: 1.25, kickMs, open: true, gradeStatus: 'open', country: 'Romania', league: 'Liga 1' },
+      { eventId: 'sr:match:2', market: 'over15', home: 'FCSB', away: 'CFR Cluj', odds: 1.25, kickMs, open: true, gradeStatus: 'open', country: 'Romania', league: 'Liga 1', hpos: 8, apos: 12, tableN: 18, tableSource: 'live' },
       { eventId: 'sr:match:9', market: 'over15', home: 'Persija', away: 'Persib', odds: 1.25, kickMs, open: true, gradeStatus: 'open', country: 'Indonesia', league: 'Liga 1' },
     ],
   }], { day: '2026-12-18', now: Date.UTC(2026, 11, 18, 12) });

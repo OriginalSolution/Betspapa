@@ -1,13 +1,14 @@
 /**
  * Standing rule for every board: no top-5 v top-5, and no bottom-3 v
- * bottom-3. A match with no usable league table is kept, except in a top
- * league (LaLiga, Premier League, and the other senior top flights listed
- * below), where a missing table is left off rather than allowed to pass.
- * Tables smaller than 8 (typical cup groups) are treated as missing.
- * Double chance 1X or X2 is only booked when the backed team sits higher
- * on an official league table. If the table is missing or the sides are
- * level, DC is not booked. Cup ties have no league table, so DC is not
+ * bottom-3. A domestic league match with no usable official league table
+ * is dropped, so the clash check cannot be skipped. Genuine knockout cups
+ * and internationals, where no league table exists, may still pass the
+ * clash check. Tables smaller than 8 (typical cup groups) are treated as
+ * missing. Double chance 1X or X2 is only booked when the backed team sits
+ * higher on an official league table. If the table is missing or the sides
+ * are level, DC is not booked. Cup ties have no league table, so DC is not
  * booked there. A table reconstructed from match history is not used for DC.
+ * `free: true` does not skip this check.
  */
 import { canon, isCupLeague, tableClash } from './bankerFilters.mjs';
 import { isDc12 } from './dc12.mjs';
@@ -16,7 +17,7 @@ import { excludedCountryReason, storedKickMs } from '../src/lib/excludedCountry.
 
 export const MIN_TABLE_SIZE = 8;
 export const STANDING_RULE =
-  'Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. A match with no league table is kept, except in a top league such as LaLiga, where a missing table is left off. Double chance 1X or X2 is only booked when the backed team sits higher on an official league table; if there is no table, DC is not booked. Cup ties have no league table, so DC is not booked. A reconstructed history table is not used for DC. Double chance 12 is never booked. Team to score, team 2+, draw no bet, and double chance 1X or X2 need an official league table of at least 8 teams and back the higher-placed side. A missing table drops the leg. Indonesian leagues and Israeli leagues are never booked.';
+  'Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. A domestic league match with no official league table is left off. A genuine knockout cup or international with no league table may still pass the clash check. Double chance 1X or X2 is only booked when the backed team sits higher on an official league table; if there is no table, DC is not booked. Cup ties have no league table, so DC is not booked. A reconstructed history table is not used for DC. Double chance 12 is never booked. Team to score, team 2+, draw no bet, and double chance 1X or X2 need an official league table of at least 8 teams and back the higher-placed side. A missing table drops the leg. Indonesian leagues and Israeli leagues are never booked.';
 
 /** Senior top flights where a missing table must not silently pass the clash check. */
 const TOP_LEAGUE_RE =
@@ -41,6 +42,23 @@ export function isLowerLeagueException(event) {
   if (!name || /\bfirst division a\b/.test(name)) return false;
   if (/\bchampionship round\b/.test(name)) return false;
   return LOWER_TIER_RE.test(name);
+}
+
+const INTERNATIONAL_RE =
+  /\b(world cup|uefa euro|european championship|copa america|asian cup|gold cup|africa cup|afcon|nations league|friendly|friendlies|qualifier|qualifiers|international)\b/;
+const INTERNATIONAL_PLACE_RE = /^(international|world|europe|africa|asia|south america|north america|oceania)$/;
+
+/**
+ * Competitions where a league table is not expected: knockout cups and
+ * internationals. Domestic leagues are not in this set.
+ */
+export function isTablelessCompetition(league, country = '') {
+  if (isCupLeague(league)) return true;
+  const name = canon(league);
+  const place = canon(country);
+  if (name && INTERNATIONAL_RE.test(name)) return true;
+  if (place && INTERNATIONAL_PLACE_RE.test(place) && (!name || isCupLeague(league) || INTERNATIONAL_RE.test(name))) return true;
+  return false;
 }
 
 export function isTopLeague(league, country = '') {
@@ -317,7 +335,9 @@ export function enrichSavedLegs(legs, catalogue) {
 /**
  * A stored or candidate leg that must come off an unstarted slip.
  * Country exclusions and Double chance 12 always count.
- * A top-5 v top-5 or bottom-3 v bottom-3 clash counts only when the official table is known.
+ * A domestic league match with no official table is a breach. A cup or international
+ * with no table may still pass the clash check. A top-5 v top-5 or bottom-3 v bottom-3
+ * clash counts when the official table is known.
  * Team to score, team 2+, draw no bet, and double chance 1X or X2 are dropped when there is no official
  * league table of at least 8 teams, or when the backed side is not the higher one.
  * Pass the live fixture list to fill a missing country and to replace stale table places first.
@@ -328,10 +348,8 @@ export function knownStandingBreach(leg, catalogue) {
   const country = excludedCountryReason(judged);
   if (country) return country;
   if (legIsDc12(judged)) return 'Double chance 12 is never booked';
-  if (hasLeagueTable(judged)) {
-    const clash = tableClash(judged.hpos, judged.apos, judged.tableN);
-    if (clash) return clash;
-  }
+  const standing = standingsVerdict(judged);
+  if (standing.drop) return standing.reason;
   const market = dcMarketId(judged) || String(judged.market || judged.grade || '');
   const dc = dcStandingsVerdict(market, judged.hpos, judged.apos, {
     league: judged.league || judged.tournament,
@@ -349,26 +367,24 @@ export function knownStandingBreach(leg, catalogue) {
 
 /**
  * @returns {{ drop: boolean, missing: boolean, reason: string }}
- * `missing` means the clash rule could not be applied. In a top league that
- * is also a drop; otherwise the pick is kept. Cups stay kept when there is
- * no table.
+ * `missing` means the clash rule could not be applied. A domestic league
+ * match is dropped in that case. A genuine knockout cup or international
+ * with no league table may still pass. `free: true` and `freeMissing` do
+ * not keep a domestic match.
  */
-export function standingsVerdict(event, { freeMissing = false } = {}) {
+export function standingsVerdict(event, _options = {}) {
   const league = leagueName(event);
-  const cup = isCupLeague(league);
   if (!hasLeagueTable(event)) {
-    // NerdyTips codes: the clash rule applies only when the table is known; no table is allowed.
-    if (freeMissing) return { drop: false, missing: true, reason: 'no league table' };
-    if (!cup && isTopLeague(league, event?.country)) {
-      return { drop: true, missing: true, reason: 'no official league table for a top league' };
+    if (event?.cup === true || isTablelessCompetition(league, event?.country)) {
+      return { drop: false, missing: true, reason: 'cup or international has no league table' };
     }
-    return { drop: false, missing: true, reason: cup ? 'cup has no league table' : 'no league table' };
+    return { drop: true, missing: true, reason: 'no official league table' };
   }
   const reason = tableClash(event.hpos, event.apos, event.tableN);
   return { drop: Boolean(reason), missing: false, reason };
 }
 
-/** Drop clash fixtures; keep everything else, including those with no table, except top leagues. */
+/** Drop clash fixtures and domestic matches with no official league table. */
 export function excludeTableClashes(events, options = {}) {
   const kept = [];
   const dropped = [];
@@ -409,7 +425,7 @@ export function standingsNotes(result, label = 'fixtures') {
   const dropped = result?.dropped || [];
   const missing = result?.missing || [];
   if (dropped.length) {
-    notes.push(`${dropped.length} ${label} were left off because both sides are in the top 5 or both are in the bottom 3, the table was missing in a top league, or double chance did not back the higher side.`);
+    notes.push(`${dropped.length} ${label} were left off because both sides are in the top 5 or both are in the bottom 3, the official league table was missing, or double chance did not back the higher side.`);
     for (const row of dropped.slice(0, 8)) {
       const event = row.event || {};
       const table = event.tableN ? ` (table ${event.hpos}–${event.apos} of ${event.tableN})` : '';
@@ -418,7 +434,7 @@ export function standingsNotes(result, label = 'fixtures') {
   }
   const keptMissing = missing.filter((row) => !row.event || !standingsVerdict(row.event).drop);
   if (keptMissing.length) {
-    notes.push(`${keptMissing.length} ${label} had no league table, so the standing rule was not applied.`);
+    notes.push(`${keptMissing.length} ${label} had no league table in a cup or international, so the clash rule was not applied.`);
   }
   return notes;
 }
@@ -427,7 +443,9 @@ export function logStandingsMisses(missing, log) {
   if (typeof log !== 'function' || !missing?.length) return;
   for (const row of missing.slice(0, 12)) {
     const event = row.event || row;
-    log(`[standings] ${matchLabel(event)} kept: ${row.reason || 'no league table'} (${leagueName(event) || 'unknown competition'}).`);
+    const verdict = standingsVerdict(event);
+    const fate = verdict.drop ? 'left off' : 'kept';
+    log(`[standings] ${matchLabel(event)} ${fate}: ${row.reason || 'no league table'} (${leagueName(event) || 'unknown competition'}).`);
   }
   if (missing.length > 12) log(`[standings] ${missing.length - 12} more fixtures had no league table.`);
 }

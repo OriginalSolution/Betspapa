@@ -11,6 +11,8 @@ export function samplePool(date = new Date(Date.now() + 86400000).toISOString().
     event_id: `sr:match:${99000000 + i}`,
     home: `Homeside ${i} FC`,
     away: `Awayside ${i} FC`,
+    homeId: `sr:competitor:${1000 + i}`,
+    awayId: `sr:competitor:${2000 + i}`,
     league: `Test League ${1 + (i % 6)}`,
     country: 'Testland',
     hpos: 4,

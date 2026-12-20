@@ -65,7 +65,11 @@ describe('slip packs', () => {
     expect(priceAllowed('fh-over15', 1.51)).toBe(false);
     expect(priceAllowed('over35', 1.5, true)).toBe(true);
     expect(priceAllowed('over35', 1.6, true)).toBe(false);
-    expect(priceAllowed('2up-home', 1.5)).toBe(true);
+    expect(priceAllowed('2up-home', 1.45)).toBe(true);
+    expect(priceAllowed('2up-home', 1.46)).toBe(false);
+    expect(priceAllowed('2up-home', 1.5)).toBe(false);
+    expect(priceAllowed('1up-home', 1.45)).toBe(true);
+    expect(priceAllowed('1up-home', 1.46)).toBe(false);
     expect(priceAllowed('2up-home', 1.66)).toBe(false);
     expect(priceAllowed('home', 1.45)).toBe(true);
     expect(priceAllowed('home', 1.46, true)).toBe(false);
@@ -82,6 +86,8 @@ describe('slip packs', () => {
     expect(priceAllowed('dnb-home', 1.31, true)).toBe(false);
     expect(priceAllowed('dc-1x', 1.3)).toBe(true);
     expect(priceAllowed('dc-x2', 1.31, true)).toBe(false);
+    expect(priceAllowed('dc1up-1x', 1.3)).toBe(true);
+    expect(priceAllowed('dc1up-x2', 1.31)).toBe(false);
     expect(priceAllowed('dc-12', 1.25)).toBe(true);
   });
 

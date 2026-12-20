@@ -84,6 +84,7 @@ function placed(group, call) {
     football: true,
     footballCode: `FL${String(call).padStart(2, '0')}`,
     legs: group.map((leg) => ({
+      ...leg,
       eventId: leg.eventId,
       home: leg.home,
       away: leg.away,
@@ -184,6 +185,7 @@ test('League Stats keeps one card when a readback changes the grade key, and it 
     football: true,
     footballCode: 'F416ZS',
     legs: group.map((leg) => ({
+      ...leg,
       eventId: leg.eventId,
       home: leg.home,
       away: leg.away,
