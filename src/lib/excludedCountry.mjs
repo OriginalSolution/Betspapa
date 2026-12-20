@@ -393,12 +393,13 @@ function shareStillOpen(row, now) {
  * The share code is invalidated and not served.
  * A settled share that still names an excluded match is also `drop`, so the code is not served.
  */
-export function excludedShareVerdict(row, { minLegs = 5, now = Date.now() } = {}) {
+export function excludedShareVerdict(row, { minLegs = 5, now = Date.now(), block = isExcludedCountryMatch } = {}) {
   const legs = legList(row);
   const excluded = [];
   const clean = [];
+  const blocked = typeof block === 'function' ? block : isExcludedCountryMatch;
   for (const leg of legs) {
-    if (isExcludedCountryMatch(leg)) excluded.push(leg);
+    if (blocked(leg)) excluded.push(leg);
     else clean.push(leg);
   }
   if (!excluded.length) return { action: 'keep', clean, excluded };

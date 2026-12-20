@@ -91,7 +91,8 @@ import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
 import { bookBody, bookShare, readCode, readDesk, sameSelections, selectionKey } from './bankerRead.mjs';
 import { assemble, priceStillOk, productOdds, unstartedLegOutsideBand } from './bankerRules.mjs';
-import { excludedShareVerdict, isExcludedCountryMatch, reviseStoredBookings } from '../src/lib/excludedCountry.mjs';
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { customerText, isBlockedLeague, reviseStandingBookings, standingShareVerdict } from './leagueBlacklist.mjs';
 import { excludedLiveFixtures } from './upcoming.mjs';
 import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
 import { SURE80, SURE100, SURE_STRATEGIES, SURE_CODE_MIN_TOTAL, SURE_CODE_MAX_LEGS, SURE100_MIN_ACCEPT, SURE_MAX_CODES_PER_MATCH, SURE_SHORT_MIN_LEGS, pickSureDay, sure80Groups, sure100Group, sureSkipWhy } from './sureStrategies.mjs';
@@ -325,14 +326,14 @@ function publicLeg(leg, crestFor) {
     tableN: leg.tableN || null,
     tableSource: leg.tableSource || '',
     odds: leg.odds,
-    reason: leg.reason || '',
+    reason: customerText(leg.reason || ''),
     confidence: Number.isFinite(Number(leg.confidence)) ? Number(leg.confidence) : undefined,
     highRisk: leg.highRisk === true ? true : undefined,
     kickoff: leg.kickMs ? new Date(leg.kickMs).toISOString() : '',
     score: leg.score || leg.ft || '',
     status,
     mismatch: Boolean(leg.mismatch),
-    ...(leg.highRisk ? { highRisk: true, highRiskWhy: leg.highRiskWhy || '' } : {}),
+    ...(leg.highRisk ? { highRisk: true, highRiskWhy: customerText(leg.highRiskWhy || '') } : {}),
     ...(isLowerLeagueException(leg) ? { lowerLeague: true } : {}),
   };
 }
@@ -742,7 +743,7 @@ export function createBanker(options = {}) {
     });
     // A share code that still contains an excluded-country leg is never served. The legs stay
     // intact on the stored row until that code is retired or replaced.
-    const served = reviseStoredBookings(judged, { now: now(), minLegs: MIN_SLIP_LEGS }).serve;
+    const served = reviseStandingBookings(judged, { now: now(), minLegs: MIN_SLIP_LEGS }).serve;
     if (viewMemo) viewMemo.shown.set(key, served);
     return served;
   }
@@ -775,11 +776,11 @@ export function createBanker(options = {}) {
     }
     let changed = false;
     for (const [key, rows] of byKey) {
-      const liveClean = rows.some((row) => row.readOk && !row.superseded && excludedShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS }).action === 'keep');
+      const liveClean = rows.some((row) => row.readOk && !row.superseded && standingShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS }).action === 'keep');
       if (liveClean) continue;
       for (const row of rows) {
         if ((row.readOk && !row.superseded) || row.replaced || row.frozen || slipHasStarted(row, clock)) continue;
-        const verdict = excludedShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS });
+        const verdict = standingShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS });
         if (verdict.action !== 'rebook') continue;
         row.superseded = false;
         row.readOk = true;
@@ -809,7 +810,7 @@ export function createBanker(options = {}) {
     }
     const first = placed[0];
     const legs = first?.legs || [];
-    if (!first?.code || legs.length < floor || legs.some((leg) => isExcludedCountryMatch(leg) || knownStandingBreach(leg))) {
+    if (!first?.code || legs.length < floor || legs.some((leg) => isExcludedCountryMatch(leg) || isBlockedLeague(leg) || knownStandingBreach(leg))) {
       logOnce(`[codes] ${row.strategy} ${row.code}: standing rebook did not return a clean code (${legs.length} legs)`);
       return false;
     }
@@ -934,7 +935,7 @@ export function createBanker(options = {}) {
       if (row.slot !== 'daily' || !days.has(row.day)) continue;
       if (slipHasStarted(row, clock)) continue;
       const min = standingMin(row);
-      const verdict = excludedShareVerdict(row, { now: clock, minLegs: min });
+      const verdict = standingShareVerdict(row, { now: clock, minLegs: min });
       const fails = (leg) => knownStandingBreach(leg) || unstartedLegFailsRules(leg, row, clock);
       let clean = null;
       if (verdict.action === 'rebook') clean = verdict.clean.filter((leg) => !fails(leg));
@@ -973,7 +974,7 @@ export function createBanker(options = {}) {
     let changed = false;
     for (const [key, codes] of Object.entries(state.order || {})) {
       const rows = uniqueCodes(codes || []).map((code) => state.codes[code]).filter((row) => row && row.readOk && !row.superseded);
-      const plan = reviseStoredBookings(rows, { now: clock, minLegs: MIN_SLIP_LEGS });
+      const plan = reviseStandingBookings(rows, { now: clock, minLegs: MIN_SLIP_LEGS });
       for (const item of plan.drop) {
         const row = item.row;
         if (!row || row.seed || isLockedCode(row, clock)) continue;
@@ -1335,6 +1336,9 @@ export function createBanker(options = {}) {
           kickoff: leg.kickMs ? new Date(leg.kickMs).toISOString() : '',
           home: leg.home,
           away: leg.away,
+          country: leg.country || '',
+          tournament: leg.tournament || leg.league || '',
+          league: leg.league || leg.tournament || '',
           homeCrest: leg.homeCrest,
           awayCrest: leg.awayCrest,
           bookResult: leg.bookResult || '',
@@ -1439,7 +1443,7 @@ export function createBanker(options = {}) {
   function stableDay(strategy, live, clock, force) {
     if (force || !NT_STABLE.has(strategy) || !live.length) return false;
     if (live.some((row) => openStandingBreach(row, clock) || openRuleBreach(row, clock))) return false;
-    if (live.some((row) => !row.seed && !slipHasStarted(row, clock) && excludedShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS }).action !== 'keep')) return false;
+    if (live.some((row) => !row.seed && !slipHasStarted(row, clock) && standingShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS }).action !== 'keep')) return false;
     return !live.some((row) => !row.seed && !slipHasStarted(row, clock) && hasUnavailableLeg(row, clock));
   }
 
@@ -1655,7 +1659,7 @@ export function createBanker(options = {}) {
     const dropped = [];
     for (const row of openRows) {
       const rung = Number(row.rung) || (row.legs || []).length;
-      const excludedAction = excludedShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS }).action;
+      const excludedAction = standingShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS }).action;
       // An unstarted slip waiting to be rebooked without its Vietnam leg stays on the day.
       // A thin pass must not retire it and leave the strategy empty.
       if (excludedAction === 'rebook') {
@@ -2278,7 +2282,7 @@ export function createBanker(options = {}) {
       grade: leg.market || leg.grade,
       market: leg.market || leg.grade,
       odds: leg.odds,
-      reason: leg.reason || '',
+      reason: customerText(leg.reason || ''),
       league: leg.league || '',
       country: leg.country || '',
       tournament: leg.tournament || '',
@@ -2294,7 +2298,7 @@ export function createBanker(options = {}) {
       ...(leg.score != null ? { score: leg.score } : {}),
       ...(leg.ntMarket ? { ntMarket: leg.ntMarket } : {}),
       ...(Number(leg.oddsCapExclusive) > 1 ? { oddsCapExclusive: Number(leg.oddsCapExclusive) } : {}),
-      ...(leg.highRisk ? { highRisk: true, highRiskWhy: leg.highRiskWhy || '' } : {}),
+      ...(leg.highRisk ? { highRisk: true, highRiskWhy: customerText(leg.highRiskWhy || '') } : {}),
       ...(Number(leg.rank) > 0 ? { rank: Number(leg.rank) } : {}),
     };
   }

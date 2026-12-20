@@ -620,6 +620,8 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
         day: dayKey(pick.kickoff),
         tournament: 'Banker',
         country: '',
+        sourceCountry: pick.country || pick.sourceCountry || '',
+        sourceTournament: pick.tournament || pick.league || pick.sourceTournament || '',
         firstSeen: new Date(clock).toISOString(),
         status: 'open',
         ft: null,

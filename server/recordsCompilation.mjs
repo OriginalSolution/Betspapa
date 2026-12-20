@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { writeJsonFile } from './jsonFile.mjs';
 import { isExcludedCountryMatch, storedKickMs, storedLegOpen } from '../src/lib/excludedCountry.mjs';
+import { isBlockedLeague } from './leagueBlacklist.mjs';
 import { isDc12 } from './dc12.mjs';
 import { filterCodesLegs } from './codesFilters.mjs';
 import { guardPublishedLegs } from './slipValidator.mjs';
@@ -266,7 +267,7 @@ function ntDropReason(leg) {
 export function qualifyRecordsLegs(legs, { catalogue = [], histories, now } = {}) {
   const cleaned = (Array.isArray(legs) ? legs : []).map(stripFree).filter((leg) => {
     if (!leg?.eventId) return false;
-    if (isExcludedCountryMatch(leg)) return false;
+    if (isExcludedCountryMatch(leg) || isBlockedLeague(leg)) return false;
     if (isDc12(marketOf(leg))) return false;
     if (ntDropReason(leg)) return false;
     return true;
@@ -297,7 +298,7 @@ export function collectOpenRecordsLegs(rows, { day, now } = {}) {
       // statuses stay out, as does a kick-off that has already arrived.
       if (!storedLegOpen({ ...leg, kickMs: kick }, clock)) continue;
       if (day && dayOf({ ...leg, kickMs: kick }) !== day) continue;
-      if (isExcludedCountryMatch(leg)) continue;
+      if (isExcludedCountryMatch(leg) || isBlockedLeague(leg)) continue;
       out.push(stripFree({
         ...leg,
         eventId: String(leg.eventId || ''),

@@ -8,6 +8,7 @@
  * invented. Play and iOS clients do not read this payload.
  */
 import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { holdQualified, isBlockedLeague, standingShareVerdict } from './leagueBlacklist.mjs';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { gradeKey, marketLabel, sideOf } from './bankerMarkets.mjs';
@@ -123,9 +124,23 @@ function legFromDetail(detail) {
     kickoff: new Date(kickMs).toISOString(),
     match: `${home} vs ${away}`,
     label: marketLabel(detail.marketId, desc, side, specifier) || family.name,
-    league: '',
-    country: '',
+    league: String(legPreview.tournament || ''),
+    tournament: String(legPreview.tournament || ''),
+    country: String(legPreview.country || ''),
   };
+}
+
+function detailIsBlocked(detail) {
+  if (!detail || typeof detail !== 'object') return false;
+  if (detail.sportId && String(detail.sportId) !== FOOTBALL) return false;
+  return isBlockedLeague({
+    home: detail.homeTeamName,
+    away: detail.awayTeamName,
+    country: detail.categoryName || detail.country || detail.sport?.category?.name || '',
+    tournament: detail.tournamentName || detail.tournament || detail.league || '',
+    category: detail.categoryName || '',
+    eventId: detail.eventId,
+  });
 }
 
 function detailIsVietnam(detail) {
@@ -150,18 +165,26 @@ export function codeFromFeedItem(item) {
   if (code.sportId && String(code.sportId) !== FOOTBALL) return null;
   const shareCode = realBookingCode(code.shareCode);
   if (!shareCode) return null;
-  if ((code.shareCodeDetail || []).some((detail) => detailIsVietnam(detail))) return null;
+  const details = code.shareCodeDetail || [];
+  if (details.some((detail) => detailIsVietnam(detail))) return null;
+  const blockedLeague = details.some((detail) => detailIsBlocked(detail));
   const legs = [];
   const seen = new Set();
-  for (const detail of code.shareCodeDetail || []) {
+  for (const detail of details) {
     const leg = legFromDetail(detail);
     if (!leg) continue;
+    if (isBlockedLeague(leg)) {
+      if (isSenior(leg.country, leg.league || leg.tournament, leg.home, leg.away) && priceAllowed(leg.market, leg.odds)) {
+        holdQualified(leg, leg.market);
+      }
+      continue;
+    }
     const key = `${leg.eventId}|${leg.market}|${leg.outcomeId}|${leg.specifier || ''}`;
     if (seen.has(key)) continue;
     seen.add(key);
     legs.push(leg);
   }
-  if (!legs.length) return null;
+  if (blockedLeague || !legs.length) return null;
   const author = item?.author || {};
   return {
     shareCode,
@@ -345,7 +368,7 @@ export function dailySlipsFromWeekSlips(weekSlips, { weekDays } = {}) {
     for (const leg of booking) {
       const day = kickoffDay(leg);
       const family = familyOfMarket(leg?.market);
-      if (!day || !family || isExcludedCountryMatch(leg)) continue;
+      if (!day || !family || isExcludedCountryMatch(leg) || isBlockedLeague(leg)) continue;
       if (allowed && !allowed.has(day)) continue;
       const key = `${day}|${family.id}`;
       const row = {
@@ -453,7 +476,11 @@ export function assembleCodeHub(codes, { catalogue = [], histories, now = Date.n
   dropped.standings += (filtered.standingDropped || []).length;
   dropped.form += (filtered.formDropped || []).length;
   dropped.odds += (filtered.oddsDropped || []).length;
-  const kept = filtered.legs || [];
+  const kept = (filtered.legs || []).filter((leg) => {
+    if (!isBlockedLeague(leg)) return true;
+    if (isSenior(leg.country, leg.league || leg.tournament, leg.home, leg.away) && priceAllowed(leg.market, leg.odds)) holdQualified(leg, leg.market);
+    return false;
+  });
   const slips = [];
   for (const family of MASTER_MARKET_FAMILIES) {
     const mine = onePerMatch(kept.filter((leg) => familyOfMarket(leg.market)?.id === family.id));
@@ -595,9 +622,37 @@ function toPublicSlip(slip) {
   };
 }
 
+export function reviseCodeHubSlips(slips, { now = Date.now(), minLegs = MIN_SLIP_LEGS } = {}) {
+  const serve = [];
+  let changed = false;
+  for (const slip of slips || []) {
+    const booking = Array.isArray(slip?.bookingLegs) && slip.bookingLegs.length ? slip.bookingLegs : (slip?.legs || []);
+    const verdict = standingShareVerdict({ ...slip, legs: booking }, { minLegs, now });
+    if (verdict.action === 'keep') {
+      serve.push(slip);
+      continue;
+    }
+    changed = true;
+    if (verdict.action !== 'rebook') continue;
+    const clean = verdict.clean;
+    serve.push({
+      ...slip,
+      legs: clean,
+      bookingLegs: clean,
+      books: [],
+      bookAttempts: 0,
+      deskAttempts: {},
+      legCount: clean.length,
+      totalOdds: product(clean.map((leg) => leg.odds)),
+    });
+  }
+  return { slips: serve, changed };
+}
+
 function slipKeepsExcluded(slip) {
   const booking = Array.isArray(slip?.bookingLegs) && slip.bookingLegs.length ? slip.bookingLegs : (slip?.legs || []);
-  return booking.some((leg) => isExcludedCountryMatch(leg));
+  const minLegs = slip?.day ? DAILY_MIN_LEGS : MIN_SLIP_LEGS;
+  return standingShareVerdict({ legs: booking }, { minLegs }).action !== 'keep';
 }
 
 export function publicCodeHub(state) {
@@ -911,9 +966,23 @@ export function createCodeHub({
     return state;
   }
 
+  function scrubStored(clock) {
+    const weeks = reviseCodeHubSlips(state.slips, { now: clock, minLegs: MIN_SLIP_LEGS });
+    const dailies = reviseCodeHubSlips(state.dailies, { now: clock, minLegs: DAILY_MIN_LEGS });
+    if (!weeks.changed && !dailies.changed) return false;
+    save({ ...state, slips: weeks.slips, dailies: dailies.slips, masters: groupSlipCodes(weeks.slips) });
+    return true;
+  }
+
   return {
-    tick,
-    view: () => publicCodeHub(state),
+    tick: async () => {
+      scrubStored(now());
+      return tick();
+    },
+    view: () => {
+      scrubStored(now());
+      return publicCodeHub(state);
+    },
     state: () => state,
   };
 }

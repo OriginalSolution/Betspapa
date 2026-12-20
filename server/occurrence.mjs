@@ -13,6 +13,7 @@ import { MIN_ODDS, priceInRange } from './oddsRange.mjs';
 import { indexLeagues, reviewPick } from './research.mjs';
 import { minConfidence } from './thresholds.mjs';
 import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { holdQualified } from './leagueBlacklist.mjs';
 import { isSimulated } from './upcoming.mjs';
 import { sideAllowed } from './strongerSide.mjs';
 import { excludeTableClashes, standingsNotes, logStandingsMisses } from './standingsFilter.mjs';
@@ -459,6 +460,7 @@ export function buildOccurrenceBoard(events, histories, now = new Date(), option
         publish: true,
         reasons: review.reasons,
       };
+      if (holdQualified(row, row.market)) continue;
       if (isDc12(row.market)) blocked12.push(row);
       else legs.push(row);
     }

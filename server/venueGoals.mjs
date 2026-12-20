@@ -13,6 +13,7 @@
  * Customer copy is the strategy name and the market label. The cuts live here.
  */
 import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
+import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { isCupLeague, isSenior, tableClash } from './bankerFilters.mjs';
 import { leagueKeyOf } from './leagueStats.mjs';
 import { priceAllowed } from './oddsRange.mjs';
@@ -334,7 +335,7 @@ function placeNumber(value) {
 /**
  * @returns {{ ok: true, market: string, odds: number, marketRank: number, strictness: number, path: string, detail: string } | { ok: false, detail: string }}
  */
-export function venueGoalsDecision(event, profile, priceOf) {
+function venueGoalsDecisionInner(event, profile, priceOf) {
   if (!event) return fail('none');
   const excluded = excludedCountryReason(event);
   if (excluded) return fail(excluded);
@@ -380,9 +381,16 @@ export function venueGoalsDecision(event, profile, priceOf) {
   };
 }
 
+export function venueGoalsDecision(event, profile, priceOf) {
+  const decision = venueGoalsDecisionInner(event, profile, priceOf);
+  if (decision?.ok && holdQualified(event, decision.market)) return fail(LEAGUE_HOLD);
+  return decision;
+}
+
 export function venueGoalsSkip(event, indexes, cutMs, priceOf) {
   const decision = venueGoalsDecision(event, profileForEvent(event, indexes, cutMs), priceOf);
   if (decision.ok) return { public: '', detail: '' };
+  if (decision.detail === LEAGUE_HOLD) return { public: '', detail: '' };
   return { public: 'did not fit', detail: decision.detail || 'none' };
 }
 

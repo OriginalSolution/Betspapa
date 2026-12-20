@@ -3,6 +3,7 @@
  * off before the fixture, so a backtest has no lookahead.
  */
 import { excludedCountryReason, isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { isCupLeague, isSenior, dropReason } from './bankerFilters.mjs';
 import { marketHit as baseMarketHit, leagueKeyOf, displayLeague, matchesBefore, oddsKeyFor } from './leagueStats.mjs';
 import { excludeTableClashes, standingsNotes, MIN_TABLE_SIZE, dcStandingsVerdict } from './standingsFilter.mjs';
@@ -2474,8 +2475,10 @@ export function pickStrategy(strategy, events, indexes, { now = 0, requireOdds =
     if (!pick) {
       if (keepSkipped) {
         const why = strategy === TABLE_PEDIGREE_ID ? tablePedigreeSkipReason(event, pedigreePrice(event, priceOf)) : '';
+        if (why === LEAGUE_HOLD) continue;
         if (strategy === VENUE_GOALS_ID) {
           const skip = venueGoalsSkip(event, indexes, cut, priceOf);
+          if (!skip.public && !skip.detail) continue;
           skipped.push({ event, reason: skip.public || 'did not fit', detail: skip.detail || '' });
         } else skipped.push({ event, reason: why || 'did not fit' });
       }
@@ -2490,6 +2493,7 @@ export function pickStrategy(strategy, events, indexes, { now = 0, requireOdds =
       if (keepSkipped) skipped.push({ event, reason: `priced under ${EXTRA_MIN_ODDS}` });
       continue;
     }
+    if (holdQualified({ ...event, market: pick.market }, pick.market)) continue;
     picks.push(pick);
   }
   const order = {
