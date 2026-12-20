@@ -114,6 +114,44 @@ export function recordHasLegs(tally: Partial<CodeRecordTally> | null | undefined
   return (Number(tally.won) || 0) + (Number(tally.lost) || 0) + (Number(tally.void) || 0) + (Number(tally.open) || 0) > 0;
 }
 
+export type RecordsInsight = {
+  summary?: string;
+  topStrategies?: Array<{ id: string; won?: number; lost?: number; settled?: number; rate?: number | null }>;
+  topMarkets?: Array<{ id: string; won?: number; settled?: number; rate?: number | null }>;
+  topLeagues?: Array<{ id: string; won?: number; settled?: number; rate?: number | null }>;
+};
+
+export type RecordsSlip = {
+  index: number;
+  code: string;
+  legs: CodeLeg[];
+  legCount: number;
+  totalOdds: number;
+  link?: string;
+  football?: boolean;
+  footballCode?: string;
+  footballLink?: string;
+  firstKick?: string;
+  status?: string;
+};
+
+export type RecordsCompilation = {
+  id: string;
+  code: string;
+  name: string;
+  insight: RecordsInsight;
+  slipCount: number;
+  bookedCount?: number;
+  planned?: number;
+  slips: RecordsSlip[];
+  empty: string;
+};
+
+export type RecordsCompilations = {
+  day: string;
+  compilations: RecordsCompilation[];
+};
+
 export type CodesView = {
   oddsLabel: string;
   warning: string;
@@ -126,6 +164,7 @@ export type CodesView = {
   strategies: CodeStrategy[];
   days: string[];
   dailies: Record<string, Record<string, CodeSlot>>;
+  recordsCompilations?: RecordsCompilations;
   record: {
     since: string;
     strategies: Array<CodeRecordTally & {
@@ -345,6 +384,18 @@ export function codesIn(view: CodesView | null | undefined): Array<{ code: strin
       if (part?.football && part.footballCode && !seen.has(part.footballCode)) {
         seen.add(part.footballCode);
         out.push({ code: part.footballCode, desk: 'footballcom', link: part.footballLink || undefined });
+      }
+    }
+  }
+  for (const compilation of view.recordsCompilations?.compilations || []) {
+    for (const slip of compilation.slips || []) {
+      if (slip?.code && !seen.has(slip.code)) {
+        seen.add(slip.code);
+        out.push({ code: slip.code, desk: 'sportybet', link: slip.link || undefined });
+      }
+      if (slip?.football && slip.footballCode && !seen.has(slip.footballCode)) {
+        seen.add(slip.footballCode);
+        out.push({ code: slip.footballCode, desk: 'footballcom', link: slip.footballLink || undefined });
       }
     }
   }

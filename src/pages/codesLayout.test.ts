@@ -32,6 +32,8 @@ describe('Codes leg and Code Hub row layout', () => {
     expect(mark).toContain('width: fit-content');
     expect(cascaded(css, '.lower-league', 'white-space')).toBe('nowrap');
 
+    expect(codes).toContain('<RecordsSection data={data} />');
+    expect(codes).toContain('aria-label="Records"');
     expect(codes).toContain('groupByKickoffDay');
     expect(codes).toContain('code-day-heading');
     expect(codes).toContain('className="lower-league"');

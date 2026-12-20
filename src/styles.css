@@ -2776,6 +2776,17 @@ i.code-skel-bar { width: 44px; height: 32px; }
   text-transform: uppercase;
   color: var(--faint);
 }
+.code-records { display: grid; gap: 10px; grid-column: 1 / -1; min-width: 0; }
+.code-records-card { grid-template-columns: 1fr; }
+.code-records-toggle { width: 100%; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+.code-card-main i.code-records-badge { min-width: 36px; width: 36px; padding: 0; }
+.code-records-insight { display: block; color: var(--muted); font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+.code-records-slips { display: grid; gap: 8px; }
+.code-records-slip { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); min-width: 0; }
+.code-records-slip strong, .code-records-slip span { display: block; }
+.code-records-links { display: flex; gap: 12px; flex-wrap: wrap; margin: 0; font-size: 13px; }
+.code-records-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.code-records-pager span { color: var(--muted); font-size: 13px; }
 
 .code-card, .code-part, .code-legs { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px; min-width: 0; }
 .code-odds, .code-read { overflow-wrap: anywhere; }

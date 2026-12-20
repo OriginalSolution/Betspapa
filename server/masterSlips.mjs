@@ -214,6 +214,8 @@ export function collectSourceLegs(rows, { day, now } = {}) {
     if (row.strategy === 'sure80' || row.strategy === 'sure100') continue;
     // Ultimate is Ra Strategies' own vetted pool; its legs stay on its own codes.
     if (row.strategy === 'ultimate') continue;
+    // Records compilations are built from the day's strategies; they must not feed back into Master slips.
+    if (String(row.strategy || '').startsWith('records-')) continue;
     for (const leg of row.legs || []) {
       const kick = kickMsOf(leg);
       if (!(kick > clock)) continue;
