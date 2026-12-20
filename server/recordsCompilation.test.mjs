@@ -11,6 +11,7 @@ import {
   RECORDS_YESTERDAY,
   addDaysIso,
   buildDistinctSlips,
+  collectOpenRecordsLegs,
   collectSettledLegs,
   isRateLimited,
   lastWeekDays,
@@ -98,6 +99,56 @@ test('collectSettledLegs reads banker grades and skips voids', () => {
   assert.equal(settled.length, 1);
   assert.equal(settled[0].strategy, 'classic');
   assert.equal(settled[0].day, '2026-12-19');
+});
+
+test('collectOpenRecordsLegs keeps live Not start legs and plans all three Records compilations', () => {
+  const liveOpen = (n, patch = {}) => openLeg(n, {
+    gradeStatus: '',
+    status: 'Not start',
+    ...patch,
+  });
+  const rows = [{
+    readOk: true,
+    strategy: 'classic',
+    code: 'LIVE01',
+    legs: [
+      ...Array.from({ length: 8 }, (_, i) => liveOpen(i + 1)),
+      liveOpen(20, { status: 'not started' }),
+      liveOpen(21, { status: 'open' }),
+      liveOpen(22, { status: '' }),
+      liveOpen(23, { status: undefined }),
+      liveOpen(24, { gradeStatus: 'won', status: 'Ended' }),
+      liveOpen(25, { gradeStatus: 'lost', status: 'Ended' }),
+      liveOpen(26, { gradeStatus: 'void', status: 'Ended' }),
+      liveOpen(27, { gradeStatus: '', status: 'cancelled' }),
+      liveOpen(28, { gradeStatus: '', status: 'postponed' }),
+      liveOpen(29, { gradeStatus: 'half-won', status: 'Ended' }),
+      liveOpen(30, { gradeStatus: 'half-lost', status: 'Ended' }),
+      liveOpen(31, { kickMs: NOW - 60_000, kickoff: new Date(NOW - 60_000).toISOString() }),
+      liveOpen(32, { status: 'H1' }),
+    ],
+  }];
+  const collected = collectOpenRecordsLegs(rows, { day: TODAY, now: NOW });
+  const ids = collected.map((leg) => leg.eventId).sort();
+  assert.deepEqual(ids, [
+    'sr:match:1', 'sr:match:2', 'sr:match:20', 'sr:match:21', 'sr:match:22', 'sr:match:23',
+    'sr:match:3', 'sr:match:4', 'sr:match:5', 'sr:match:6', 'sr:match:7', 'sr:match:8',
+  ].sort());
+  assert.equal(collected.every((leg) => leg.status === 'Not start' || leg.status === 'not started' || leg.status === 'open' || leg.status === '' || leg.status == null), true);
+
+  const qualified = qualifyRecordsLegs(collected, { now: NOW });
+  assert.ok(qualified.length >= 5);
+  assert.equal(qualified.every((leg) => collected.some((row) => row.eventId === leg.eventId)), true);
+
+  const planned = planRecordsCompilations({
+    today: TODAY,
+    settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
+    openLegs: collected,
+    now: NOW,
+  });
+  assert.deepEqual(planned.map((row) => row.id), [RECORDS_YESTERDAY, RECORDS_WEEK, RECORDS_COMBINED]);
+  assert.ok(planned.every((row) => row.slipCount > 0 && row.slips.length > 0));
+  assert.ok(planned.every((row) => row.slips.every((slip) => slip.legs.every((leg) => ids.includes(leg.eventId)))));
 });
 
 test('qualifyRecordsLegs drops blacklist, DC 12, odds breaches, table clashes, and never keeps free', () => {
