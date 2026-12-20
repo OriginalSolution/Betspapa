@@ -15,7 +15,7 @@
 import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
 import { isCupLeague, isSenior, tableClash } from './bankerFilters.mjs';
 import { leagueKeyOf } from './leagueStats.mjs';
-import { priceAllowed, freePriceOk } from './oddsRange.mjs';
+import { priceAllowed } from './oddsRange.mjs';
 import { teamUid } from './occurrence.mjs';
 import { pedigreeRefreshable } from './tablePedigree.mjs';
 
@@ -232,8 +232,7 @@ function inBand(price, min, max) {
 }
 
 function priceFits(market, odds) {
-  if (market === 'under35') return inBand(odds, 1.18, 1.25) && priceAllowed('under35', odds);
-  return inBand(odds, PRICE_FLOOR, PRICE_CAP) && freePriceOk({ free: true, freeFloor: PRICE_FLOOR, freeCap: PRICE_CAP }, odds);
+  return inBand(odds, PRICE_FLOOR, PRICE_CAP) && priceAllowed(market, odds, { minFloor: PRICE_FLOOR, maxCap: PRICE_CAP });
 }
 
 function strictUnder35(profile, exp, rate) {
@@ -333,7 +332,7 @@ function placeNumber(value) {
 }
 
 /**
- * @returns {{ ok: true, market: string, odds: number, marketRank: number, strictness: number, path: string, free: boolean, freeFloor?: number, freeCap?: number, detail: string } | { ok: false, detail: string }}
+ * @returns {{ ok: true, market: string, odds: number, marketRank: number, strictness: number, path: string, detail: string } | { ok: false, detail: string }}
  */
 export function venueGoalsDecision(event, profile, priceOf) {
   if (!event) return fail('none');
@@ -370,7 +369,6 @@ export function venueGoalsDecision(event, profile, priceOf) {
       : best.market === 'under25'
         ? strictUnder25(split, exp, rate, best.path)
         : strictOver25(split, exp, rate);
-  const free = best.market !== 'under35';
   return {
     ok: true,
     market: best.market,
@@ -378,8 +376,6 @@ export function venueGoalsDecision(event, profile, priceOf) {
     marketRank: MARKET_ORDER.indexOf(best.market),
     strictness,
     path: best.path || '',
-    free,
-    ...(free ? { freeFloor: PRICE_FLOOR, freeCap: PRICE_CAP } : {}),
     detail: best.path || best.market,
   };
 }

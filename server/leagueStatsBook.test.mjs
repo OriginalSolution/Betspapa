@@ -160,10 +160,14 @@ test('League Stats does not list the same share code twice after a later book of
       marketId: '18',
       specifier: 'total=1.5',
       label: leg.label,
-      grade: 'home-over15',
+      grade: leg.market,
+      market: leg.market,
       odds: leg.odds,
       kickMs: leg.kickMs,
       reason: leg.reason,
+      hpos: leg.hpos,
+      apos: leg.apos,
+      tableN: leg.tableN,
     })),
   }]);
   await engine.ensureLeagueStats('2026-11-29');
@@ -197,7 +201,7 @@ test('League Stats keeps one card when a readback changes the grade key, and it 
   assert.ok(row);
   const reason = row.legs[0].reason;
   assert.match(reason, /Home team to score hits/);
-  for (const leg of row.legs) leg.grade = 'home-over15';
+  for (const leg of row.legs) leg.grade = leg.market;
   await engine.ensureLeagueStats('2026-11-29');
   assert.equal(calls(), 1);
   const parts = engine.view().strategies.find((row) => row.id === 'leaguestats').today.parts;

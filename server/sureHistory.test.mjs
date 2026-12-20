@@ -108,6 +108,7 @@ test('S35 books from box-pushed history when the server has none of its own', as
   const board = Array.from({ length: 40 }, (_, i) => ({
     eventId: `sr:match:${9000 + i}`, home: `${WORDS[i]} City`, away: `${WORDS[i]} Rovers`, homeId: `sr:competitor:${1000 + i}`, awayId: `sr:competitor:${3000 + i}`,
     tournament: 'Liga Test', country: 'Testland', kickoff: '2026-12-11T18:00:00.000Z', odds: { 'home-over-05': 1.25 },
+    hpos: 4, apos: 12, tableN: 18, tableSource: 'live',
   }));
   const booked = [];
   const engine = createBanker({

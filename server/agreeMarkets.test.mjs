@@ -48,8 +48,9 @@ test('green light does not book a price outside the band or a different market',
   assert.equal(bookableAgreed({ marketId: '1h15', odds: 1.8 }), false);
 });
 
-test('both-teams-agree quotes a SportyBet selection even outside the odds band, and falls back to the next agreeing market', () => {
-  assert.deepEqual(offeredQuote('over15', { 'over-15': 1.05 }), { market: 'over15', odds: 1.05 });
+test('both-teams-agree quotes only a SportyBet selection inside the published odds table, and falls back to the next agreeing market', () => {
+  assert.equal(offeredQuote('over15', { 'over-15': 1.05 }), null);
+  assert.deepEqual(offeredQuote('over15', { 'over-15': 1.25 }), { market: 'over15', odds: 1.25 });
   assert.equal(offeredQuote('over15', { 'over-15': 1 }), null);
   assert.equal(offeredQuote('over15', {}), null);
   assert.equal(quoteFor('over15', { 'over-15': 1.05 }), null);
@@ -59,13 +60,17 @@ test('both-teams-agree quotes a SportyBet selection even outside the odds band, 
     { id: '2h05', label: '2nd half over 0.5', tier: '80' },
   ];
   assert.equal(quoteAgreeCard(lead, also, {}), null);
-  assert.deepEqual(quoteAgreeCard(lead, also, { 'over-15': 1.08, 'sh-over-05': 1.2 }), { market: 'over15', odds: 1.08 });
-  assert.deepEqual(
+  assert.deepEqual(quoteAgreeCard(lead, also, { 'over-15': 1.08, 'sh-over-05': 1.2 }), { market: 'sh-over05', odds: 1.2 });
+  assert.equal(
     quoteAgreeCard({ id: '2h05', label: '2nd half over 0.5' }, [], { 'sh-over-05': 1.4 }),
-    { market: 'sh-over05', odds: 1.4 },
+    null,
+  );
+  assert.equal(
+    quoteAgreeCard({ id: 'scored', label: 'Home to score', side: 'home' }, [], { 'home-over-05': 1.1 }),
+    null,
   );
   assert.deepEqual(
-    quoteAgreeCard({ id: 'scored', label: 'Home to score', side: 'home' }, [], { 'home-over-05': 1.1 }),
-    { market: 'home-score', odds: 1.1 },
+    quoteAgreeCard({ id: 'scored', label: 'Home to score', side: 'home' }, [], { 'home-over-05': 1.22 }),
+    { market: 'home-score', odds: 1.22 },
   );
 });

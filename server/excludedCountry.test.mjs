@@ -435,7 +435,7 @@ function storedLeg(id, patch = {}) {
     market: 'over15',
     grade: 'over15',
     label: 'Over 1.5',
-    odds: 1.31,
+    odds: 1.25,
     marketId: '18',
     outcomeId: '12',
     specifier: 'total=1.5',

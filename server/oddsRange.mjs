@@ -140,21 +140,18 @@ export function strictInRange(market, price) {
 }
 
 /**
- * Legs of the NerdyTips codes (S28, S29, S30) are picked by the league index (server/ntScore.mjs), not by the Betspapa odds
- * bands. They carry `free: true`; only the bookmaker price must exist (above 1.01). Every other leg is unaffected.
+ * `free: true` is no longer a bypass. Every strategy and surface uses the
+ * published per-market table and the 1.50 hard cap. Kept so older stored
+ * legs that still carry the flag are judged on the same table.
  */
-export function isFreeLeg(leg) {
-  return Boolean(leg) && leg.free === true;
+export function isFreeLeg(_leg) {
+  return false;
 }
 
-/** A free leg needs a real price. `freeCap` is its ceiling. `freeFloor`, when set, is its own floor. */
+/** Kept for older callers. A real price still has to sit in the published table. */
 export function freePriceOk(leg, price) {
-  const value = Number(price);
-  if (!Number.isFinite(value) || value <= 1.01) return false;
-  const floor = Number(leg?.freeFloor);
-  if (Number.isFinite(floor) && floor > 1 && value + 1e-9 < floor) return false;
-  const cap = Number(leg?.freeCap);
-  return !(Number.isFinite(cap) && cap > 1 && value > cap + 1e-9);
+  const market = leg?.market || leg?.grade || '';
+  return priceAllowed(market, price, { minFloor: leg?.freeFloor, maxCap: leg?.freeCap });
 }
 
 function exclusiveCap(leg) {
@@ -163,7 +160,6 @@ function exclusiveCap(leg) {
 }
 
 export function priceInRange(market, price, leg) {
-  if (isFreeLeg(leg)) return freePriceOk(leg, price);
   const range = rangeFor(market);
   if (!range) return false;
   const value = Number(price);
@@ -191,14 +187,6 @@ export function priceNearRange(market, price, leg) {
 }
 
 export function rangeReason(market, price, leg) {
-  if (isFreeLeg(leg)) {
-    const cap = Number(leg?.freeCap);
-    const floor = Number(leg?.freeFloor);
-    const shown = Number.isFinite(Number(price)) ? Number(price).toFixed(2) : 'missing';
-    if (floor > 1 && cap > 1) return `${shown} is outside ${floor.toFixed(2)}–${cap.toFixed(2)}.`;
-    if (cap > 1) return `${shown} is outside 1.01–${cap.toFixed(2)}.`;
-    return `${shown} is not a bookable price.`;
-  }
   const range = rangeFor(market);
   const value = Number(price);
   const shown = Number.isFinite(value) ? value.toFixed(2) : 'missing';
@@ -362,15 +350,15 @@ export function boardDirty(state, now = Date.now()) {
 }
 
 /**
- * Central odds check for every Codes strategy. Listed markets use the
- * published band. Unlisted markets (2UP, Draw or Under 2.5, and so on)
- * only have to clear the lowest existing floor, currently 1.18. A caller
- * may pass a tighter strategy floor or cap, never a looser one.
+ * Central odds check for every Codes strategy and surface. Listed markets
+ * use the published band. Unlisted markets (Under 4.5 as a filter, Shots
+ * Outside Box) still cannot exceed the 1.50 hard cap. A caller may pass a
+ * tighter strategy floor or cap, never a looser one. `free: true` does not
+ * skip the table.
  */
 export function priceAllowed(market, price, { minFloor, maxCap, leg } = {}) {
   const value = Number(price);
   if (!Number.isFinite(value) || value <= 1) return false;
-  if (isFreeLeg(leg)) return freePriceOk(leg, value);
   if (value > HARD_CAP + 1e-9) return false;
   const tighter = exclusiveCap(leg);
   if (tighter && !(value < tighter - 1e-9)) return false;

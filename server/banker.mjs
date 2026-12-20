@@ -68,6 +68,7 @@ import {
   buildSafetySlip,
   buildIndexes,
   under25OpenLegs,
+  ntLegRuleReason,
 } from './extraStrategies.mjs';
 import { loadDaySnapshots } from './oddsSnapshots.mjs';
 import { createNerdyFeed, NT_STRATEGY, NT_MAX_LEGS } from './nerdyTips.mjs';
@@ -548,8 +549,7 @@ export function createBanker(options = {}) {
         tournament: prior?.tournament || leg.tournament || '',
         market: prior?.market || prior?.grade || leg.market || leg.grade || '',
         ...(prior?.highRisk ? { highRisk: true, highRiskWhy: prior.highRiskWhy || '' } : {}),
-        ...(row.strategy === ULTIMATE_STRATEGY && prior ? { free: prior.free === true, freeCap: prior.freeCap, rank: prior.rank } : {}),
-        ...(row.strategy === VENUE_GOALS_ID && prior?.free === true ? { free: true, freeCap: prior.freeCap, freeFloor: prior.freeFloor } : {}),
+        ...(row.strategy === ULTIMATE_STRATEGY && prior ? { rank: prior.rank } : {}),
       };
     });
     row.totalOdds = productOdds(row.legs);
@@ -680,7 +680,7 @@ export function createBanker(options = {}) {
     const board = syncStandingBoard();
     const judged = rows.map((row) => judgedRow(row, board)).filter((row) => {
       if (!row || row.seed || slipHasStarted(row, now())) return true;
-      return !(row.legs || []).some((leg) => knownStandingBreach(leg));
+      return !(row.legs || []).some((leg) => knownStandingBreach(leg) || unstartedLegFailsRules(leg, row, now()));
     });
     // A share code that still contains an excluded-country leg is never served. The legs stay
     // intact on the stored row until that code is retired or replaced.
@@ -723,9 +723,6 @@ export function createBanker(options = {}) {
         if (verdict.action !== 'rebook') continue;
         row.superseded = false;
         row.readOk = true;
-        if (nerdyStoredStrategy(row.strategy)) {
-          row.legs = (row.legs || []).map((leg) => (leg?.free === true ? leg : { ...leg, free: true }));
-        }
         const order = state.order[key] || [];
         if (!order.includes(row.code)) state.order[key] = [...order, row.code];
         delete state.empty[key];
@@ -740,12 +737,7 @@ export function createBanker(options = {}) {
   async function replaceExcludedShare(row, clean, clock, minLegs = MIN_SLIP_LEGS) {
     const key = slotKey(row.strategy, 'daily', row.day);
     const floor = Math.max(2, Number(minLegs) || MIN_SLIP_LEGS);
-    const nerdy = nerdyStoredStrategy(row.strategy);
-    const bookable = clean.map((leg) => {
-      const next = { ...leg, market: leg.market || leg.grade || '' };
-      if (nerdy && next.free !== true) next.free = true;
-      return next;
-    });
+    const bookable = clean.map((leg) => ({ ...leg, market: leg.market || leg.grade || '' }));
     if (bookable.length < floor) return false;
     let placed = [];
     try {
@@ -882,10 +874,11 @@ export function createBanker(options = {}) {
       if (slipHasStarted(row, clock)) continue;
       const min = standingMin(row);
       const verdict = excludedShareVerdict(row, { now: clock, minLegs: min });
+      const fails = (leg) => knownStandingBreach(leg) || unstartedLegFailsRules(leg, row, clock);
       let clean = null;
-      if (verdict.action === 'rebook') clean = verdict.clean.filter((leg) => !knownStandingBreach(leg));
-      else if (verdict.action === 'keep' && (row.legs || []).some((leg) => knownStandingBreach(leg))) {
-        clean = (row.legs || []).filter((leg) => !knownStandingBreach(leg));
+      if (verdict.action === 'rebook') clean = verdict.clean.filter((leg) => !fails(leg));
+      else if (verdict.action === 'keep' && (row.legs || []).some((leg) => fails(leg))) {
+        clean = (row.legs || []).filter((leg) => !fails(leg));
       }
       if (!clean || seen.has(row.code)) continue;
       seen.add(row.code);
@@ -1315,9 +1308,29 @@ export function createBanker(options = {}) {
       return leg?.open === false && !(kick > 0 && kick <= clock);
     });
   }
+  function ntRulesApply(strategy) {
+    return nerdyStoredStrategy(strategy) || isMasterStrategy(strategy) || strategy === LADDER_STRATEGY || strategy === TREBLE_STRATEGY || strategy === NT_COMBO_STRATEGY;
+  }
+
+  function unstartedLegFailsRules(leg, row, clock) {
+    if (!leg) return false;
+    const kick = Number(leg.kickMs) || Date.parse(leg.kickoff || '');
+    if (Number.isFinite(kick) && kick <= clock) return false;
+    if (knownStandingBreach(leg)) return true;
+    if (unstartedLegOutsideBand(leg, { strategy: row?.strategy, cap: row?.cap, now: clock })) return true;
+    if (ntRulesApply(row?.strategy) && ntLegRuleReason(leg)) return true;
+    return false;
+  }
+
+  function openRuleBreach(row, clock) {
+    if (!row || row.seed || slipHasStarted(row, clock)) return false;
+    const judged = judgedRow(row);
+    return (judged.legs || []).some((leg) => unstartedLegFailsRules(leg, judged, clock));
+  }
+
   function stableDay(strategy, live, clock, force) {
     if (force || !NT_STABLE.has(strategy) || !live.length) return false;
-    if (live.some((row) => openStandingBreach(row, clock))) return false;
+    if (live.some((row) => openStandingBreach(row, clock) || openRuleBreach(row, clock))) return false;
     if (live.some((row) => !row.seed && !slipHasStarted(row, clock) && excludedShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS }).action !== 'keep')) return false;
     return !live.some((row) => !row.seed && !slipHasStarted(row, clock) && hasUnavailableLeg(row, clock));
   }
@@ -1362,8 +1375,10 @@ export function createBanker(options = {}) {
     const live = liveRowsForKey(key);
     if (stableDay(strategy, live, clock, force)) return [];
     const catalogue = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
-    const minFloor = isUnder45Strategy(strategy) ? undefined : (strategy === 'classic' || strategy === 'gold' || strategy === 'shield' || strategy === 'ladder' || strategy === 'capped' ? MIN_LEG : undefined);
-    const maxCap = isUnder45Strategy(strategy) ? U45_LEG_MAX : (strategy === 'capped' ? (cap || CAPPED_CAP) : cap);
+    const sureOrUlt = strategy === SURE80 || strategy === SURE100 || strategy === ULTIMATE_STRATEGY;
+    const pedigree = strategy === TABLE_PEDIGREE_ID;
+    const minFloor = isUnder45Strategy(strategy) ? undefined : (strategy === 'classic' || strategy === 'gold' || strategy === 'shield' || strategy === 'ladder' || strategy === 'capped' || sureOrUlt || pedigree ? MIN_LEG : undefined);
+    const maxCap = isUnder45Strategy(strategy) ? U45_LEG_MAX : (strategy === 'capped' ? (cap || CAPPED_CAP) : (sureOrUlt ? 1.45 : (pedigree ? 1.3 : cap)));
     const histories = await ensureFormHistories(clock);
     const liveLegs = live.flatMap((row) => (strategy === 'under25' && !row.seed && !slipHasStarted(row, clock) ? under25OpenLegs(row, clock) : (row.legs || [])));
     const tableRows = await attachMissingTables([...(catalogue || []), ...(desired || []), ...liveLegs]);
@@ -1383,15 +1398,16 @@ export function createBanker(options = {}) {
       const source = strategy === 'under25' ? under25OpenLegs(row, clock) : (row.legs || []);
       // Unstarted slips, including NerdyTips, are judged again on the standing rules (15 Dec 2026).
       const recheck = filterCodesLegs(source, { catalogue: tables, minFloor, maxCap, histories, now: clock });
-      const legs = guardPublishedLegs(recheck.legs, { kind: 'pool', catalogue: tables, minFloor, maxCap, histories, now: clock });
+      const ruled = ntRulesApply(strategy)
+        ? (recheck.legs || []).filter((leg) => !ntLegRuleReason(leg))
+        : recheck.legs;
+      const legs = guardPublishedLegs(ruled, { kind: 'pool', catalogue: tables, minFloor, maxCap, histories, now: clock });
       if (legs.length !== source.length) {
         logLegDrops(strategy, `live ${row.code} drop (standings)`, recheck.standingDropped, (item) => item?.reason || 'standing rule');
         logLegDrops(strategy, `live ${row.code} drop (last-5 form)`, recheck.formDropped, (item) => item?.reason || 'lost 3 or more of the last 5');
         logLegDrops(strategy, `live ${row.code} drop (odds band)`, recheck.oddsDropped, (item) => rangeReason(item?.market || item?.grade || '', item?.odds));
       }
-      // Carry the legs on as free legs, so the share guard (placeAgree) does not judge stored NerdyTips legs on the normal bands.
-      const carried = legs;
-      return legs.length === (row.legs || []).length && carried.every((leg, i) => leg === legs[i]) ? row : { ...row, legs: carried };
+      return legs.length === (row.legs || []).length && legs.every((leg, i) => leg === (row.legs || [])[i]) ? row : { ...row, legs };
     });
     const plan = planPackedRebook(cleanedLive, filtered, { now: clock, size: CODES_PART });
     const stripped = live.some((row, index) => (cleanedLive[index]?.legs || []).length !== (row.legs || []).length);
@@ -1497,7 +1513,12 @@ export function createBanker(options = {}) {
     const tableRows = await attachMissingTables([...(catalogue || []), ...(ranked || []), ...live.flatMap((row) => row.legs || [])]);
     const tables = [...(catalogue || []), ...(ranked || []), ...tableRows];
     const rankOf = new Map((ranked || []).map((leg, index) => [`${leg.eventId}|${leg.market || leg.grade || ''}`, index]));
-    const passed = guardPublishedLegs(filterCodesLegs(ranked || [], { catalogue: tables, histories, now: clock }).legs, { kind: 'pool', catalogue: tables, histories, now: clock });
+    const sureOrUlt = strategy === SURE80 || strategy === SURE100 || strategy === ULTIMATE_STRATEGY;
+    const ladderFloor = sureOrUlt ? MIN_LEG : undefined;
+    const ladderCap = sureOrUlt ? 1.45 : undefined;
+    const rankedKept = filterCodesLegs(ranked || [], { catalogue: tables, minFloor: ladderFloor, maxCap: ladderCap, histories, now: clock }).legs;
+    const rankedRuled = ntRulesApply(strategy) ? rankedKept.filter((leg) => !ntLegRuleReason(leg)) : rankedKept;
+    const passed = guardPublishedLegs(rankedRuled, { kind: 'pool', catalogue: tables, minFloor: ladderFloor, maxCap: ladderCap, histories, now: clock });
     const order = [...passed].sort((a, b) => (rankOf.get(`${a.eventId}|${a.market || a.grade || ''}`) ?? 1e9) - (rankOf.get(`${b.eventId}|${b.market || b.grade || ''}`) ?? 1e9));
     const groups = groupsOf(order);
     if (!groups.length && !confirmEmpty) return [];
@@ -1543,6 +1564,10 @@ export function createBanker(options = {}) {
         const reason = knownStandingBreach(leg);
         return reason && !isExcludedCountryMatch(leg);
       })) {
+        dropped.push(row);
+        continue;
+      }
+      if (hasBadLeg(row) || (ntRulesApply(strategy) && (row.legs || []).some((leg) => ntLegRuleReason(leg)))) {
         dropped.push(row);
         continue;
       }
@@ -1728,7 +1753,7 @@ export function createBanker(options = {}) {
         reason: source.reason || leg.reason || '',
         confidence: source.confidence ?? leg.confidence,
         ...(source.highRisk === true ? { highRisk: true } : {}),
-        ...(source.free === true ? { free: true, freeCap: source.freeCap, freeFloor: source.freeFloor, score: source.score } : {}),
+        ...(source.score != null ? { score: source.score } : {}),
         ...(source.ntMarket ? { ntMarket: source.ntMarket } : {}),
         ...(Number(source.oddsCapExclusive) > 1 ? { oddsCapExclusive: Number(source.oddsCapExclusive) } : {}),
       };
@@ -2157,7 +2182,7 @@ export function createBanker(options = {}) {
       tableN: leg.tableN || null,
       tableSource: leg.tableSource || '',
       ...(leg.highRisk === true ? { highRisk: true } : {}),
-      ...(leg.free === true ? { free: true, freeCap: leg.freeCap, ...(Number(leg.freeFloor) > 1 ? { freeFloor: Number(leg.freeFloor) } : {}), score: leg.score } : {}),
+      ...(leg.score != null ? { score: leg.score } : {}),
       ...(leg.ntMarket ? { ntMarket: leg.ntMarket } : {}),
       ...(Number(leg.oddsCapExclusive) > 1 ? { oddsCapExclusive: Number(leg.oddsCapExclusive) } : {}),
       ...(leg.highRisk ? { highRisk: true, highRiskWhy: leg.highRiskWhy || '' } : {}),
@@ -2335,7 +2360,6 @@ export function createBanker(options = {}) {
       if (!readLeg) return 'not on the SportyBet read-back (unavailable)';
       if (!readLeg.open) return `closed or suspended on the read-back (${readLeg.status || 'no status'}${readLeg.odds > 1 ? '' : ', no price'})`;
       const flags = {
-        ...(sent?.free === true ? { free: true, freeCap: sent.freeCap, freeFloor: sent.freeFloor } : {}),
         ...(Number(sent?.oddsCapExclusive) > 1 ? { oddsCapExclusive: Number(sent.oddsCapExclusive) } : {}),
       };
       // The sent leg names the market (the read-back grade is blank for BTTS, DC and other non-Banker markets).
@@ -2569,8 +2593,6 @@ export function createBanker(options = {}) {
       emptyClosest: (!open?.length || opts.exactEmpty) && emptyWhy ? { match: name, reason: emptyWhy } : null,
       exactEmpty: Boolean(opts.exactEmpty),
       extraFields: strategyId === 'under25' ? { rulesVersion: UNDER25_RULES } : {},
-      // NerdyTips-family legs are free legs, but booked ones are stored without `free`, and copies made on the way to the
-      // share guard lost it, so the guard judged them on the normal bands/standings (15 Dec 2026: S28 kept 11 of 29).
       placeGroup: (group) => placeAgree(group),
       force: Boolean(opts.force),
       confirmEmpty: Boolean(opts.confirmEmpty),

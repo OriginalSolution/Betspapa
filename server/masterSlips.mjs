@@ -11,6 +11,9 @@ import { isTopLeague } from './standingsFilter.mjs';
 import { dcMarketId } from './standingsFilter.mjs';
 import { STANDING_RULE } from './standingsFilter.mjs';
 import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
+import { priceAllowed } from './oddsRange.mjs';
+import { knownStandingBreach } from './standingsFilter.mjs';
+import { ntBlockedReason } from './ntRules.mjs';
 
 export const MASTER_PREFIX = 'master-';
 
@@ -219,6 +222,10 @@ export function collectSourceLegs(rows, { day, now } = {}) {
       if (status && status !== 'open') continue;
       if (day && isoDayOf(kick) !== day) continue;
       if (isExcludedCountryMatch(leg)) continue;
+      const market = marketFromLeg(leg);
+      if (!priceAllowed(market, leg.odds, { leg })) continue;
+      if (knownStandingBreach({ ...leg, market })) continue;
+      if (ntBlockedReason({ market, league: leg.league || leg.tournament || '', leagues: [leg.ntLeague, leg.league, leg.tournament].filter(Boolean), country: leg.country || '' })) continue;
       out.push({
         ...leg,
         eventId: eventKey(leg),
