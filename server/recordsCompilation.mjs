@@ -347,12 +347,13 @@ function slipScore(legs) {
  * Up to 50 distinct slips of 5–10 legs. One match per slip. No two slips share
  * the same leg set. A thin pool returns every distinct valid slip and never pads.
  */
-export function buildDistinctSlips(legs, { maxSlips = MAX_RECORDS_SLIPS, minLegs = RECORDS_SLIP_MIN, maxLegs = RECORDS_SLIP_MAX, catalogue = [], histories, now } = {}) {
+export function buildDistinctSlips(legs, { maxSlips = MAX_RECORDS_SLIPS, minLegs = RECORDS_SLIP_MIN, maxLegs = RECORDS_SLIP_MAX, catalogue = [], histories, now, excludeSigs = [] } = {}) {
   const ranked = oneBestPerMatch(legs);
   if (ranked.length < minLegs) return [];
-  const cap = Math.max(1, Math.min(MAX_RECORDS_SLIPS, Number(maxSlips) || MAX_RECORDS_SLIPS));
+  const cap = Math.max(0, Math.min(MAX_RECORDS_SLIPS, Number.isFinite(Number(maxSlips)) ? Number(maxSlips) : MAX_RECORDS_SLIPS));
+  if (!cap) return [];
   const hi = Math.min(maxLegs, ranked.length);
-  const seen = new Set();
+  const seen = new Set((excludeSigs || []).filter(Boolean));
   const candidates = [];
   const consider = (group) => {
     const guarded = guardPublishedLegs(group.map(stripFree), { kind: 'codes', minLegs, catalogue, histories, now });
@@ -514,22 +515,21 @@ export function publicRecordsView(state, { day } = {}) {
   const current = state && (!day || state.day === day) ? state : emptyRecordsState(day);
   const compilations = RECORDS_COMPILATIONS.map((meta) => {
     const row = current.compilations?.[meta.id] || {};
-    const bookedBySig = new Map((row.booked || []).filter((slip) => slip?.sig).map((slip) => [slip.sig, slip]));
-    const source = (row.planned || []).length ? row.planned : (row.booked || []);
-    const slips = source.map((slip, index) => {
-      const booked = bookedBySig.get(slip.sig) || (slip.code ? slip : null);
-      return {
-        ...(booked || slip),
-        index: slip.index || index + 1,
-        legs: (booked?.legs || slip.legs || []),
-        legCount: booked?.legCount || slip.legCount || (slip.legs || []).length,
-        code: booked?.code || '',
-        link: booked?.link || '',
-        football: Boolean(booked?.football),
-        footballCode: booked?.footballCode || '',
-        footballLink: booked?.footballLink || '',
-      };
-    });
+    const booked = (row.booked || []).filter((slip) => slip?.code);
+    const bookedSigs = new Set(booked.map((slip) => slip.sig).filter(Boolean));
+    const extras = (row.planned || []).filter((slip) => slip?.sig && !bookedSigs.has(slip.sig));
+    const source = [...booked, ...extras].slice(0, MAX_RECORDS_SLIPS);
+    const slips = source.map((slip, index) => ({
+      ...slip,
+      index: slip.index || index + 1,
+      legs: slip.legs || [],
+      legCount: slip.legCount || (slip.legs || []).length,
+      code: slip.code || '',
+      link: slip.link || '',
+      football: Boolean(slip.football),
+      footballCode: slip.footballCode || '',
+      footballLink: slip.footballLink || '',
+    }));
     const coded = slips.filter((slip) => slip.code).length;
     return {
       id: meta.id,
@@ -576,21 +576,29 @@ export async function runRecordsPass({
   next.plannedAt = new Date(clock).toISOString();
   for (const compilation of planned) {
     const prior = next.compilations[compilation.id] || { booked: [] };
-    const bookedBySig = new Map((prior.booked || []).filter((row) => row?.sig && row?.code).map((row) => [row.sig, row]));
-    const kept = [];
-    for (const slip of compilation.slips) {
-      const existing = bookedBySig.get(slip.sig);
-      kept.push(storedSlip(slip, existing));
-    }
+    // Booked slips stay for the day. A later open-leg pool or a fresh combination
+    // plan must not drop a code the customer may already have copied.
+    const booked = (prior.booked || [])
+      .filter((row) => row?.sig && row?.code)
+      .slice(0, MAX_RECORDS_SLIPS)
+      .map((row, index) => ({ ...row, index: row.index || index + 1 }));
+    const room = Math.max(0, MAX_RECORDS_SLIPS - booked.length);
+    const have = new Set(booked.map((row) => row.sig));
+    const extras = room
+      ? (compilation.slips || [])
+        .filter((slip) => slip?.sig && !have.has(slip.sig))
+        .slice(0, room)
+        .map((slip, index) => ({ ...slip, index: booked.length + index + 1 }))
+      : [];
     next.compilations[compilation.id] = {
       id: compilation.id,
       name: compilation.name,
       insight: compilation.insight,
       window: compilation.window,
-      slipCount: compilation.slipCount,
-      empty: compilation.empty,
-      planned: compilation.slips,
-      booked: kept.filter((row) => row.code),
+      slipCount: booked.length + extras.length,
+      empty: booked.length || extras.length ? '' : compilation.empty,
+      planned: extras,
+      booked,
     };
   }
   if (file) writeRecordsState(file, next);
@@ -602,8 +610,10 @@ export async function runRecordsPass({
     const row = next.compilations[meta.id];
     if (!row) continue;
     const have = new Set((row.booked || []).map((slip) => slip.sig));
+    if ((row.booked || []).length >= MAX_RECORDS_SLIPS) continue;
     for (const slip of row.planned || []) {
       if (bookedNow >= budget) break;
+      if ((row.booked || []).length >= MAX_RECORDS_SLIPS) break;
       if (have.has(slip.sig)) continue;
       if (bookedNow > 0) await sleep(nextDelayMs(random));
       let placed;
@@ -635,28 +645,29 @@ export async function runRecordsPass({
   return next;
 }
 
-/** Drop or rebuild unstarted Records slips that fail the standing recheck. Started slips stay locked. */
+function slipStarted(slip, clock) {
+  const first = Math.min(...(slip?.legs || []).map((leg) => Number(leg.kickMs) || Date.parse(leg.kickoff || '')).filter((ms) => ms > 0));
+  return Number.isFinite(first) && first <= clock;
+}
+
+/** Drop an unstarted Records slip that fails the standing recheck. A slip with any kicked-off leg stays locked. */
 export function recheckRecordsState(state, { now = Date.now(), catalogue = [], histories } = {}) {
   const clock = typeof now === 'function' ? now() : now;
   if (!state?.compilations) return state;
   for (const row of Object.values(state.compilations)) {
     const kept = [];
     for (const slip of row.booked || []) {
-      const first = Math.min(...(slip.legs || []).map((leg) => Number(leg.kickMs) || Date.parse(leg.kickoff || '')).filter((ms) => ms > 0));
-      if (Number.isFinite(first) && first <= clock) {
+      if (slipStarted(slip, clock)) {
         kept.push(slip);
         continue;
       }
       const clean = qualifyRecordsLegs(slip.legs || [], { catalogue, histories, now: clock });
       const guarded = guardPublishedLegs(clean, { kind: 'codes', catalogue, histories, now: clock });
       if (guarded.length < RECORDS_SLIP_MIN) continue;
-      if (slipSignature(guarded) === slip.sig) {
-        kept.push(slip);
-        continue;
-      }
-      kept.push({ ...slip, legs: guarded, legCount: guarded.length, totalOdds: productOdds(guarded), sig: slipSignature(guarded), needsRebook: true, code: '' });
+      if (slipSignature(guarded) !== slip.sig) continue;
+      kept.push(slip);
     }
-    row.booked = kept.filter((slip) => slip.code && !slip.needsRebook);
+    row.booked = kept.filter((slip) => slip.code);
   }
   return state;
 }

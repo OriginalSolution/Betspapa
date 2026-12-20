@@ -18,6 +18,7 @@ import {
   publicRecordsView,
   qualifyRecordsLegs,
   readRecordsState,
+  recheckRecordsState,
   resolveYesterdayWindow,
   runRecordsPass,
   slipSignature,
@@ -253,6 +254,155 @@ test(' /api/codes view keeps strategies and adds the three Records compilations'
   assert.equal(view.recordsCompilations.compilations.length, 3);
   assert.deepEqual(view.recordsCompilations.compilations.map((row) => row.id), [RECORDS_YESTERDAY, RECORDS_WEEK, RECORDS_COMBINED]);
   assert.equal(view.strategies.some((row) => String(row.id).startsWith('records-')), false);
+});
+
+function bookedCounts(state) {
+  return RECORDS_COMPILATIONS_IDS.map((id) => (state.compilations?.[id]?.booked || []).filter((slip) => slip.code).length);
+}
+
+const RECORDS_COMPILATIONS_IDS = [RECORDS_YESTERDAY, RECORDS_WEEK, RECORDS_COMBINED];
+
+async function bookAll(openLegs, { budget = 200 } = {}) {
+  let calls = 0;
+  const state = await runRecordsPass({
+    state: readRecordsState(join(mkdtempSync(join(tmpdir(), 'records-lock-')), 'x.json'), TODAY),
+    day: TODAY,
+    settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
+    openLegs,
+    now: NOW,
+    bookSlip: async (legs) => {
+      calls += 1;
+      return { code: `LK${String(calls).padStart(4, '0')}`, legs };
+    },
+    sleep: async () => {},
+    budget,
+    coreReady: true,
+  });
+  return { state, calls };
+}
+
+test('a kickoff keeps every booked Records slip and does not rebook it', async () => {
+  const openLegs = Array.from({ length: 12 }, (_, i) => openLeg(i + 1));
+  const first = await bookAll(openLegs);
+  assert.deepEqual(bookedCounts(first.state), [50, 50, 50]);
+  assert.equal(first.calls, 150);
+  const codes = Object.values(first.state.compilations).flatMap((row) => row.booked.map((slip) => slip.code));
+
+  const afterKick = openLegs
+    .map((leg) => (leg.eventId === 'sr:match:1' ? { ...leg, kickMs: NOW - 60_000, kickoff: new Date(NOW - 60_000).toISOString() } : leg))
+    .filter((leg) => Number(leg.kickMs) > NOW);
+  let rebooks = 0;
+  const second = await runRecordsPass({
+    state: first.state,
+    day: TODAY,
+    settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
+    openLegs: afterKick,
+    now: NOW,
+    bookSlip: async (legs) => {
+      rebooks += 1;
+      return { code: `NEW${rebooks}`, legs };
+    },
+    sleep: async () => {},
+    budget: 200,
+    coreReady: true,
+  });
+  assert.deepEqual(bookedCounts(second), [50, 50, 50]);
+  assert.equal(rebooks, 0);
+  const kept = Object.values(second.compilations).flatMap((row) => row.booked.map((slip) => slip.code));
+  assert.deepEqual(kept, codes);
+  const view = publicRecordsView(second, { day: TODAY });
+  assert.deepEqual(view.compilations.map((row) => row.slips.filter((slip) => slip.code).length), [50, 50, 50]);
+});
+
+test('a new qualifying leg does not discard booked slips, and only missing slots are filled', async () => {
+  const twelve = Array.from({ length: 12 }, (_, i) => openLeg(i + 1));
+  const full = await bookAll(twelve);
+  const fullCodes = Object.values(full.state.compilations).flatMap((row) => row.booked.map((slip) => slip.code));
+  let extraCalls = 0;
+  const afterNew = await runRecordsPass({
+    state: full.state,
+    day: TODAY,
+    settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
+    openLegs: [...twelve, openLeg(13)],
+    now: NOW,
+    bookSlip: async (legs) => {
+      extraCalls += 1;
+      return { code: `NX${extraCalls}`, legs };
+    },
+    sleep: async () => {},
+    budget: 200,
+    coreReady: true,
+  });
+  assert.equal(extraCalls, 0);
+  assert.deepEqual(bookedCounts(afterNew), [50, 50, 50]);
+  assert.deepEqual(Object.values(afterNew.compilations).flatMap((row) => row.booked.map((slip) => slip.code)), fullCodes);
+
+  const six = Array.from({ length: 6 }, (_, i) => openLeg(i + 1));
+  const lean = await bookAll(six);
+  const leanCounts = bookedCounts(lean.state);
+  assert.ok(leanCounts.every((n) => n > 0 && n < 50));
+  const leanCodes = Object.fromEntries(RECORDS_COMPILATIONS_IDS.map((id) => [id, (lean.state.compilations[id].booked || []).map((slip) => slip.code)]));
+  let fillCalls = 0;
+  const filled = await runRecordsPass({
+    state: lean.state,
+    day: TODAY,
+    settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
+    openLegs: Array.from({ length: 12 }, (_, i) => openLeg(i + 1)),
+    now: NOW,
+    bookSlip: async (legs) => {
+      fillCalls += 1;
+      return { code: `FL${String(fillCalls).padStart(4, '0')}`, legs };
+    },
+    sleep: async () => {},
+    budget: 200,
+    coreReady: true,
+  });
+  assert.deepEqual(bookedCounts(filled), [50, 50, 50]);
+  for (const id of RECORDS_COMPILATIONS_IDS) {
+    const codes = (filled.compilations[id].booked || []).map((slip) => slip.code);
+    for (const code of leanCodes[id]) assert.equal(codes.includes(code), true);
+    assert.equal(codes.length, 50);
+  }
+  assert.equal(fillCalls, 150 - lean.calls);
+});
+
+test('an unstarted standing breach retires that slip, while a started slip stays locked', async () => {
+  const openLegs = Array.from({ length: 8 }, (_, i) => openLeg(i + 1));
+  const booked = await bookAll(openLegs, { budget: 200 });
+  const target = booked.state.compilations[RECORDS_YESTERDAY].booked[0];
+  assert.ok(target?.code);
+  target.legs = target.legs.map((leg, index) => (index === 0 ? { ...leg, country: 'Vietnam', league: 'V League' } : leg));
+
+  const started = booked.state.compilations[RECORDS_WEEK].booked[0];
+  started.legs = started.legs.map((leg, index) => (index === 0
+    ? { ...leg, country: 'Vietnam', league: 'V League', kickMs: NOW - 60_000, kickoff: new Date(NOW - 60_000).toISOString() }
+    : leg));
+
+  const beforeYesterday = booked.state.compilations[RECORDS_YESTERDAY].booked.length;
+  const startedCode = started.code;
+  recheckRecordsState(booked.state, { now: NOW });
+  assert.equal(booked.state.compilations[RECORDS_YESTERDAY].booked.some((slip) => slip.code === target.code), false);
+  assert.equal(booked.state.compilations[RECORDS_YESTERDAY].booked.length, beforeYesterday - 1);
+  assert.equal(booked.state.compilations[RECORDS_WEEK].booked.some((slip) => slip.code === startedCode), true);
+
+  let refill = 0;
+  const after = await runRecordsPass({
+    state: booked.state,
+    day: TODAY,
+    settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
+    openLegs,
+    now: NOW,
+    bookSlip: async (legs) => {
+      refill += 1;
+      return { code: `RF${refill}`, legs };
+    },
+    sleep: async () => {},
+    budget: 20,
+    coreReady: true,
+  });
+  assert.ok(refill >= 1);
+  assert.equal(after.compilations[RECORDS_WEEK].booked.some((slip) => slip.code === startedCode), true);
+  assert.equal(after.compilations[RECORDS_YESTERDAY].booked.some((slip) => slip.legs?.some((leg) => leg.country === 'Vietnam')), false);
 });
 
 test('rate-limit helper recognises 429 and 19411', () => {
