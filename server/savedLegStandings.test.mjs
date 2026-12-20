@@ -45,7 +45,7 @@ test('a saved Super League leg takes its country from the live fixture, and othe
       tableN: 18,
     }),
     live({ eventId: 'sr:match:1', home: 'Young Boys', away: 'Basel', league: 'Super League', country: 'Switzerland', hpos: 3, apos: 10, tableN: 12 }),
-    live({ eventId: 'sr:match:2', home: 'Olympiacos', away: 'PAOK', league: 'Super League', country: 'Greece', hpos: 2, apos: 8, tableN: 14 }),
+    live({ eventId: 'sr:match:2', home: 'Shanghai Port', away: 'Shandong', league: 'Chinese Super League', country: 'China', hpos: 2, apos: 8, tableN: 16 }),
     live({ eventId: 'sr:match:3', home: 'Mumbai City', away: 'Goa', league: 'Indian Super League', country: 'India', hpos: 4, apos: 9, tableN: 12 }),
   ];
   const enriched = enrichSavedLeg(indo, board);
@@ -56,8 +56,8 @@ test('a saved Super League leg takes its country from the live fixture, and othe
   }], board);
   assert.equal(ruled.dropped.some((row) => row.reason === 'Indonesia'), true);
   assert.equal(ruled.events.some((leg) => leg.home === 'Young Boys'), true);
-  for (const [home, away] of [['Young Boys', 'Basel'], ['Olympiacos', 'PAOK'], ['Mumbai City', 'Goa']]) {
-    const leg = { home, away, league: home === 'Mumbai City' ? 'Indian Super League' : 'Super League', kickMs: KICK, market: 'over15' };
+  for (const [home, away] of [['Young Boys', 'Basel'], ['Shanghai Port', 'Shandong'], ['Mumbai City', 'Goa']]) {
+    const leg = { home, away, league: home === 'Mumbai City' ? 'Indian Super League' : home === 'Shanghai Port' ? 'Chinese Super League' : 'Super League', kickMs: KICK, market: 'over15' };
     assert.equal(knownStandingBreach(leg, board), '', `${home} v ${away}`);
     assert.notEqual(enrichSavedLeg(leg, board).country, 'Indonesia');
   }
@@ -237,7 +237,7 @@ test('unstarted codes with a missing country or a stale table are rebuilt, and a
     live({ eventId: 'sr:match:900333', home: 'Rapperswil-Jona', away: 'Étoile Carouge', country: 'Switzerland', league: 'Challenge League', hpos: 9, apos: 8, tableN: 10 }),
     live({ eventId: 'sr:match:555', home: 'Wil', away: 'Lausanne-Ouchy', country: 'Switzerland', league: 'Challenge League', hpos: 5, apos: 1, tableN: 10 }),
     live({ eventId: 'sr:match:1', home: 'Young Boys', away: 'Basel', league: 'Super League', country: 'Switzerland', hpos: 3, apos: 10, tableN: 12 }),
-    live({ eventId: 'sr:match:2', home: 'Olympiacos', away: 'PAOK', league: 'Super League', country: 'Greece', hpos: 2, apos: 8, tableN: 14 }),
+    live({ eventId: 'sr:match:2', home: 'Shanghai Port', away: 'Shandong', league: 'Chinese Super League', country: 'China', hpos: 2, apos: 8, tableN: 16 }),
     live({ eventId: 'sr:match:3', home: 'Mumbai City', away: 'Goa', league: 'Indian Super League', country: 'India', hpos: 4, apos: 9, tableN: 12 }),
   ];
   const combo = slip('80WC1P', 'nerdycombo', [
@@ -253,7 +253,7 @@ test('unstarted codes with a missing country or a stale table are rebuilt, and a
   ]);
   const keep = slip('SWISS1', 'sure80', [
     storedLeg(1, { eventId: 'sr:match:1', home: 'Young Boys', away: 'Basel', league: 'Super League', country: '' }),
-    storedLeg(2, { eventId: 'sr:match:2', home: 'Olympiacos', away: 'PAOK', league: 'Super League', country: '' }),
+    storedLeg(2, { eventId: 'sr:match:2', home: 'Shanghai Port', away: 'Shandong', league: 'Chinese Super League', country: '' }),
     storedLeg(3, { eventId: 'sr:match:3', home: 'Mumbai City', away: 'Goa', league: 'Indian Super League', country: '' }),
     storedLeg(16),
     storedLeg(17),
@@ -299,7 +299,7 @@ test('unstarted codes with a missing country or a stale table are rebuilt, and a
   assert.equal(saved.codes.SWISS1.superseded, false);
   assert.equal(saved.codes.SWISS1.code, 'SWISS1');
   assert.equal(saved.codes.SWISS1.legs.find((leg) => leg.home === 'Young Boys').country, 'Switzerland');
-  assert.equal(saved.codes.SWISS1.legs.find((leg) => leg.home === 'Olympiacos').country, 'Greece');
+  assert.equal(saved.codes.SWISS1.legs.find((leg) => leg.home === 'Shanghai Port').country, 'China');
   assert.equal(saved.codes.SWISS1.legs.find((leg) => leg.home === 'Mumbai City').country, 'India');
   assert.equal(saved.codes.LOCKED1.superseded, false);
   assert.equal(saved.codes.LOCKED1.legs.some((leg) => leg.home === 'Persija Jakarta'), true);

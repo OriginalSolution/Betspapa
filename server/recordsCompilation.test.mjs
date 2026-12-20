@@ -178,6 +178,7 @@ test('qualifyRecordsLegs drops blacklist, DC 12, odds breaches, table clashes, a
     openLeg(2, { country: 'Vietnam', league: 'V League' }),
     openLeg(3, { country: 'Indonesia', league: 'Liga 1' }),
     openLeg(4, { country: 'Israel', league: 'Ligat HaAl' }),
+    openLeg(13, { country: 'Greece', league: 'Super League', home: 'Olympiacos', away: 'PAOK' }),
     openLeg(5, { market: 'dc-12', odds: 1.22 }),
     openLeg(6, { odds: 1.51 }),
     openLeg(7, { odds: 1.46 }),
@@ -483,6 +484,46 @@ test('an unstarted standing breach retires that slip, while a started slip stays
   assert.ok(refill >= 1);
   assert.equal(after.compilations[RECORDS_WEEK].booked.some((slip) => slip.code === startedCode), true);
   assert.equal(after.compilations[RECORDS_YESTERDAY].booked.some((slip) => slip.legs?.some((leg) => leg.country === 'Vietnam')), false);
+});
+
+test('an unstarted Greece Records slip is retired, while a started Greece slip stays locked', async () => {
+  const openLegs = Array.from({ length: 8 }, (_, i) => openLeg(i + 1));
+  const booked = await bookAll(openLegs, { budget: 200 });
+  const target = booked.state.compilations[RECORDS_YESTERDAY].booked[0];
+  assert.ok(target?.code);
+  target.legs = target.legs.map((leg, index) => (index === 0 ? { ...leg, country: 'Greece', league: 'Super League', home: 'Olympiacos', away: 'PAOK' } : leg));
+
+  const started = booked.state.compilations[RECORDS_WEEK].booked[0];
+  started.legs = started.legs.map((leg, index) => (index === 0
+    ? { ...leg, country: 'Greece', league: 'Super League', home: 'Olympiacos', away: 'PAOK', kickMs: NOW - 60_000, kickoff: new Date(NOW - 60_000).toISOString() }
+    : leg));
+
+  const beforeYesterday = booked.state.compilations[RECORDS_YESTERDAY].booked.length;
+  const startedCode = started.code;
+  recheckRecordsState(booked.state, { now: NOW, histories: formHistories(openLegs) });
+  assert.equal(booked.state.compilations[RECORDS_YESTERDAY].booked.some((slip) => slip.code === target.code), false);
+  assert.equal(booked.state.compilations[RECORDS_YESTERDAY].booked.length, beforeYesterday - 1);
+  assert.equal(booked.state.compilations[RECORDS_WEEK].booked.some((slip) => slip.code === startedCode), true);
+
+  let refill = 0;
+  const after = await runRecordsPass({
+    state: booked.state,
+    day: TODAY,
+    settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
+    openLegs,
+    histories: formHistories(openLegs),
+    now: NOW,
+    bookSlip: async (legs) => {
+      refill += 1;
+      return { code: `GR${refill}`, legs };
+    },
+    sleep: async () => {},
+    budget: 20,
+    coreReady: true,
+  });
+  assert.ok(refill >= 1);
+  assert.equal(after.compilations[RECORDS_WEEK].booked.some((slip) => slip.code === startedCode), true);
+  assert.equal(after.compilations[RECORDS_YESTERDAY].booked.some((slip) => slip.legs?.some((leg) => leg.country === 'Greece' || leg.home === 'Olympiacos')), false);
 });
 
 test('rate-limit helper recognises 429 and 19411', () => {

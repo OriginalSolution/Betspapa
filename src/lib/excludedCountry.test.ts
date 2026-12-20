@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isExcludedCountryMatch, isIsraelLeague, isVietnamMatch } from './excludedCountry.mjs';
+import { isExcludedCountryMatch, isGreeceMatch, isIsraelLeague, isVietnamMatch } from './excludedCountry.mjs';
 import { isRealMatch } from './liveBoard';
 import { realLegs } from './trendDesk';
 import type { EngineLeg } from './engineSlips';
@@ -66,6 +66,20 @@ describe('Vietnam exclusion on the boards', () => {
     expect(isIsraelLeague({ country: '', league: "Ligat Ha'Al", home: 'Maccabi Haifa', away: 'Maccabi Tel Aviv' })).toBe(true);
     expect(isExcludedCountryMatch({ country: 'England', league: 'Premier League', home: 'Arsenal', away: 'Chelsea' })).toBe(false);
     expect(isExcludedCountryMatch({ country: 'International', tournament: 'Friendly', home: 'Israel', away: 'Italy' })).toBe(false);
+    expect(isRealMatch(match())).toBe(true);
+  });
+
+  it('drops a Greek league and a Greek club, and keeps Switzerland and Cyprus', () => {
+    expect(isRealMatch(match({
+      competition: { id: 'gr', name: 'Super League', area: 'Greece', code: 'GRC', priority: 20 },
+      home: { id: 'oly', name: 'Olympiacos', shortName: 'Olympiacos', abbr: 'OLY', color: '#111' },
+      away: { id: 'paok', name: 'PAOK', shortName: 'PAOK', abbr: 'PAOK', color: '#222' },
+    }))).toBe(false);
+    expect(isGreeceMatch({ country: '', league: 'Super League 2', home: 'Levadiakos', away: 'Lamia' })).toBe(true);
+    expect(isGreeceMatch({ country: '', league: 'Gamma Ethniki', home: 'Club A', away: 'Club B' })).toBe(true);
+    expect(isGreeceMatch({ country: 'International', tournament: 'Champions League', home: 'Olympiacos', away: 'Arsenal' })).toBe(true);
+    expect(isExcludedCountryMatch({ country: 'Switzerland', league: 'Super League', home: 'Young Boys', away: 'Basel' })).toBe(false);
+    expect(isExcludedCountryMatch({ country: 'Cyprus', league: '1st Division', home: 'AEK Larnaca', away: 'Aris Limassol' })).toBe(false);
     expect(isRealMatch(match())).toBe(true);
   });
 });

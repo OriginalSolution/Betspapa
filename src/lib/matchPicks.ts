@@ -261,6 +261,7 @@ function realFixture(card: MatchPickCard, match: Match | undefined): boolean {
   if (isExcludedCountryMatch({
     country: match?.competition.area,
     tournament: match?.competition.name || card.league,
+    code: match?.competition.code,
     home: card.home,
     away: card.away,
   })) return false;
