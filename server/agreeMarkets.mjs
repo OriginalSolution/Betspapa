@@ -1,9 +1,8 @@
 /**
  * A market agrees when both teams' last-10 rates clear 80% on at least 8 games.
- * The tier is the lower rate. 100% is a perfect 10 from 10. Other boards still
- * use the odds band. Both-teams-agree booking does not: it takes the lead
- * market when SportyBet offers a selection, otherwise the next agreeing line
- * on the card.
+ * The tier is the lower rate. 100% is a perfect 10 from 10. The both-agree
+ * board and its booking use the published odds table: a quote outside
+ * `oddsRange.mjs` is not shown.
  */
 import { isDc12 } from './dc12.mjs';
 import { priceInRange } from './oddsRange.mjs';
@@ -78,8 +77,8 @@ export function agreeEngineId(row) {
 }
 
 /**
- * A SportyBet selection that is actually on the price list, with no odds-band
- * filter. Used only for both-teams-agree booking.
+ * A SportyBet selection that is actually on the price list. The both-agree
+ * board only shows a quote inside `oddsRange.mjs`.
  */
 export function offeredQuote(market, odds) {
   if (isDc12(market)) return null;
@@ -87,10 +86,11 @@ export function offeredQuote(market, odds) {
   const key = ODDS_KEY[id];
   const value = Number(key ? odds?.[key] : NaN);
   if (!key || !Number.isFinite(value) || value <= 1) return null;
+  if (!priceInRange(id, value)) return null;
   return { market: id, odds: value };
 }
 
-/** Lead market first, then each agreeing market on the card, until one is offered. */
+/** Lead market first, then each agreeing market on the card, until one is inside the published odds table. */
 export function quoteAgreeCard(market, also, odds) {
   for (const row of [market, ...(Array.isArray(also) ? also : [])]) {
     const quote = offeredQuote(agreeEngineId(row), odds);

@@ -9,7 +9,7 @@ import { rulesFor, STRATEGIES } from './bankerConfig.mjs';
 import { filterCodesLegs } from './codesFilters.mjs';
 import { EXTRA_STRATEGIES, SHIPPED_EXTRA, buildIndexes, extraPriceOf, pickStrategy } from './extraStrategies.mjs';
 import { eventPositions } from './legPositions.mjs';
-import { freePriceOk, priceAllowed } from './oddsRange.mjs';
+import { priceAllowed } from './oddsRange.mjs';
 import { packCleanParts } from './packSlips.mjs';
 import { inspectSlip } from './slipValidator.mjs';
 import {
@@ -185,7 +185,7 @@ test('Under 3.5 uses the 1.18–1.25 band and outranks Under 2.5 on the same mat
   const win = decide(event(), { under35: 1.22, under25: 1.4 }, both);
   assert.equal(win.market, 'under35');
   assert.equal(win.odds, 1.22);
-  assert.equal(win.free, false);
+  assert.equal(win.free, undefined);
   assert.equal(win.marketRank, 0);
   assert.equal(decide(event(), { under35: 1.18 }, both).market, 'under35');
   assert.equal(decide(event(), { under35: 1.25 }, both).market, 'under35');
@@ -235,7 +235,7 @@ test('Under 3.5 uses the 1.18–1.25 band and outranks Under 2.5 on the same mat
   assert.ok(strict.strictness > loose.strictness);
 });
 
-test('Over 1.5 is capped at 1.50 and is chosen ahead of Over 2.5', () => {
+test('Over 1.5 stays inside the published 1.20–1.30 band and is chosen ahead of Over 2.5', () => {
   const loud = profile({
     gpm: 3.2,
     homeGpm: 1.5,
@@ -245,17 +245,15 @@ test('Over 1.5 is capped at 1.50 and is chosen ahead of Over 2.5', () => {
   });
   assert.ok(expectations(loud).adjExpG >= 3.5);
   assert.ok(expectations(loud).l5 >= 3.2);
-  const both = decide(event(), { over15: 1.4, over25: 1.42 }, loud);
+  const both = decide(event(), { over15: 1.28, over25: 1.42 }, loud);
   assert.equal(both.market, 'over15');
-  assert.equal(both.free, true);
-  assert.equal(both.freeFloor, 1.18);
-  assert.equal(both.freeCap, 1.5);
-  assert.equal(decide(event(), { over15: 1.18, over25: 1.4 }, loud).market, 'over15');
-  assert.equal(decide(event(), { over15: 1.5, over25: 1.4 }, loud).market, 'over15');
-  assert.equal(decide(event(), { over15: 1.51, over25: 1.48 }, loud).market, 'over25');
+  assert.equal(both.free, undefined);
+  assert.equal(decide(event(), { over15: 1.18, over25: 1.4 }, loud).market, 'over25');
+  assert.equal(decide(event(), { over15: 1.3, over25: 1.4 }, loud).market, 'over15');
+  assert.equal(decide(event(), { over15: 1.31, over25: 1.48 }, loud).market, 'over25');
   assert.equal(decide(event(), { over15: 1.17, over25: 1.51 }, loud).detail, 'o15:price');
-  assert.equal(decide(event(), { over15: 1.4 }, profile({ ...loud, gpm: 2.95 })).market, 'over15');
-  const shy = decide(event(), { over15: 1.4, over25: 1.4 }, profile({ ...loud, gpm: 2.949 }));
+  assert.equal(decide(event(), { over15: 1.28 }, profile({ ...loud, gpm: 2.95 })).market, 'over15');
+  const shy = decide(event(), { over15: 1.28, over25: 1.4 }, profile({ ...loud, gpm: 2.949 }));
   assert.equal(shy.ok, false);
   assert.equal(shy.detail, 'between');
   const thin = profile({
@@ -263,14 +261,14 @@ test('Over 1.5 is capped at 1.50 and is chosen ahead of Over 2.5', () => {
     home: side({ gf: 2.2, ga: 1.4, l5: 3.4 }, { u35: 0.2, o15: 0.95, u25: 0.1, o25: 0.4 }),
     away: side({ gf: 1.6, ga: 1.8, l5: 3.2 }, { u35: 0.2, o15: 0.849, u25: 0.1, o25: 0.4 }),
   });
-  assert.equal(decide(event(), { over15: 1.4, over25: 1.4 }, thin).detail, 'o15:rate');
-  assert.equal(decide(event(), { over15: 1.4, over25: 1.4 }, profile({ ...loud, homeGpm: 1.5, awayGpm: 0 })).detail, 'o15:adj');
-  assert.equal(decide(event(), { over15: 1.4, over25: 1.4 }, profile({
+  assert.equal(decide(event(), { over15: 1.28, over25: 1.4 }, thin).detail, 'o15:rate');
+  assert.equal(decide(event(), { over15: 1.28, over25: 1.4 }, profile({ ...loud, homeGpm: 1.5, awayGpm: 0 })).detail, 'o15:adj');
+  assert.equal(decide(event(), { over15: 1.28, over25: 1.4 }, profile({
     ...loud,
     home: side({ gf: 2.2, ga: 1.4, l5: 3.1 }, { u35: 0.2, o15: 0.95, u25: 0.1, o25: 0.4 }),
     away: side({ gf: 1.6, ga: 1.8, l5: 3.1 }, { u35: 0.2, o15: 0.95, u25: 0.1, o25: 0.4 }),
   })).detail, 'o15:l5');
-  const flagged = decide(event({ eventId: 'sr:match:3' }), { over15: 1.45 }, loud);
+  const flagged = decide(event({ eventId: 'sr:match:3' }), { over15: 1.3 }, loud);
   const plain = decide(event({ eventId: 'sr:match:4' }), { over15: 1.3 }, profile({ ...loud, gpm: 3 }));
   assert.ok(flagged.strictness > plain.strictness);
   const ninety = decide(event(), { over15: 1.3 }, profile({
@@ -288,7 +286,7 @@ test('Over 1.5 is capped at 1.50 and is chosen ahead of Over 2.5', () => {
   assert.ok(ninety.strictness > eighty.strictness);
 });
 
-test('Under 2.5 takes the ultra path before the workhorse path, both inside 1.18–1.50', () => {
+test('Under 2.5 takes the ultra path before the workhorse path, both inside the published 1.20–1.49 band', () => {
   const ultraSplit = profile({
     gpm: 2.45,
     homeGpm: 1.3,
@@ -299,10 +297,11 @@ test('Under 2.5 takes the ultra path before the workhorse path, both inside 1.18
   const ultra = decide(event(), { under25: 1.35, under35: 1.4 }, ultraSplit);
   assert.equal(ultra.market, 'under25');
   assert.equal(ultra.path, 'ultra');
-  assert.equal(ultra.free, true);
-  assert.equal(decide(event(), { under25: 1.5 }, ultraSplit).market, 'under25');
-  assert.equal(decide(event(), { under25: 1.51 }, ultraSplit).detail, 'u25:price');
-  assert.equal(decide(event(), { under25: 1.18 }, ultraSplit).market, 'under25');
+  assert.equal(ultra.free, undefined);
+  assert.equal(decide(event(), { under25: 1.49 }, ultraSplit).market, 'under25');
+  assert.equal(decide(event(), { under25: 1.5 }, ultraSplit).detail, 'u25:price');
+  assert.equal(decide(event(), { under25: 1.18 }, ultraSplit).detail, 'u25:price');
+  assert.equal(decide(event(), { under25: 1.2 }, ultraSplit).market, 'under25');
   const workSplit = profile({
     gpm: 2.2,
     home: side({ gf: 0.8, ga: 0.6, l5: 1.8 }, { u35: 0.5, u25: 0.55, o15: 0.4, o25: 0.2 }),
@@ -322,7 +321,7 @@ test('Under 2.5 takes the ultra path before the workhorse path, both inside 1.18
   assert.equal(decide(event(), { under25: 1.4 }, profile({ gpm: 2.51, home: ultraSplit.home, away: ultraSplit.away })).detail, 'between');
 });
 
-test('Over 2.5 needs the high-scoring gates and stays at or under 1.50', () => {
+test('Over 2.5 needs the high-scoring gates and stays inside the published 1.20–1.49 band', () => {
   const loud = profile({
     gpm: 3.1,
     homeGpm: 1.5,
@@ -331,8 +330,9 @@ test('Over 2.5 needs the high-scoring gates and stays at or under 1.50', () => {
     away: side({ gf: 1.6, ga: 1.8, l5: 3 }, { u35: 0.2, o15: 0.7, u25: 0.1, o25: 0.6 }),
   });
   assert.equal(decide(event(), { over25: 1.49, over15: 1.6 }, loud).market, 'over25');
-  assert.equal(decide(event(), { over25: 1.5, over15: 1.6 }, loud).market, 'over25');
-  assert.equal(decide(event(), { over25: 1.18, over15: 1.6 }, loud).market, 'over25');
+  assert.equal(decide(event(), { over25: 1.5, over15: 1.6 }, loud).detail, 'o25:price');
+  assert.equal(decide(event(), { over25: 1.18, over15: 1.6 }, loud).detail, 'o25:price');
+  assert.equal(decide(event(), { over25: 1.2, over15: 1.6 }, loud).market, 'over25');
   assert.equal(decide(event(), { over25: 1.51, over15: 1.6 }, loud).detail, 'o25:price');
   for (const blocked of [
     profile({ ...loud, gpm: 3.099 }),
@@ -355,30 +355,27 @@ test('Over 2.5 needs the high-scoring gates and stays at or under 1.50', () => {
     eventId: 'sr:match:7',
     market: 'over25',
     grade: 'over25',
-    odds: 1.5,
-    free: true,
-    freeFloor: 1.18,
-    freeCap: 1.5,
+    odds: 1.49,
     hpos: 8,
     apos: 14,
     tableN: 18,
     kickoff: KICK,
   };
   assert.equal(priceAllowed('over25', 1.5), false);
-  assert.equal(priceAllowed('over25', 1.5, { leg }), true);
-  assert.equal(priceAllowed('over15', 1.4, { leg: { ...leg, market: 'over15' } }), true);
-  assert.equal(freePriceOk(leg, 1.17), false);
-  assert.equal(freePriceOk(leg, 1.51), false);
+  assert.equal(priceAllowed('over25', 1.5, { leg }), false);
+  assert.equal(priceAllowed('over15', 1.4, { leg: { ...leg, market: 'over15' } }), false);
+  assert.equal(priceAllowed('over15', 1.3), true);
   assert.equal(priceAllowed('under35', 1.25), true);
   assert.equal(priceAllowed('under35', 1.26), false);
   const filtered = filterCodesLegs([
     leg,
-    { ...leg, eventId: 'sr:match:8', market: 'over15', grade: 'over15', odds: 1.45 },
-    { ...leg, eventId: 'sr:match:9', market: 'under35', grade: 'under35', odds: 1.25, free: false },
-    { ...leg, eventId: 'sr:match:10', market: 'over25', grade: 'over25', odds: 1.5, free: false },
+    { ...leg, eventId: 'sr:match:8', market: 'over15', grade: 'over15', odds: 1.28 },
+    { ...leg, eventId: 'sr:match:9', market: 'under35', grade: 'under35', odds: 1.25 },
+    { ...leg, eventId: 'sr:match:10', market: 'over25', grade: 'over25', odds: 1.5 },
+    { ...leg, eventId: 'sr:match:11', market: 'over15', grade: 'over15', odds: 1.33 },
   ], { catalogue: [], now: NOW });
   assert.deepEqual(filtered.legs.map((row) => row.eventId), ['sr:match:7', 'sr:match:8', 'sr:match:9']);
-  assert.equal(filtered.oddsDropped.length, 1);
+  assert.equal(filtered.oddsDropped.length, 2);
 });
 
 test('one match is one leg, strictest first, and a repeated match cannot share a slip', () => {
@@ -404,7 +401,7 @@ test('one match is one leg, strictest first, and a repeated match cannot share a
   const rows = [
     event({ eventId: 'sr:match:1', kickMs: CUT + 5000, goalSplit: profile(), odds: { 'under-35': 1.2, 'under-25': 1.33 } }),
     event({ eventId: 'sr:match:2', kickMs: CUT + 4000, goalSplit: loose, odds: { 'under-35': 1.24 } }),
-    event({ eventId: 'sr:match:3', kickMs: CUT + 3000, goalSplit: loud, odds: { 'over-15': 1.4, 'over-25': 1.42 } }),
+    event({ eventId: 'sr:match:3', kickMs: CUT + 3000, goalSplit: loud, odds: { 'over-15': 1.28, 'over-25': 1.42 } }),
     event({ eventId: 'sr:match:4', kickMs: CUT + 2000, goalSplit: ultra, odds: { 'under-25': 1.35, 'under-35': 1.4 } }),
     event({ eventId: 'sr:match:5', kickMs: CUT + 1000, goalSplit: loud, odds: { 'over-15': 1.6, 'over-25': 1.48 } }),
     event({ eventId: 'sr:match:6', hpos: 1, apos: 2, goalSplit: profile(), odds: { 'under-35': 1.2 } }),
@@ -416,8 +413,8 @@ test('one match is one leg, strictest first, and a repeated match cannot share a
   assert.ok(picked.picks.every((leg) => leg.reason === ''));
   assert.equal(picked.picks[3].path, 'ultra');
   assert.equal(picked.picks[0].free, undefined);
-  assert.equal(picked.picks[2].free, true);
-  assert.equal(picked.picks[4].freeCap, 1.5);
+  assert.equal(picked.picks[2].free, undefined);
+  assert.equal(picked.picks[4].freeCap, undefined);
   const packed = packCleanParts(picked.picks, 50);
   assert.equal(packed.length, 1);
   assert.equal(packed[0].length, 5);
@@ -572,7 +569,7 @@ test('the daily books 5 to 50 on the shared path and publishes nothing under 5',
   const fixtures = [
     bookedFixture(1, profile(), { 'under-35': 1.2, 'under-25': 1.33 }),
     bookedFixture(2, loose, { 'under-35': 1.24 }),
-    bookedFixture(3, loud, { 'over-15': 1.4, 'over-25': 1.42 }),
+    bookedFixture(3, loud, { 'over-15': 1.28, 'over-25': 1.42 }),
     bookedFixture(4, ultra, { 'under-25': 1.35, 'under-35': 1.4 }),
     bookedFixture(5, loud, { 'over-15': 1.6, 'over-25': 1.48 }),
     bookedFixture(6, profile(), { 'under-35': 1.2 }, { hpos: 1, apos: 2, tableN: 18 }),
@@ -609,7 +606,7 @@ test('the daily books 5 to 50 on the shared path and publishes nothing under 5',
   assert.equal(new Set(legs.map((leg) => leg.eventId)).size, 5);
   assert.ok(legs.every((leg) => !leg.reason));
   assert.equal(legs[0].odds, 1.2);
-  assert.equal(legs[2].odds, 1.4);
+  assert.equal(legs[2].odds, 1.28);
   assert.equal(legs[2].label, 'Over 1.5 goals');
   assert.equal(legs[3].odds, 1.35);
   assert.equal(legs[4].odds, 1.48);

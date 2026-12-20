@@ -67,10 +67,38 @@ export const NT_PREFERRED = Object.freeze([
 const COUNTRY_ALIAS = { uae: 'unitedarabemirates', usa: 'unitedstates', ksa: 'saudiarabia' };
 const countryKey = (country) => { const k = foldName(country); return COUNTRY_ALIAS[k] || k; };
 
-function matches(rule, { market, league, country }) {
-  if (String(market || '') !== rule.market) return false;
-  if (foldName(league) !== foldName(rule.league)) return false;
-  const have = countryKey(country);
+/**
+ * NerdyTips names Spain's third tier "Primera División RFEF - Group 1" (or
+ * Group 2). The 14 Dec rule is stored as "Primera Federacion". Fold both,
+ * and any group suffix, onto that rule name.
+ */
+export function canonicalNtLeague(league) {
+  const folded = foldName(league);
+  if (!folded) return '';
+  if (
+    folded.includes('primeradivisionrfef')
+    || folded.includes('primerarfef')
+    || folded === 'primerafederacion'
+    || folded.startsWith('primerafederacion')
+  ) {
+    return 'Primera Federacion';
+  }
+  return String(league || '');
+}
+
+function leagueNames(tip) {
+  const names = [];
+  if (tip?.league) names.push(tip.league);
+  if (Array.isArray(tip?.leagues)) names.push(...tip.leagues);
+  return [...new Set(names.map((name) => String(name || '').trim()).filter(Boolean))];
+}
+
+function matches(rule, tip) {
+  if (String(tip?.market || '') !== rule.market) return false;
+  const want = foldName(canonicalNtLeague(rule.league));
+  const hit = leagueNames(tip).some((league) => foldName(canonicalNtLeague(league)) === want);
+  if (!hit) return false;
+  const have = countryKey(tip?.country);
   return Boolean(have) && have === countryKey(rule.country);
 }
 

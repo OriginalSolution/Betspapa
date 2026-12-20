@@ -31,6 +31,7 @@ function fixture(i) {
   return {
     eventId: `sr:match:${9000 + i}`, home: `${WORDS[i]} City`, away: `${WORDS[i]} Rovers`, homeId: `sr:competitor:${1000 + i}`, awayId: `sr:competitor:${3000 + i}`,
     tournament: 'Liga Test', country: 'Testland', kickoff: KICK, odds: { 'home-over-05': 1.25 },
+    hpos: 4, apos: 12, tableN: 18, tableSource: 'live',
   };
 }
 

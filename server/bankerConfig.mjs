@@ -270,7 +270,7 @@ export function rulesFor(id) {
       `No booked price above ${U45_LEG_MAX.toFixed(2)}. Over 1.5 below ${U45_O15_PUSH_UNDER.toFixed(2)} moves to Over 2.5 only when that bar is met and Over 2.5 is ${U45_LEG_MAX.toFixed(2)} or under. Otherwise the game is dropped.`,
       MIN_SLIP_RULE,
       LAST_FIVE_RULE,
-      `This strategy does not use the general odds table. Parts of at least 5 and at most ${U45_PART} tips, each with its own code. If fewer than 5 games qualify, no slip is published. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.`,
+      `Booked Over 1.5 and Over 2.5 also sit inside the published odds table, and never above 1.50. Parts of at least 5 and at most ${U45_PART} tips, each with its own code. If fewer than 5 games qualify, no slip is published. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.`,
     ];
   }
   if (id === 'under45plus') {
@@ -281,7 +281,7 @@ export function rulesFor(id) {
       `Every booked leg is from ${U45_PLUS_MIN.toFixed(2)} to ${U45_LEG_MAX.toFixed(2)}. Over 2.5 below ${U45_PLUS_MIN.toFixed(2)} is dropped. Over 1.5 below ${U45_PLUS_MIN.toFixed(2)} moves to Over 2.5 only when that bar is met and Over 2.5 is from ${U45_PLUS_MIN.toFixed(2)} to ${U45_LEG_MAX.toFixed(2)}. Otherwise the game is dropped.`,
       MIN_SLIP_RULE,
       LAST_FIVE_RULE,
-      `This strategy does not use the general odds table. Parts of at least 5 and at most ${U45_PART} tips, each with its own code. If fewer than 5 games qualify, no slip is published. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.`,
+      `The 1.29 floor stays, and every booked leg also sits inside the published odds table and the 1.50 cap. Parts of at least 5 and at most ${U45_PART} tips, each with its own code. If fewer than 5 games qualify, no slip is published. SportyBet and Football.com only. A blacklisted team, competition, or market is left off this phone.`,
     ];
   }
   if (id === 'outsidebox') {
