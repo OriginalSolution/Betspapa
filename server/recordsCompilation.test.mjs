@@ -1,0 +1,263 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { createBanker } from './banker.mjs';
+import {
+  MAX_RECORDS_SLIPS,
+  RECORDS_COMBINED,
+  RECORDS_WEEK,
+  RECORDS_YESTERDAY,
+  addDaysIso,
+  buildDistinctSlips,
+  collectSettledLegs,
+  isRateLimited,
+  lastWeekDays,
+  planRecordsCompilations,
+  publicRecordsView,
+  qualifyRecordsLegs,
+  readRecordsState,
+  resolveYesterdayWindow,
+  runRecordsPass,
+  slipSignature,
+  windowInsights,
+} from './recordsCompilation.mjs';
+
+const TODAY = '2026-12-20';
+const NOW = Date.parse('2026-12-20T10:00:00.000Z');
+
+function openLeg(n, patch = {}) {
+  return {
+    eventId: `sr:match:${n}`,
+    home: `Home ${n}`,
+    away: `Away ${n}`,
+    league: patch.league || 'League One',
+    country: patch.country || 'England',
+    market: patch.market || 'home',
+    odds: patch.odds ?? 1.28,
+    kickMs: NOW + 6 * 3600_000,
+    kickoff: new Date(NOW + 6 * 3600_000).toISOString(),
+    open: true,
+    hpos: patch.hpos ?? 8,
+    apos: patch.apos ?? 12,
+    tableN: patch.tableN ?? 20,
+    tableSource: 'live',
+    source: patch.source || 'classic',
+    ...patch,
+  };
+}
+
+function settledLeg(n, patch = {}) {
+  return {
+    eventId: `sr:match:s${n}`,
+    market: patch.market || 'home',
+    strategy: patch.strategy || 'classic',
+    league: patch.league || 'League One',
+    day: patch.day || '2026-12-19',
+    status: patch.status || 'won',
+    odds: 1.28,
+  };
+}
+
+test('yesterday falls back to the most recent settled day when yesterday settled nothing', () => {
+  const settled = [settledLeg(1, { day: '2026-12-17' }), settledLeg(2, { day: '2026-12-17', status: 'lost' })];
+  const window = resolveYesterdayWindow(settled, TODAY);
+  assert.equal(window.day, '2026-12-17');
+  assert.equal(window.fallback, true);
+  const hit = resolveYesterdayWindow([settledLeg(3, { day: '2026-12-19' })], TODAY);
+  assert.equal(hit.day, '2026-12-19');
+  assert.equal(hit.fallback, false);
+});
+
+test('last week is the previous 7 GMT days, and insights rank by hit rate and volume', () => {
+  assert.deepEqual(lastWeekDays(TODAY), ['2026-12-19', '2026-12-18', '2026-12-17', '2026-12-16', '2026-12-15', '2026-12-14', '2026-12-13']);
+  const settled = [
+    ...Array.from({ length: 8 }, (_, i) => settledLeg(i, { strategy: 'gold', market: 'over15', status: 'won', day: '2026-12-19' })),
+    ...Array.from({ length: 2 }, (_, i) => settledLeg(20 + i, { strategy: 'gold', market: 'over15', status: 'lost', day: '2026-12-18' })),
+    ...Array.from({ length: 3 }, (_, i) => settledLeg(40 + i, { strategy: 'shield', market: 'btts', status: 'lost', day: '2026-12-19' })),
+  ];
+  const insight = windowInsights(settled, lastWeekDays(TODAY));
+  assert.equal(insight.strategies[0].id, 'gold');
+  assert.ok(insight.strategies[0].rate > insight.strategies[1].rate);
+  assert.equal(insight.markets[0].id, 'over15');
+});
+
+test('collectSettledLegs reads banker grades and skips voids', () => {
+  const rows = [{
+    readOk: true,
+    strategy: 'classic',
+    code: 'ABC123',
+    legs: [
+      { eventId: 'sr:match:1', market: 'home', grade: 'home', league: 'League One', kickoff: '2026-12-19T15:00:00.000Z', gradeStatus: 'won', odds: 1.3 },
+      { eventId: 'sr:match:2', market: 'home', grade: 'home', league: 'League One', kickoff: '2026-12-19T17:00:00.000Z', gradeStatus: 'void', odds: 1.3 },
+    ],
+  }];
+  const settled = collectSettledLegs(rows);
+  assert.equal(settled.length, 1);
+  assert.equal(settled[0].strategy, 'classic');
+  assert.equal(settled[0].day, '2026-12-19');
+});
+
+test('qualifyRecordsLegs drops blacklist, DC 12, odds breaches, table clashes, and never keeps free', () => {
+  const kept = qualifyRecordsLegs([
+    openLeg(1),
+    openLeg(2, { country: 'Vietnam', league: 'V League' }),
+    openLeg(3, { country: 'Indonesia', league: 'Liga 1' }),
+    openLeg(4, { country: 'Israel', league: 'Ligat HaAl' }),
+    openLeg(5, { market: 'dc-12', odds: 1.22 }),
+    openLeg(6, { odds: 1.51 }),
+    openLeg(7, { odds: 1.46 }),
+    openLeg(8, { hpos: 2, apos: 3, tableN: 20 }),
+    openLeg(9, { hpos: 19, apos: 20, tableN: 20 }),
+    openLeg(10, { market: 'dc-x2', odds: 1.24, league: 'Premier League', country: 'England', source: 'nerdytips' }),
+    openLeg(11, { free: true, odds: 1.62 }),
+    openLeg(12, { market: 'home', odds: 1.22 }),
+  ], { now: NOW });
+  const ids = kept.map((leg) => leg.eventId);
+  assert.deepEqual(ids.sort(), ['sr:match:1', 'sr:match:12']);
+  assert.equal(kept.every((leg) => leg.free !== true), true);
+});
+
+test('a full pool publishes 50 distinct slips of 5 to 10 legs, safest first', () => {
+  const legs = Array.from({ length: 12 }, (_, i) => ({ ...openLeg(i + 1, { odds: 1.22 + (i % 5) * 0.02 }), recordsScore: 1 - i * 0.02 }));
+  const slips = buildDistinctSlips(legs, { now: NOW });
+  assert.equal(slips.length, MAX_RECORDS_SLIPS);
+  const sigs = new Set(slips.map((slip) => slip.sig));
+  assert.equal(sigs.size, 50);
+  for (const slip of slips) {
+    assert.ok(slip.legCount >= 5 && slip.legCount <= 10);
+    const events = slip.legs.map((leg) => leg.eventId);
+    assert.equal(new Set(events).size, events.length);
+    assert.equal(slip.sig, slipSignature(slip.legs));
+  }
+  assert.ok(slips[0].score >= slips[49].score);
+});
+
+test('a lean day publishes every distinct valid slip and never pads', () => {
+  const six = Array.from({ length: 6 }, (_, i) => ({ ...openLeg(i + 1), recordsScore: 0.8 }));
+  const slips = buildDistinctSlips(six, { now: NOW });
+  assert.ok(slips.length > 0 && slips.length < 50);
+  assert.equal(new Set(slips.map((slip) => slip.sig)).size, slips.length);
+  assert.ok(slips.every((slip) => slip.legCount >= 5 && slip.legs.every((leg) => Number(leg.eventId.split(':').at(-1)) <= 6)));
+  const four = Array.from({ length: 4 }, (_, i) => ({ ...openLeg(i + 1), recordsScore: 0.8 }));
+  assert.deepEqual(buildDistinctSlips(four, { now: NOW }), []);
+});
+
+test('the three compilations score from yesterday, last week, and the blend', () => {
+  const settled = [
+    ...Array.from({ length: 6 }, (_, i) => settledLeg(i, { strategy: 'classic', market: 'home', day: '2026-12-19', status: 'won' })),
+    ...Array.from({ length: 6 }, (_, i) => settledLeg(20 + i, { strategy: 'gold', market: 'over15', day: '2026-12-16', status: 'won' })),
+    ...Array.from({ length: 4 }, (_, i) => settledLeg(40 + i, { strategy: 'shield', market: 'btts', day: '2026-12-19', status: 'lost' })),
+  ];
+  const openLegs = [
+    ...Array.from({ length: 8 }, (_, i) => openLeg(i + 1, { source: 'classic', market: 'home', odds: 1.28 })),
+    ...Array.from({ length: 8 }, (_, i) => openLeg(20 + i, { source: 'gold', market: 'over15', odds: 1.24 })),
+  ];
+  const planned = planRecordsCompilations({ today: TODAY, settled, openLegs, now: NOW });
+  assert.deepEqual(planned.map((row) => row.id), [RECORDS_YESTERDAY, RECORDS_WEEK, RECORDS_COMBINED]);
+  assert.ok(planned.every((row) => row.slipCount > 0 && row.slipCount <= 50));
+  assert.match(planned[0].insight.summary, /classic|Yesterday/i);
+  const yesterdayTop = planned[0].slips[0].legs[0];
+  assert.equal(yesterdayTop.source, 'classic');
+});
+
+test('paced booking persists each code, resumes without rebooking, and backs off on 19411', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'records-'));
+  const file = join(dir, 'records-compilations.json');
+  const openLegs = Array.from({ length: 8 }, (_, i) => openLeg(i + 1));
+  const settled = Array.from({ length: 5 }, (_, i) => settledLeg(i));
+  const booked = [];
+  let calls = 0;
+  const sleeps = [];
+  const bookSlip = async (legs) => {
+    calls += 1;
+    if (calls === 2) return { bizCode: 19411, error: 'Rate Limit Exceeded' };
+    const code = `RC${String(calls).padStart(4, '0')}`;
+    booked.push(code);
+    return { code, legs, link: `https://example.test/${code}` };
+  };
+  let state = await runRecordsPass({
+    state: readRecordsState(file, TODAY),
+    file,
+    day: TODAY,
+    settled,
+    openLegs,
+    now: NOW,
+    bookSlip,
+    sleep: async (ms) => { sleeps.push(ms); },
+    random: () => 0,
+    budget: 6,
+    coreReady: true,
+  });
+  assert.equal(calls, 2);
+  assert.equal(booked.length, 1);
+  assert.equal(state.booking.lastError, 'rate-limit');
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  const firstCodes = Object.values(saved.compilations).flatMap((row) => (row.booked || []).map((slip) => slip.code));
+  assert.deepEqual(firstCodes, ['RC0001']);
+
+  state.booking.backoffUntil = 0;
+  const before = calls;
+  state = await runRecordsPass({
+    state,
+    file,
+    day: TODAY,
+    settled,
+    openLegs,
+    now: NOW + 60_000,
+    bookSlip: async (legs) => {
+      calls += 1;
+      return { code: `RC${String(calls).padStart(4, '0')}`, legs };
+    },
+    sleep: async (ms) => { sleeps.push(ms); },
+    random: () => 0.5,
+    budget: 3,
+    coreReady: true,
+  });
+  assert.equal(calls, before + 3);
+  const again = JSON.parse(readFileSync(file, 'utf8'));
+  const codes = Object.values(again.compilations).flatMap((row) => (row.booked || []).map((slip) => slip.code));
+  assert.equal(codes.includes('RC0001'), true);
+  assert.equal(new Set(codes).size, codes.length);
+  assert.ok(sleeps.length >= 1);
+  assert.ok(sleeps.every((ms) => ms >= 1600));
+  const view = publicRecordsView(again, { day: TODAY });
+  assert.equal(view.compilations.length, 3);
+  assert.ok(view.compilations[0].slipCount >= 1);
+});
+
+test('Records booking waits until core strategies are ready', async () => {
+  let calls = 0;
+  const state = await runRecordsPass({
+    state: readRecordsState(join(mkdtempSync(join(tmpdir(), 'records-wait-')), 'x.json'), TODAY),
+    day: TODAY,
+    settled: [settledLeg(1)],
+    openLegs: Array.from({ length: 8 }, (_, i) => openLeg(i + 1)),
+    now: NOW,
+    bookSlip: async () => {
+      calls += 1;
+      return { code: 'NOPE' };
+    },
+    coreReady: false,
+  });
+  assert.equal(calls, 0);
+  assert.equal(state.day, TODAY);
+});
+
+test(' /api/codes view keeps strategies and adds the three Records compilations', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'records-view-'));
+  const banker = createBanker({ dir, book: false, now: () => NOW });
+  const view = banker.view();
+  assert.ok(Array.isArray(view.strategies));
+  assert.equal(view.recordsCompilations.compilations.length, 3);
+  assert.deepEqual(view.recordsCompilations.compilations.map((row) => row.id), [RECORDS_YESTERDAY, RECORDS_WEEK, RECORDS_COMBINED]);
+  assert.equal(view.strategies.some((row) => String(row.id).startsWith('records-')), false);
+});
+
+test('rate-limit helper recognises 429 and 19411', () => {
+  assert.equal(isRateLimited({ bizCode: 19411 }), true);
+  assert.equal(isRateLimited({ status: 429 }), true);
+  assert.equal(isRateLimited({ code: 'ABC' }), false);
+  assert.equal(addDaysIso(TODAY, -1), '2026-12-19');
+});

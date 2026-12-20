@@ -96,6 +96,17 @@ import { SURE80, SURE100, SURE_STRATEGIES, SURE_CODE_MIN_TOTAL, SURE_CODE_MAX_LE
 import { ULTIMATE_STRATEGY, ULT_SLIP_MIN, ULT_SLIP_RUNG, selectPool, ultimateGroups, ultimateLabel } from './ultimate.mjs';
 import { createUltimateStore } from './ultimateStore.mjs';
 import { createSureHistoryStore, extraMatchesFor } from './sureHistory.mjs';
+import {
+  collectOpenRecordsLegs,
+  collectSettledLegs,
+  planRecordsCompilations,
+  publicRecordsView,
+  readRecordsState,
+  recheckRecordsState,
+  recordsFile,
+  runRecordsPass,
+  writeRecordsState,
+} from './recordsCompilation.mjs';
 
 /** Shown on S37 and S38-S52 when no NerdyTips tip could be tied to a fixture (a fresh restart with an empty, rate-limited fixture board). */
 const NT_BOARD_WAIT = 'waiting for today’s fixtures and prices (the fixture board is empty after a restart or a SportyBet rate limit); it books as soon as they load';
@@ -365,6 +376,8 @@ export function createBanker(options = {}) {
   // Tests pass options.nerdyFeed; the live server builds one from env. null switches S28 off.
   const nerdyFeed = options.nerdyFeed !== undefined ? options.nerdyFeed : (process.env.NODE_TEST_CONTEXT ? null : createNerdyFeed({ fetchImpl, log, dataDir: options.dir || process.env.ENGINE_DATA_DIR || '' }));
   const file = join(options.dir || join(process.cwd(), 'data', 'engine'), 'banker', 'state.json');
+  const recordsPath = recordsFile(options.dir || join(process.cwd(), 'data', 'engine'));
+  let recordsState = readRecordsState(recordsPath);
   const bookEnabled = options.book !== false && process.env.BANKER_BOOK !== '0';
   let state = readState(file, now());
   const bootAt = now();
@@ -1087,6 +1100,23 @@ export function createBanker(options = {}) {
     };
   }
 
+  function recordsView(day, clock) {
+    if (recordsState?.day === day && recordsState?.plannedAt) return publicRecordsView(recordsState, { day });
+    const planned = planRecordsCompilations({
+      today: day,
+      settled: collectSettledLegs(state.codes, options.results),
+      openLegs: collectOpenRecordsLegs(state.codes, { day, now: clock }),
+      catalogue: typeof options.coverage === 'function' ? (options.coverage() || []) : [],
+      histories: formHistories,
+      now: clock,
+    });
+    const preview = { day, plannedAt: '', compilations: {} };
+    for (const row of planned) {
+      preview.compilations[row.id] = { ...row, planned: row.slips, booked: [] };
+    }
+    return publicRecordsView(preview, { day });
+  }
+
   function view() {
     quarantineExcludedShares();
     const clock = now();
@@ -1143,6 +1173,7 @@ export function createBanker(options = {}) {
       dailies,
       record,
       notices: state.notices.slice(0, 8),
+      recordsCompilations: recordsView(today, clock),
     };
   }
 
@@ -3260,6 +3291,8 @@ export function createBanker(options = {}) {
       if (nextDaily && nextDaily !== isoDay(clock)) await queuedExtraStrategies(nextDaily);
       await queuedMasterSlips(isoDay(clock));
       if (nextDaily && nextDaily !== isoDay(clock)) await queuedMasterSlips(nextDaily);
+      await queuedRecords(isoDay(clock));
+      if (nextDaily && nextDaily !== isoDay(clock)) await queuedRecords(nextDaily);
       await rebookDrifted();
       await rebookDuplicateEvents();
       try {
@@ -3324,10 +3357,72 @@ export function createBanker(options = {}) {
     return run;
   }
 
+  function coreDailyReady(day) {
+    if (!bookEnabled) return true;
+    return STRATEGIES.some((strategy) => !isMasterStrategy(strategy.id) && liveRowsForKey(slotKey(strategy.id, 'daily', day)).length);
+  }
+
+  async function bookRecordsSlip(legs) {
+    const placed = await placeAgree(legs);
+    const row = Array.isArray(placed) ? placed[0] : null;
+    if (!row?.code) return { error: 'no SportyBet share code' };
+    const kicks = (row.legs || legs || []).map((leg) => Number(leg.kickMs) || Date.parse(leg.kickoff || '')).filter((ms) => ms > 0);
+    return {
+      code: row.code,
+      legs: row.legs || legs,
+      football: Boolean(row.football),
+      footballCode: row.footballCode || '',
+      footballLink: row.football ? footballLink(row.footballCode || row.code) : '',
+      link: sportyLink(row.code),
+      firstKick: kicks.length ? new Date(Math.min(...kicks)).toISOString() : '',
+      lastKick: kicks.length ? new Date(Math.max(...kicks)).toISOString() : '',
+      totalOdds: productOdds(row.legs || legs),
+    };
+  }
+
+  async function ensureRecordsCompilations(day) {
+    const clock = now();
+    const id = day || isoDay(clock);
+    const catalogue = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
+    recordsState = recheckRecordsState(recordsState, { now: clock, catalogue, histories: formHistories });
+    const settled = collectSettledLegs(state.codes, options.results);
+    const openLegs = collectOpenRecordsLegs(state.codes, { day: id, now: clock });
+    let emptyFails = 0;
+    recordsState = await runRecordsPass({
+      state: recordsState,
+      file: recordsPath,
+      day: id,
+      settled,
+      openLegs,
+      catalogue,
+      histories: formHistories,
+      now: clock,
+      coreReady: coreDailyReady(id),
+      bookSlip: bookEnabled && request
+        ? async (legs) => {
+          const placed = await bookRecordsSlip(legs);
+          if (!placed?.code) {
+            emptyFails += 1;
+            if (emptyFails >= 2) return { rateLimited: true, error: 'share booking refused twice; backing off' };
+          }
+          return placed;
+        }
+        : undefined,
+    });
+    writeRecordsState(recordsPath, recordsState);
+  }
+
+  let recordsLock = Promise.resolve();
+  function queuedRecords(day) {
+    const run = recordsLock.then(() => ensureRecordsCompilations(day), () => ensureRecordsCompilations(day));
+    recordsLock = run.then(() => {}, () => {});
+    return run;
+  }
+
   function refreshGrades() {
     pullGrades();
     save();
   }
 
-  return { sureHistory, sureSummary, ultimate: { plan: ultimatePlan, book: queuedUltimate, drop: dropUltimate, status: ultimateStatus, store: ultimateStore }, refreshGrades, lateReads, nerdyStatus: () => (nerdyFeed ? nerdyFeed.status() : null), view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, ensureExtraStrategies: queuedExtraStrategies, ensureMasterSlips: queuedMasterSlips, drain, file, get state() { return state; } };
+  return { sureHistory, sureSummary, ultimate: { plan: ultimatePlan, book: queuedUltimate, drop: dropUltimate, status: ultimateStatus, store: ultimateStore }, refreshGrades, lateReads, nerdyStatus: () => (nerdyFeed ? nerdyFeed.status() : null), view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, ensureExtraStrategies: queuedExtraStrategies, ensureMasterSlips: queuedMasterSlips, ensureRecordsCompilations: queuedRecords, drain, file, get state() { return state; }, get recordsState() { return recordsState; } };
 }
