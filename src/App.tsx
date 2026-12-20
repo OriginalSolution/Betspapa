@@ -1,6 +1,6 @@
 import { BoardSkeleton } from './components/BoardSkeleton';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { AlertSetupProvider } from './components/AlertSetup';
 import { Rail, SideNav, TabBar, Toasts, TopBar } from './components/Chrome';
@@ -71,11 +71,19 @@ function PageWait() {
   return <BoardSkeleton label="Loading" rows={3} />;
 }
 
+/** /codes stays the live route. /strategies redirects there and keeps the query string. */
+function StrategiesAlias() {
+  const { strategy } = useParams();
+  const { search } = useLocation();
+  return <Navigate to={`${strategy ? `/codes/${strategy}` : '/codes'}${search}`} replace />;
+}
+
 const titles: Record<string, string> = {
   '/': 'Today',
   '/live': 'Live',
   '/picks': 'Picks',
-  '/codes': 'Codes',
+  '/codes': 'Strategies',
+  '/strategies': 'Strategies',
   '/code-hub': 'Code Hub',
   '/trends': 'Trends',
   '/slips': 'Slips',
@@ -93,7 +101,7 @@ const titles: Record<string, string> = {
 };
 
 function screenTitle(pathname: string, search: string): string {
-  if (pathname.startsWith('/codes/')) {
+  if (pathname.startsWith('/codes/') || pathname.startsWith('/strategies/')) {
     const names: Record<string, string> = {
       classic: playCodeLabel('Banker Classic'),
       gold: playCodeLabel('Banker Gold'),
@@ -137,7 +145,7 @@ function screenTitle(pathname: string, search: string): string {
       venuegoals: 'Venue Goals',
     };
     const codeId = pathname.split('/')[2] || '';
-    return names[codeId] || ntMarketTitle(codeId, isPlayStoreBuild()) || 'Codes';
+    return names[codeId] || ntMarketTitle(codeId, isPlayStoreBuild()) || 'Strategies';
   }
   if (pathname === '/record/picks') {
     const day = new URLSearchParams(search).get('day');
@@ -209,7 +217,7 @@ export function App() {
         navigate(`/match/${open.matchId}${trend}`);
         return;
       }
-      if (open.route === 'codes') {
+      if (open.route === 'codes' || open.route === 'strategies') {
         navigate(open.trendId ? `/codes/${open.trendId}` : '/codes');
         return;
       }
@@ -306,8 +314,10 @@ export function App() {
               <Route path="/slips/booked" element={<BookedPage />} />
               <Route path="/slips/teams" element={<TeamListsPage />} />
               <Route path="/codes" element={<CodesPage />} />
+              <Route path="/strategies" element={<StrategiesAlias />} />
               <Route path="/code-hub" element={<CodeHubPage />} />
               <Route path="/codes/:strategy" element={<CodesPage />} />
+              <Route path="/strategies/:strategy" element={<StrategiesAlias />} />
               <Route path="/match/:id" element={<MatchPage />} />
             </Routes>
             </Suspense>

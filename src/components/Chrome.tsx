@@ -15,7 +15,7 @@ const sideLinks = [
   { to: '/', label: 'Today', icon: <IconToday />, end: true },
   { to: '/live', label: 'Live', icon: <IconLive />, end: false },
   { to: '/picks', label: 'Picks', icon: <IconPicks />, end: false },
-  { to: '/codes', label: 'Codes', icon: <IconCodes />, end: false },
+  { to: '/codes', label: 'Strategies', icon: <IconCodes />, end: false },
   { to: '/trends', label: 'Trends', icon: <IconTrends />, end: false },
   { to: '/record', label: 'Record', icon: <IconRecord />, end: false },
   { to: '/slips', label: 'Slips', icon: <IconSlip />, end: false },
@@ -29,7 +29,7 @@ const sideLinks = [
 const tabLinks = [
   { to: '/', label: 'Today', icon: <IconToday />, end: true },
   { to: '/picks', label: 'Picks', icon: <IconPicks />, end: false },
-  { to: '/codes', label: 'Codes', icon: <IconCodes />, end: false },
+  { to: '/codes', label: 'Strategies', icon: <IconCodes />, end: false },
   { to: '/slips', label: 'Slips', icon: <IconSlip />, end: false },
   { to: '/trends', label: 'Trends', icon: <IconTrends />, end: false },
   { to: '/more', label: 'More', icon: <IconSettings />, end: false },
@@ -86,8 +86,8 @@ function topSubtitle(pathname: string, date: string, tab = ''): string {
   if (pathname === '/') return longDay(date);
   if (pathname === '/code-hub') return '';
   if (pathname === '/picks') return isPlayStoreBuild() ? 'Today · picks at 8/10+' : 'Today · picks at 80%+';
-  if (pathname.startsWith('/codes/') && pathname !== '/codes') return 'Strategy';
-  if (pathname.startsWith('/codes')) {
+  if ((pathname.startsWith('/codes/') && pathname !== '/codes') || (pathname.startsWith('/strategies/') && pathname !== '/strategies')) return 'Strategy';
+  if (pathname.startsWith('/codes') || pathname.startsWith('/strategies')) {
     if (tab === 'daily') return 'Daily codes';
     if (tab === 'record') return 'Record';
     return 'Week codes';
@@ -115,7 +115,7 @@ export function TopBar({ title }: { title: string }) {
   const { unread, refresh, date } = useStore();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
-  const back = pathname.startsWith('/codes/')
+  const back = pathname.startsWith('/codes/') || pathname.startsWith('/strategies/')
     ? '/codes'
     : pathname === '/record/picks'
     ? `/record?day=${encodeURIComponent(params.get('day') || date)}`
@@ -125,7 +125,7 @@ export function TopBar({ title }: { title: string }) {
   return (
     <header className="topbar">
       {back ? (
-        <NavLink to={back} className="icon-btn rec-back" aria-label={pathname.startsWith('/codes/') ? 'Back to Codes' : pathname === '/slips/booked' ? 'Back to Trends' : 'Back to the record'}>
+        <NavLink to={back} className="icon-btn rec-back" aria-label={pathname.startsWith('/codes/') || pathname.startsWith('/strategies/') ? 'Back to Strategies' : pathname === '/slips/booked' ? 'Back to Trends' : 'Back to the record'}>
           ‹
         </NavLink>
       ) : (

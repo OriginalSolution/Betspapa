@@ -26,7 +26,7 @@ jobs:
       # GitHub Pages answers unknown paths with HTTP 404. Give every app route its own copy of the app shell so deep links return 200.
       - name: Route folders for deep links
         run: |
-          for route in picks codes code-hub slips trends more inbox settings live following record lists rankings pro slips/booked slips/teams record/picks record/codes; do
+          for route in picks codes strategies code-hub slips trends more inbox settings live following record lists rankings pro slips/booked slips/teams record/picks record/codes; do
             mkdir -p "dist/$route"
             cp dist/index.html "dist/$route/index.html"
           done
