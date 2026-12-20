@@ -2,7 +2,7 @@
  * Extra Codes strategies (S11+). Each picker uses only matches that kicked
  * off before the fixture, so a backtest has no lookahead.
  */
-import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { excludedCountryReason, isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { isCupLeague, isSenior, dropReason } from './bankerFilters.mjs';
 import { marketHit as baseMarketHit, leagueKeyOf, displayLeague, matchesBefore, oddsKeyFor } from './leagueStats.mjs';
@@ -1901,6 +1901,8 @@ export function pickHandicapBalance(event, indexes, cutMs, priceOf, options = {}
  * side higher on the table.
  */
 export function bookNtSelection(event, tipMarket, priceOf, indexes = null) {
+  const excluded = excludedCountryReason(event);
+  if (excluded) return { ok: false, reason: excluded };
   const market = String(tipMarket || '');
   if (!market || isDc12(market) || market === 'draw') return { ok: false, reason: 'not a bookable market' };
   const side = sideAllowed(market, event?.hpos, event?.apos);
@@ -2026,11 +2028,6 @@ export function pickVenueGoals(event, indexes, cutMs, priceOf) {
   pick.marketRank = decision.marketRank;
   pick.strictness = decision.strictness;
   if (decision.path) pick.path = decision.path;
-  if (decision.free) {
-    pick.free = true;
-    pick.freeFloor = decision.freeFloor;
-    pick.freeCap = decision.freeCap;
-  }
   return pick;
 }
 
@@ -2047,9 +2044,15 @@ export function nerdyScoreOf(event, tip, price) {
   return scoreTip({ market: tip.market, confidence: tip.confidence, odds: price, league: tip.league || event.tournament || event.league, country: event.country });
 }
 
-/** The league name the NerdyTips rules (server/ntRules.mjs) match on: NerdyTips' own name first, then the fixture's. */
+/** League names the NerdyTips rules match on: NerdyTips' own name and the live fixture name. */
 function ntRuleKey(event, tip, market) {
-  return { market, league: tip?.league || event?.tournament || event?.league || '', country: event?.country || '' };
+  const leagues = [tip?.league, event?.tournament, event?.league, tip?.ntLeague].map((name) => String(name || '').trim()).filter(Boolean);
+  return {
+    market,
+    league: leagues[0] || '',
+    leagues: [...new Set(leagues)],
+    country: event?.country || '',
+  };
 }
 
 /**
@@ -2113,9 +2116,9 @@ export function ntLegRuleReason(leg) {
   if (!leg?.market) return '';
   // Booked legs are stored with kickMs and no kickoff string; without kickMs the 15 Dec table rules saw day 1970 and
   // never stripped a violating leg (15 Dec 2026: S47 kept Cray, Hanwell and Halesowen home tips).
-  const event = { eventId: leg.eventId, home: leg.home, away: leg.away, kickoff: leg.kickoff, kickMs: Number.isFinite(leg.kickMs) ? leg.kickMs : undefined, tournament: leg.league || leg.tournament || '', league: leg.league || leg.tournament || '', country: leg.country || '' };
+  const event = { eventId: leg.eventId, home: leg.home, away: leg.away, kickoff: leg.kickoff, kickMs: Number.isFinite(leg.kickMs) ? leg.kickMs : undefined, tournament: leg.tournament || leg.league || '', league: leg.league || leg.tournament || '', country: leg.country || '' };
   if (event.kickMs === undefined) delete event.kickMs;
-  return ntOwnerRuleReason(event, { league: leg.league || '' }, leg.ntMarket || leg.market, Math.round(Number(leg.confidence) * 100) / 10, leg.odds);
+  return ntOwnerRuleReason(event, { league: leg.ntLeague || leg.league || '', leagues: [leg.ntLeague, leg.league, leg.tournament].filter(Boolean) }, leg.ntMarket || leg.market, Math.round(Number(leg.confidence) * 100) / 10, leg.odds);
 }
 
 /** Item 5 ranking boost for a leg (0 or ntRules NT_BOOST); added to the ranking score only, after every filter has passed. */
@@ -2402,7 +2405,8 @@ const PICKERS = {
 };
 
 export function eligibleEvent(event, strategy, { now = 0 } = {}) {
-  if (isExcludedCountryMatch(event)) return 'Vietnam';
+  const excluded = excludedCountryReason(event);
+  if (excluded) return excluded;
   const kick = kickMsOf(event);
   if (!kick) return 'no kick-off';
   if (now && kick < now) return 'already kicked off';

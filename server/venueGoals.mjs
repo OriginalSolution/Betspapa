@@ -12,11 +12,11 @@
  *
  * Customer copy is the strategy name and the market label. The cuts live here.
  */
-import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
 import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { isCupLeague, isSenior, tableClash } from './bankerFilters.mjs';
 import { leagueKeyOf } from './leagueStats.mjs';
-import { priceAllowed, freePriceOk } from './oddsRange.mjs';
+import { priceAllowed } from './oddsRange.mjs';
 import { teamUid } from './occurrence.mjs';
 import { pedigreeRefreshable } from './tablePedigree.mjs';
 
@@ -233,8 +233,7 @@ function inBand(price, min, max) {
 }
 
 function priceFits(market, odds) {
-  if (market === 'under35') return inBand(odds, 1.18, 1.25) && priceAllowed('under35', odds);
-  return inBand(odds, PRICE_FLOOR, PRICE_CAP) && freePriceOk({ free: true, freeFloor: PRICE_FLOOR, freeCap: PRICE_CAP }, odds);
+  return inBand(odds, PRICE_FLOOR, PRICE_CAP) && priceAllowed(market, odds, { minFloor: PRICE_FLOOR, maxCap: PRICE_CAP });
 }
 
 function strictUnder35(profile, exp, rate) {
@@ -334,11 +333,12 @@ function placeNumber(value) {
 }
 
 /**
- * @returns {{ ok: true, market: string, odds: number, marketRank: number, strictness: number, path: string, free: boolean, freeFloor?: number, freeCap?: number, detail: string } | { ok: false, detail: string }}
+ * @returns {{ ok: true, market: string, odds: number, marketRank: number, strictness: number, path: string, detail: string } | { ok: false, detail: string }}
  */
 function venueGoalsDecisionInner(event, profile, priceOf) {
   if (!event) return fail('none');
-  if (isExcludedCountryMatch(event)) return fail('Vietnam');
+  const excluded = excludedCountryReason(event);
+  if (excluded) return fail(excluded);
   const league = leagueOf(event);
   if (!isSenior(event.country, league, event.home, event.away)) return fail('senior');
   if (isCupLeague(league)) return fail('cup');
@@ -370,7 +370,6 @@ function venueGoalsDecisionInner(event, profile, priceOf) {
       : best.market === 'under25'
         ? strictUnder25(split, exp, rate, best.path)
         : strictOver25(split, exp, rate);
-  const free = best.market !== 'under35';
   return {
     ok: true,
     market: best.market,
@@ -378,8 +377,6 @@ function venueGoalsDecisionInner(event, profile, priceOf) {
     marketRank: MARKET_ORDER.indexOf(best.market),
     strictness,
     path: best.path || '',
-    free,
-    ...(free ? { freeFloor: PRICE_FLOOR, freeCap: PRICE_CAP } : {}),
     detail: best.path || best.market,
   };
 }

@@ -396,6 +396,8 @@ const dist = join(process.cwd(), 'dist');
 const PUBLIC_SITE = 'https://betspapa.com';
 const port = Number(process.env.PORT) || 8787;
 const cache = new Map();
+const codesMemo = createBodyMemo({ ttlMs: 15_000, limit: 2 });
+let lastCodesView = null;
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -473,11 +475,19 @@ function sendNotLive(req, res, error) {
   send(req, res, 409, { error }, `public, max-age=${NOT_LIVE_RETRY_SECONDS}`, { 'Retry-After': String(NOT_LIVE_RETRY_SECONDS) });
 }
 
+function pruneHttpCache(now = Date.now()) {
+  for (const [key, row] of cache) {
+    if (!row || row.expires <= now) cache.delete(key);
+  }
+}
+
 async function cached(key, ttl, fn) {
+  const now = Date.now();
+  pruneHttpCache(now);
   const hit = cache.get(key);
-  if (hit && hit.expires > Date.now()) return hit.value;
+  if (hit && hit.expires > now) return hit.value;
   const value = await fn();
-  cache.set(key, { value, expires: Date.now() + ttl });
+  cache.set(key, { value, expires: now + ttl });
   return value;
 }
 
@@ -755,13 +765,17 @@ async function handleApi(req, res, url) {
   }
   if (url.pathname === '/api/codes') {
     if (req.method === 'GET') {
-      const view = banker.view();
-      send(req, res, 200, view, `public, max-age=30, ${STALE_OK}`);
-      const stats = view.strategies?.find((row) => row.id === 'leaguestats');
+      const row = codesMemo('codes', () => {
+        lastCodesView = banker.view();
+        return lastCodesView;
+      });
+      sendBuilt(req, res, row, `public, max-age=30, ${STALE_OK}`);
+      const view = lastCodesView || {};
+      const stats = view.strategies?.find((item) => item.id === 'leaguestats');
       if (!stats?.today?.parts?.length) void banker.ensureLeagueStats();
       // The by-market NerdyTips cards are often empty by design; they book in the same pass as NerdyTips 50, so they never trigger a pass alone.
       const extras = SHIPPED_EXTRA_IDS.filter((id) => !NT_MARKET_IDS.includes(id));
-      if (extras.some((id) => !view.strategies?.find((row) => row.id === id)?.today?.parts?.length)) {
+      if (extras.some((id) => !view.strategies?.find((item) => item.id === id)?.today?.parts?.length)) {
         void banker.ensureExtraStrategies();
       }
       void banker.ensureMasterSlips();

@@ -90,8 +90,8 @@ test('v1 rules drop every banned leg and keep the clean ones', () => {
   assert.match(reasonFor({ away: 'Awayside B' }), /reserve/);
   assert.match(reasonFor({ league: 'Women Premier' }), /women/);
   assert.match(reasonFor({ league: 'Cymru North' }), /amateur/);
-  assert.match(reasonFor({ league: 'Liga Alef North' }), /amateur/);
-  assert.equal(reasonFor({ market_id: '18', specifier: 'total=0.5', outcome_id: '12', label: 'Over 0.5' }), '');
+  assert.match(reasonFor({ league: 'Liga Alef North' }), /Israel/);
+  assert.match(reasonFor({ market_id: '18', specifier: 'total=0.5', outcome_id: '12', label: 'Over 0.5' }), /published odds table/);
 });
 
 test('2UP is booked only for a home favourite', () => {
@@ -119,7 +119,7 @@ test('Ra’s rank order is kept, one leg per match, with reasons and HIGH RISK',
   assert.equal(out.kept[1].highRisk, true);
   assert.match(out.kept[1].reason, /HIGH RISK: thin sample/);
   assert.match(out.kept[0].reason, /Homeside 3 FC: scores in 9 of 10 · Awayside 3 FC: concedes in 8 of 10/);
-  assert.equal(out.kept[0].free, true);
+  assert.equal(out.kept[0].free, undefined);
   assert.equal(out.dropped.length, 2);
   assert.match(out.dropped.find((row) => row.rank === 4).reason, /same match/);
 });

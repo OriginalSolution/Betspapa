@@ -32,6 +32,8 @@ describe('Codes leg and Code Hub row layout', () => {
     expect(mark).toContain('width: fit-content');
     expect(cascaded(css, '.lower-league', 'white-space')).toBe('nowrap');
 
+    expect(codes).toContain('<RecordsSection data={data} />');
+    expect(codes).toContain('aria-label="Records"');
     expect(codes).toContain('groupByKickoffDay');
     expect(codes).toContain('code-day-heading');
     expect(codes).toContain('className="lower-league"');
@@ -59,5 +61,11 @@ describe('Codes leg and Code Hub row layout', () => {
     const noneAt = css.indexOf('.tabbar.has-code-hub { display: none; }');
     expect(flexAt).toBeGreaterThan(css.lastIndexOf('@media (max-width: 799px)', flexAt));
     expect(noneAt).toBeGreaterThan(css.lastIndexOf('@media (min-width: 800px)', noneAt));
+  });
+
+  it('keeps the Strategies tab label on one line on phones', () => {
+    expect(cascaded(css, '.tab-name', 'white-space')).toBe('nowrap');
+    expect(cascaded(css, '.tab-name', 'overflow')).toBe('visible');
+    expect(cascaded(css, '.tab-name', 'text-overflow')).toBe('clip');
   });
 });

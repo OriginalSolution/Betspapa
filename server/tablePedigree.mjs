@@ -10,7 +10,7 @@
  * (server/ntTablePositions.mjs). ensureExtraStrategies stamps a copy of the
  * board before picking, so this module only reads the fields on the event.
  */
-import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { excludedCountryReason, isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { isCupLeague, isSenior, tableClash } from './bankerFilters.mjs';
 import { priceAllowed, rangeReason } from './oddsRange.mjs';
@@ -91,7 +91,8 @@ function tablePedigreeDecisionInner(event, priceOf) {
   const skip = (reason) => ({ ok: false, reason });
   const read = typeof priceOf === 'function' ? priceOf : () => 0;
   if (!event) return skip('no fixture');
-  if (isExcludedCountryMatch(event)) return skip('Vietnam');
+  const excluded = excludedCountryReason(event);
+  if (excluded) return skip(excluded);
   const league = leagueOf(event);
   if (!isSenior(event.country, league, event.home, event.away)) return skip('youth / reserve / women / SRL');
   if (isCupLeague(league)) return skip('cup ties have no league table');

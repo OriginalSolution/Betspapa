@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isExcludedCountryMatch, isVietnamMatch } from './excludedCountry.mjs';
+import { isExcludedCountryMatch, isIsraelLeague, isVietnamMatch } from './excludedCountry.mjs';
 import { isRealMatch } from './liveBoard';
 import { realLegs } from './trendDesk';
 import type { EngineLeg } from './engineSlips';
@@ -54,5 +54,18 @@ describe('Vietnam exclusion on the boards', () => {
   it('drops a Vietnam leg from an engine slip and keeps Arsenal', () => {
     const kept = realLegs([leg('Arsenal vs Chelsea'), leg('Hanoi FC vs Hai Phong')]);
     expect(kept.map((item) => item.match)).toEqual(['Arsenal vs Chelsea']);
+  });
+
+  it('drops an Israeli league and keeps another Premier League', () => {
+    expect(isRealMatch(match({
+      competition: { id: 'il', name: 'Premier League', area: 'Israel', code: 'ISR', priority: 20 },
+      home: { id: 'haifa', name: 'Maccabi Haifa', shortName: 'Haifa', abbr: 'HAI', color: '#111' },
+      away: { id: 'tlv', name: 'Maccabi Tel Aviv', shortName: 'Tel Aviv', abbr: 'MTA', color: '#222' },
+    }))).toBe(false);
+    expect(isIsraelLeague({ country: 'Israel', league: 'State Cup', home: 'Hapoel Haifa', away: 'Beitar Jerusalem' })).toBe(true);
+    expect(isIsraelLeague({ country: '', league: "Ligat Ha'Al", home: 'Maccabi Haifa', away: 'Maccabi Tel Aviv' })).toBe(true);
+    expect(isExcludedCountryMatch({ country: 'England', league: 'Premier League', home: 'Arsenal', away: 'Chelsea' })).toBe(false);
+    expect(isExcludedCountryMatch({ country: 'International', tournament: 'Friendly', home: 'Israel', away: 'Italy' })).toBe(false);
+    expect(isRealMatch(match())).toBe(true);
   });
 });

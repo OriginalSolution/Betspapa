@@ -36,6 +36,10 @@ function fixture(id, home, away, odds, extra = {}) {
     kickoff: new Date(KICK).toISOString(),
     kickMs: KICK,
     odds,
+    hpos: 6,
+    apos: 12,
+    tableN: 18,
+    tableSource: 'live',
     ...extra,
   };
 }
@@ -53,8 +57,7 @@ test('sure80 picks the team-to-score leg backed on both sides, with a reason', (
   const out = pickSure(board[0], { indexes, prices: leaguePrices(board), busy: false, now: KICK - 3600000 });
   assert.ok(out.leg, out.skip);
   assert.equal(out.leg.market, 'home-score');
-  assert.equal(out.leg.free, true);
-  assert.equal(out.leg.freeCap, 1.45);
+  assert.equal(out.leg.free, undefined);
   assert.match(out.leg.reason, /Club Alpha scored 9\/10, Club Bravo conceded 9\/10/);
   assert.match(out.leg.reason, /league typical/);
 });
@@ -74,12 +77,12 @@ test('price outside 1.20-1.45 or above the league fit is skipped', () => {
   ];
   const out = pickSure(board[0], { indexes, prices: leaguePrices(board), busy: false, now: KICK - 3600000 });
   assert.equal(out.leg, undefined);
-  assert.match(out.skip, /typical price/);
+  assert.match(out.skip, /published odds table|typical price|1\.20/);
 });
 
 test('filters youth, reserve, women, SRL and amateur tiers', () => {
   assert.equal(sureFilterReason({ country: 'Wales', tournament: 'Cymru Premier', home: 'A', away: 'B' }), 'amateur / regional tier');
-  assert.equal(sureFilterReason({ country: 'Israel', tournament: 'Liga Alef', home: 'A', away: 'B' }), 'amateur / regional tier');
+  assert.equal(sureFilterReason({ country: 'Israel', tournament: 'Liga Alef', home: 'A', away: 'B' }), 'Israel');
   assert.equal(sureFilterReason({ country: 'Spain', tournament: 'Tercera Federacion', home: 'A', away: 'B' }), 'amateur / regional tier');
   assert.equal(sureFilterReason({ country: 'Germany', tournament: 'Regionalliga West', home: 'A', away: 'B' }), 'amateur / regional tier');
   assert.equal(sureFilterReason({ country: 'Spain', tournament: 'Segunda', home: 'Real Madrid Castilla', away: 'B' }), 'reserve / B team');

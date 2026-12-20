@@ -2,7 +2,7 @@
  * Pure Banker rules. The feed turns fixtures into candidates; this file
  * decides the leg, or why the game is dropped. It never calls a bookmaker.
  */
-import { HARD_CAP, freePriceOk, isFreeLeg, priceAllowed } from './oddsRange.mjs';
+import { HARD_CAP, priceAllowed } from './oddsRange.mjs';
 import {
   AH_1UP_FROM,
   AH_MAX_INCL,
@@ -34,7 +34,7 @@ import {
   U45_REGULAR_SCORED,
   WEEK_MAX_LEGS,
 } from './bankerConfig.mjs';
-import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
 import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { dropReason, strongAway } from './bankerFilters.mjs';
 import { standingsVerdict } from './standingsFilter.mjs';
@@ -142,18 +142,24 @@ export function pickUnder45(candidate, band = {}) {
     if (!candidate.o25) return { drop: 'no Over 2.5' };
     if (floor != null && candidate.o25.price < floor) return { drop: 'Over 2.5 under 1.29' };
     if (candidate.o25.price > U45_LEG_MAX + 1e-9) return { drop: 'Over 2.5 over 1.50' };
+    if (!priceAllowed('over25', candidate.o25.price, { minFloor: floor || 1.2, maxCap: U45_LEG_MAX })) {
+      return { drop: 'Over 2.5 outside the published odds table' };
+    }
     return goalsLeg(candidate, candidate.o25, 'Over 2.5');
   };
   if (over25Bar) return over25();
   if (!over15Bar) return { drop: `expected goals ${expected.toFixed(2)} under 2.00` };
   if (!candidate.o15) return { drop: 'no Over 1.5' };
-  const pushUnder = floor != null ? floor : U45_O15_PUSH_UNDER;
+  const pushUnder = floor != null ? floor : Math.max(U45_O15_PUSH_UNDER, 1.2);
   if (candidate.o15.price < pushUnder) {
     // A short Over 1.5 moves up only when the Over 2.5 bar was already met.
     if (over25Bar) return over25();
-    return { drop: floor != null ? 'Over 1.5 under 1.29 and goal stats miss Over 2.5' : 'Over 1.5 under 1.17 and goal stats miss Over 2.5' };
+    return { drop: floor != null ? 'Over 1.5 under 1.29 and goal stats miss Over 2.5' : 'Over 1.5 under 1.20 and goal stats miss Over 2.5' };
   }
   if (candidate.o15.price > U45_LEG_MAX + 1e-9) return { drop: 'Over 1.5 over 1.50' };
+  if (!priceAllowed('over15', candidate.o15.price, { minFloor: pushUnder, maxCap: U45_LEG_MAX })) {
+    return { drop: 'Over 1.5 outside the published odds table' };
+  }
   return goalsLeg(candidate, candidate.o15, 'Over 1.5');
 }
 
@@ -203,7 +209,8 @@ function bankerMarket(label) {
 }
 
 function chooseLeg(strategy, candidate, config = {}) {
-  if (isExcludedCountryMatch(candidate)) return { drop: 'Vietnam' };
+  const excluded = excludedCountryReason(candidate);
+  if (excluded) return { drop: excluded };
   if (strategy === 'under45') return pickUnder45(candidate);
   if (strategy === 'under45plus') return pickUnder45(candidate, { min: U45_PLUS_MIN });
   const pool = poolDrop(candidate);
@@ -331,26 +338,40 @@ export function unstartedLegOutsideBand(leg, { strategy, cap = CAPPED_CAP, now =
   return !priceStillOk(strategy, { ...leg, odds }, cap);
 }
 
+function under45Market(leg) {
+  const named = String(leg?.market || leg?.grade || '');
+  if (named === 'over15' || named === 'over25') return named;
+  const line = String(leg?.specifier || '');
+  if (line.includes('1.5')) return 'over15';
+  if (line.includes('2.5')) return 'over25';
+  return named;
+}
+
 export function priceStillOk(strategy, leg, cap = CAPPED_CAP) {
   const odds = Number(leg?.odds);
-  if (isFreeLeg(leg)) return freePriceOk(leg, odds);
   if (Number.isFinite(odds) && odds > HARD_CAP + 1e-9) return false;
   const oneUpCap = Number(leg?.oddsCapExclusive);
   if (Number.isFinite(oneUpCap) && oneUpCap > 1 && !(odds < oneUpCap - 1e-9)) return false;
-  if (strategy === 'under45') {
+  if (strategy === 'under45' || strategy === 'under45plus') {
     if (!(odds > 1) || odds > U45_LEG_MAX + 1e-9) return false;
-    const line = String(leg?.specifier || '');
-    if (line.includes('1.5') && odds < U45_O15_PUSH_UNDER) return false;
+    const market = under45Market(leg);
+    const floor = strategy === 'under45plus' ? U45_PLUS_MIN : (market === 'over15' ? Math.max(U45_O15_PUSH_UNDER, 1.2) : 1.2);
+    if (odds + 1e-9 < floor) return false;
+    if (market) return priceAllowed(market, odds, { minFloor: floor, maxCap: U45_LEG_MAX, leg });
     return true;
   }
-  if (strategy === 'under45plus') {
-    return odds >= U45_PLUS_MIN - 1e-9 && odds <= U45_LEG_MAX + 1e-9;
-  }
-  if (strategy === 'outsidebox') return odds > 1;
+  if (strategy === 'outsidebox') return odds > 1 && odds <= HARD_CAP + 1e-9;
   if (strategy === 'capped' && odds > cap + 1e-9) return false;
   if ((strategy === 'ladder' || strategy === 'shield') && String(leg?.marketId) === '18' && !(odds < SHIELD_O25_MAX_EXCL)) return false;
   const market = leg?.market || leg?.grade || '';
   const s1s5 = strategy === 'classic' || strategy === 'gold' || strategy === 'shield' || strategy === 'ladder' || strategy === 'capped';
-  if (market) return priceAllowed(market, odds, { minFloor: s1s5 ? MIN_LEG : undefined, maxCap: strategy === 'capped' ? cap : undefined, leg });
-  return odds >= (s1s5 ? MIN_LEG : 1.18) - 1e-9;
+  const sure = strategy === 'sure80' || strategy === 'sure100';
+  const ultimate = strategy === 'ultimate';
+  const pedigree = strategy === 'tablepedigree';
+  let minFloor = s1s5 || sure || ultimate || pedigree ? MIN_LEG : undefined;
+  let maxCap = strategy === 'capped' ? cap : undefined;
+  if (sure || ultimate) maxCap = 1.45;
+  if (pedigree) maxCap = 1.3;
+  if (market) return priceAllowed(market, odds, { minFloor, maxCap, leg });
+  return odds >= (s1s5 || sure || ultimate ? MIN_LEG : 1.18) - 1e-9 && odds <= HARD_CAP + 1e-9;
 }

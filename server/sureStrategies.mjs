@@ -13,14 +13,17 @@
  *   the day's board (at least 2 other priced fixtures). A league with fewer comparables is DROPPED, not capped
  *   (Ra's record, 1 won and 23 lost, traced most misses to legs without comparables).
  * - Busy day (300+ senior fixtures that day): known and capable leagues only.
- * - Hard filter: youth, reserve / B teams, women's, SRL / virtual and amateur sides (Welsh Cymru leagues, Israeli
- *   Liga Alef / Bet, Spanish Tercera, regional tiers). Top-5 v top-5 and bottom-3 v bottom-3 are dropped.
+ * - Hard filter: youth, reserve / B teams, women's, SRL / virtual and amateur sides (Welsh Cymru leagues,
+ *   Spanish Tercera, regional tiers). Israeli leagues are a standing exclusion. Top-5 v top-5 and bottom-3 v bottom-3 are dropped.
  */
-import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
 import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { isSenior, tableClash } from './bankerFilters.mjs';
+import { strongerSide } from './strongerSide.mjs';
 import { leagueKeyOf, displayLeague } from './leagueStats.mjs';
 import { extraPriceOf, extraMarketLabel, uidKey, pairKey, attachTables } from './extraStrategies.mjs';
+import { priceAllowed } from './oddsRange.mjs';
+import { hasLeagueTable } from './standingsFilter.mjs';
 
 export const SURE80 = 'sure80';
 export const SURE100 = 'sure100';
@@ -111,7 +114,8 @@ export function knownLeague(country, league) {
 
 /** '' when the fixture may be used, else the reason it is filtered out. */
 export function sureFilterReason(event) {
-  if (isExcludedCountryMatch(event)) return 'Vietnam';
+  const excluded = excludedCountryReason(event);
+  if (excluded) return excluded;
   const country = event?.country || '';
   const league = event?.tournament || event?.league || '';
   const home = event?.home || '';
@@ -292,6 +296,13 @@ export function pickSure(event, ctx) {
     if (SURE_BANNED_RE.test(market)) continue;
     const price = priceOf(event, market);
     if (!(price >= SURE_BAND[0] - 1e-9 && price <= SURE_BAND[1] + 1e-9)) { miss('no market in 1.20–1.45'); continue; }
+    if (!priceAllowed(market, price, { minFloor: SURE_BAND[0], maxCap: SURE_BAND[1] })) { miss('outside the published odds table'); continue; }
+    if (market === 'home-score' || market === 'away-score') {
+      if (!hasLeagueTable(event)) { miss('no official league table'); continue; }
+      const stronger = strongerSide(event.hpos, event.apos);
+      const want = market === 'home-score' ? 'home' : 'away';
+      if (!stronger || stronger !== want) { miss('the other side is higher on the table'); continue; }
+    }
     if (market.startsWith('2up')) {
       // A win needs a table with the backed side placed higher.
       const mine = market === '2up-home' ? event.hpos : event.apos;
@@ -345,9 +356,6 @@ export function pickSure(event, ctx) {
       highRisk,
       highRiskWhy: risk.join('; '),
       reason,
-      // Owner rules for S35/S36 replace the general odds table; only the 1.45 cap and the clash rule are enforced at booking.
-      free: true,
-      freeCap: SURE_BAND[1],
       match: `${event.home || ''} vs ${event.away || ''}`.replace(/\s+/g, ' ').trim(),
       hpos: event.hpos || null,
       apos: event.apos || null,
@@ -437,10 +445,10 @@ export function sureSkipWhy(result) {
 }
 
 export function sureRules(id) {
-  const legs = 'Each leg is priced 1.20–1.45 on SportyBet Ghana and is one of: home or away team to score (the team scores often and the opponent concedes often), match Over 1.5, match Over 2.5, or a win booked as 2UP (market 60100). No NG, no double chance, no draw no bet / AH 0 / AH +0.5, no market 60180 and no Unders.';
+  const legs = 'Each leg is priced 1.20–1.45 on SportyBet Ghana and also inside the published odds table for that market, and is one of: home or away team to score (the team scores often and the opponent concedes often), match Over 1.5, match Over 2.5, or a win booked as 2UP (market 60100). No NG, no double chance, no draw no bet / AH 0 / AH +0.5, no market 60180 and no Unders.';
   const data = 'Data backing: each team’s last 10 finished games (at least 6) and the head-to-head when there are 3 or more meetings. Every source must reach 70% (7 of 10) and the average must be above 80%. A win also needs the backed side higher on the table and better goals for and against.';
   const fit = 'League price fit: the price must be at most 8% above the typical (median) price for that market in the same league on the day’s board, from at least 2 other games. A league with fewer comparables is left out rather than capped, because most misses in the first 24 codes came from such leagues.';
-  const filters = 'Left out: youth, reserve and B teams, women’s, SRL / virtual, and amateur or regional sides (Welsh Cymru leagues, Israeli Liga Alef, Spanish Tercera, regional tiers). Top-5 v top-5 and bottom-3 v bottom-3 are dropped. On a busy day (300+ fixtures) only known and capable leagues are used.';
+  const filters = 'Left out: youth, reserve and B teams, women’s, SRL / virtual, amateur or regional sides (Welsh Cymru leagues, Spanish Tercera, regional tiers), and every Israeli league. Top-5 v top-5 and bottom-3 v bottom-3 are dropped. On a busy day (300+ fixtures) only known and capable leagues are used.';
   const risk = 'A leg is marked HIGH RISK when it is borderline: data under 85%, fewer than 8 recent games for a team, a source exactly at 70%, a price near the top of the league range, or only 2 comparables. Each leg carries its reason.';
   const stable = 'A match sits on at most 2 of the 80% Sure and 100-odds Sure codes. Codes stay the same all day once booked; one is replaced only if a leg becomes unavailable before kick-off. Every code is graded the next day in the record. SportyBet and Football.com (a Football.com code with the legs it lists, shown as “N of M legs”).';
   if (id === SURE80) {

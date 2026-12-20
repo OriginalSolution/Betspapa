@@ -8,10 +8,11 @@
  *
  * Pure functions only: no network, no disk.
  */
-import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
 import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { SELECTIONS } from './selection.mjs';
 import { canon, dropReason } from './bankerFilters.mjs';
+import { listedMarket, priceAllowed } from './oddsRange.mjs';
 
 export const ULTIMATE_STRATEGY = 'ultimate';
 export const ULTIMATE_RULES_VERSION = 'v1-2026-12-10';
@@ -26,8 +27,8 @@ export const ULT_MAX_SLIPS = 5;
 /** Ra's price band for a leg (pool price). */
 export const ULT_ODDS_MIN = 1.2;
 export const ULT_ODDS_MAX = 1.45;
-/** Read-back drift allowed after booking before a leg counts as out of band. */
-export const ULT_FREE_CAP = 1.5;
+/** Ultimate's own ceiling, intersected with the published odds table. */
+export const ULT_BAND_CAP = 1.45;
 /** Ladder rungs from slip 1. */
 export const ULT_LADDER = [10, 20];
 /** Rung ids: ladder rungs keep their size (10, 20); slip N is 100 + N. */
@@ -210,6 +211,10 @@ function normaliseLeg(raw, index) {
     homeOdds: num(pick(row, 'home_odds', 'homeOdds', 'odds_home')),
     awayOdds: num(pick(row, 'away_odds', 'awayOdds', 'odds_away')),
     favourite: str(pick(row, 'favourite', 'favorite', 'fav') || '', 10).toLowerCase(),
+    hpos: Number(pick(row, 'hpos', 'homePos')) || null,
+    apos: Number(pick(row, 'apos', 'awayPos')) || null,
+    tableN: Number(pick(row, 'tableN', 'teamCount')) || null,
+    tableSource: str(pick(row, 'tableSource') || '', 20),
   };
   if (!eventId) leg.invalid = 'no SportyBet event id (sr:match:N)';
   else if (!home || !away) leg.invalid = 'home or away team missing';
@@ -242,7 +247,8 @@ function favouriteSide(leg, catalogueEvent) {
 
 /** Ultimate's own v1 rules for one leg. '' keeps it. */
 function ruleDropInner(leg, { now = Date.now(), catalogueEvent = null, cuts = null } = {}) {
-  if (isExcludedCountryMatch(leg) || isExcludedCountryMatch(catalogueEvent)) return 'Vietnam';
+  const excluded = excludedCountryReason(leg) || excludedCountryReason(catalogueEvent);
+  if (excluded) return excluded;
   const mid = String(leg.marketId);
   const oid = String(leg.outcomeId);
   const key = leg.market || '';
@@ -261,8 +267,10 @@ function ruleDropInner(leg, { now = Date.now(), catalogueEvent = null, cuts = nu
   if (key === 'home' || key === 'draw' || mid === '1') return 'a win is booked as 2UP (60100), not 1X2';
   if (!key) return `selection ${mid}/${leg.specifier || '-'}/${oid} is not a known SportyBet selection`;
   if (!ULT_MARKETS.has(key)) return `${key} is not on the Ultimate market list`;
+  if (!listedMarket(key)) return `${key} is not on the published odds table`;
   if (leg.comparables !== true) return leg.comparables === false ? 'no league price comparables' : 'comparables flag missing';
   if (!(leg.odds >= ULT_ODDS_MIN - 1e-9 && leg.odds <= ULT_ODDS_MAX + 1e-9)) return `price ${leg.odds} is outside ${ULT_ODDS_MIN.toFixed(2)}–${ULT_ODDS_MAX.toFixed(2)}`;
+  if (!priceAllowed(key, leg.odds, { minFloor: ULT_ODDS_MIN, maxCap: ULT_ODDS_MAX })) return `price ${leg.odds} is outside the published odds table for ${key}`;
   const senior = dropReason(leg.country || catalogueEvent?.country || '', leg.league || catalogueEvent?.tournament || '', leg.home, leg.away);
   if (senior) return senior;
   if (AMATEUR_RE.test(`${leg.country} ${leg.league}`)) return 'amateur / regional tier';
@@ -304,7 +312,7 @@ function catalogueKey(market) {
   return CATALOGUE_KEYS[market] || '';
 }
 
-/** The stored and booked shape of a kept leg (free leg: Ra's band, not the Betspapa odds bands). */
+/** The stored and booked shape of a kept leg. Odds follow the published table intersected with 1.20–1.45. */
 export function bookLeg(leg, catalogueEvent = null) {
   return {
     eventId: leg.eventId,
@@ -331,8 +339,10 @@ export function bookLeg(leg, catalogueEvent = null) {
     rank: leg.rank,
     strategy: ULTIMATE_STRATEGY,
     side: leg.market.startsWith('home') || leg.market === '2up-home' ? 'home' : leg.market.startsWith('away') ? 'away' : '',
-    free: true,
-    freeCap: ULT_FREE_CAP,
+    hpos: catalogueEvent?.hpos ?? leg.hpos ?? null,
+    apos: catalogueEvent?.apos ?? leg.apos ?? null,
+    tableN: catalogueEvent?.tableN ?? leg.tableN ?? null,
+    tableSource: catalogueEvent?.tableSource || leg.tableSource || '',
   };
 }
 

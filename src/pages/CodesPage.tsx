@@ -33,6 +33,7 @@ import {
   weekCards,
   waitingCards,
   type CodeStrategy,
+  type RecordsCompilation,
 } from '../lib/codes';
 import { playCodeLabel, playShotTier } from '../lib/pickCodes';
 import { codeHubVisible } from '../lib/codeHubGate';
@@ -70,7 +71,7 @@ export function CodeAlertCard({ notice, onOpen }: { notice: CodeNotice; onOpen: 
   return (
     <div className="code-alert">
       <button type="button" className="code-alert-open" onClick={onOpen}>
-        <span className="code-alert-kicker">Betspapa · Codes</span>
+        <span className="code-alert-kicker">Betspapa · Strategies</span>
         <strong>{notice.title}</strong>
         <span className="code-alert-body">{notice.body}</span>
         {(notice.home || notice.away) && (
@@ -220,6 +221,94 @@ function CodesSkeleton() {
         </article>
       ))}
     </div>
+  );
+}
+
+const RECORDS_PAGE = 10;
+
+function RecordsSection({ data }: { data: CodesView }) {
+  const compilations = data.recordsCompilations?.compilations || [];
+  const [openId, setOpenId] = useState('');
+  const [page, setPage] = useState(0);
+  if (!compilations.length) return null;
+  return (
+    <section className="code-records" aria-label="Records">
+      <h2 className="code-section-title">Records</h2>
+      {compilations.map((compilation) => (
+        <RecordsCard
+          key={compilation.id}
+          compilation={compilation}
+          open={openId === compilation.id}
+          page={openId === compilation.id ? page : 0}
+          onToggle={() => {
+            setOpenId((current) => (current === compilation.id ? '' : compilation.id));
+            setPage(0);
+          }}
+          onPage={setPage}
+        />
+      ))}
+    </section>
+  );
+}
+
+function RecordsCard({
+  compilation,
+  open,
+  page,
+  onToggle,
+  onPage,
+}: {
+  compilation: RecordsCompilation;
+  open: boolean;
+  page: number;
+  onToggle: () => void;
+  onPage: (page: number) => void;
+}) {
+  const slips = compilation.slips || [];
+  const pages = Math.max(1, Math.ceil(slips.length / RECORDS_PAGE));
+  const safePage = Math.min(page, pages - 1);
+  const shown = slips.slice(safePage * RECORDS_PAGE, safePage * RECORDS_PAGE + RECORDS_PAGE);
+  const count = compilation.slipCount || slips.length;
+  return (
+    <article className="code-card code-records-card">
+      <button type="button" className="code-card-main code-records-toggle" onClick={onToggle} aria-expanded={open}>
+        <i className="code-records-badge">{compilation.code}</i>
+        <div>
+          <strong>{compilation.name}</strong>
+          <span>{count} {count === 1 ? 'slip' : 'slips'}</span>
+          {compilation.insight?.summary && <span className="code-records-insight">{compilation.insight.summary}</span>}
+        </div>
+      </button>
+      {!slips.length && compilation.empty && <p className="code-empty">{compilation.empty}</p>}
+      {open && shown.length > 0 && (
+        <div className="code-records-slips">
+          {shown.map((slip) => (
+            <div className="code-records-slip" key={`${compilation.id}-${slip.index}-${slip.code || slip.legCount}`}>
+              <div>
+                <strong>Slip {slip.index}</strong>
+                <span title={oddsTitle(slip.totalOdds)}>{slip.legCount} legs · {oddsText(slip.totalOdds)}</span>
+              </div>
+              {slip.code
+                ? (canSeeCode(slip.code, slip.firstKick) ? <CodeCopy code={slip.code} link={slip.link} /> : <EarlyCode code={slip.code} firstKick={slip.firstKick} />)
+                : <span className="code-when">Booking</span>}
+              {!isPlayStoreBuild() && slip.code && slip.link && (
+                <p className="code-records-links">
+                  <a href={slip.link} target="_blank" rel="noreferrer">SportyBet</a>
+                  {slip.football && slip.footballLink ? <a href={slip.footballLink} target="_blank" rel="noreferrer">Football.com</a> : null}
+                </p>
+              )}
+            </div>
+          ))}
+          {pages > 1 && (
+            <div className="code-records-pager">
+              <button type="button" className="btn btn-quiet" disabled={safePage <= 0} onClick={() => onPage(safePage - 1)}>Previous</button>
+              <span>Slip {safePage * RECORDS_PAGE + 1}–{Math.min(slips.length, (safePage + 1) * RECORDS_PAGE)}</span>
+              <button type="button" className="btn btn-quiet" disabled={safePage >= pages - 1} onClick={() => onPage(safePage + 1)}>Show more</button>
+            </div>
+          )}
+        </div>
+      )}
+    </article>
   );
 }
 
@@ -508,6 +597,7 @@ export function CodesPage() {
           {waitingWeek.map(({ strategy, reason }) => (
             <WaitingCard key={strategy.id} item={strategy} reason={reason} line={weekBookingLine(now)} />
           ))}
+          <RecordsSection data={data} />
         </div>
       )}
 
@@ -595,6 +685,7 @@ export function CodesPage() {
               </article>
             );
           })}
+          <RecordsSection data={data} />
         </div>
       )}
 

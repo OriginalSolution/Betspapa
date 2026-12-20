@@ -68,6 +68,7 @@ import {
   buildSafetySlip,
   buildIndexes,
   under25OpenLegs,
+  ntLegRuleReason,
 } from './extraStrategies.mjs';
 import { loadDaySnapshots } from './oddsSnapshots.mjs';
 import { createNerdyFeed, NT_STRATEGY, NT_MAX_LEGS } from './nerdyTips.mjs';
@@ -84,18 +85,31 @@ import { refreshTablePositions, tablePositionsCached } from './ntTablePositions.
 import { PEDIGREE_REFRESH_BATCH, TABLE_PEDIGREE_ID, TABLE_PEDIGREE_NAME, pedigreeRefreshIds, stampPedigreePositions } from './tablePedigree.mjs';
 import { VENUE_GOALS_ID, VENUE_GOALS_NAME, VENUE_GOALS_REFRESH_BATCH, stampVenueGoals, venueGoalsRefreshIds, venueGoalsSummary } from './venueGoals.mjs';
 import { NT_TABLE_RULES_DAY, ntTableRulesActive } from './ntRules.mjs';
-import { hasLeagueTable, isLowerLeagueException } from './standingsFilter.mjs';
+import { enrichSavedLeg, hasLeagueTable, indexLiveFixtures, isLowerLeagueException, knownStandingBreach } from './standingsFilter.mjs';
+import { pruneHistoryCache } from './history.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
 import { bookBody, bookShare, readCode, readDesk, sameSelections, selectionKey } from './bankerRead.mjs';
 import { assemble, priceStillOk, productOdds, unstartedLegOutsideBand } from './bankerRules.mjs';
 import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { customerText, isBlockedLeague, reviseStandingBookings, standingShareVerdict } from './leagueBlacklist.mjs';
+import { excludedLiveFixtures } from './upcoming.mjs';
 import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
 import { SURE80, SURE100, SURE_STRATEGIES, SURE_CODE_MIN_TOTAL, SURE_CODE_MAX_LEGS, SURE100_MIN_ACCEPT, SURE_MAX_CODES_PER_MATCH, SURE_SHORT_MIN_LEGS, pickSureDay, sure80Groups, sure100Group, sureSkipWhy } from './sureStrategies.mjs';
 import { ULTIMATE_STRATEGY, ULT_SLIP_MIN, ULT_SLIP_RUNG, selectPool, ultimateGroups, ultimateLabel } from './ultimate.mjs';
 import { createUltimateStore } from './ultimateStore.mjs';
 import { createSureHistoryStore, extraMatchesFor } from './sureHistory.mjs';
+import {
+  collectOpenRecordsLegs,
+  collectSettledLegs,
+  planRecordsCompilations,
+  publicRecordsView,
+  readRecordsState,
+  recheckRecordsState,
+  recordsFile,
+  runRecordsPass,
+  writeRecordsState,
+} from './recordsCompilation.mjs';
 
 /** Shown on S37 and S38-S52 when no NerdyTips tip could be tied to a fixture (a fresh restart with an empty, rate-limited fixture board). */
 const NT_BOARD_WAIT = 'waiting for today’s fixtures and prices (the fixture board is empty after a restart or a SportyBet rate limit); it books as soon as they load';
@@ -139,6 +153,38 @@ function tidyOrders(state) {
     if (next.length !== (list || []).length) state.order[key] = next;
   }
   return state;
+}
+
+/**
+ * Today's (or tonight's due) unstarted retired daily can still be restored and
+ * rebooked. Every other superseded row is dead weight: started, replaced, frozen,
+ * a week slip, or a previous day. Live and settled non-superseded codes stay.
+ */
+export function restoreEligibleRetired(row, clock = Date.now()) {
+  if (!row?.superseded || row.seed || row.slot !== 'daily') return false;
+  const today = isoDay(clock);
+  const due = dueDaily(clock);
+  if (row.day !== today && !(due && row.day === due)) return false;
+  if (row.replaced || row.frozen) return false;
+  return !slipHasStarted(row, clock);
+}
+
+/** Drop dead superseded codes and strip those keys from `state.order`. Never touches a live row. */
+export function pruneSupersededCodes(state, clock = Date.now()) {
+  if (!state?.codes || typeof state.codes !== 'object') return 0;
+  const drop = [];
+  for (const [code, row] of Object.entries(state.codes)) {
+    if (!row?.superseded) continue;
+    if (restoreEligibleRetired(row, clock)) continue;
+    drop.push(code);
+  }
+  for (const code of drop) delete state.codes[code];
+  const live = state.codes;
+  for (const [key, list] of Object.entries(state.order || {})) {
+    const next = uniqueCodes(list).filter((code) => live[code]);
+    if (next.length !== (list || []).length) state.order[key] = next;
+  }
+  return drop.length;
 }
 
 function readState(file, now) {
@@ -270,6 +316,7 @@ function publicLeg(leg, crestFor) {
     homeCrest: crestFor ? crestFor(leg.homeId, leg.home) || '' : leg.homeCrest || '',
     awayCrest: crestFor ? crestFor(leg.awayId, leg.away) || '' : leg.awayCrest || '',
     league: leg.league || '',
+    country: leg.country || '',
     tournamentId: leg.tournamentId || '',
     market: leg.grade || '',
     label: leg.label,
@@ -364,8 +411,11 @@ export function createBanker(options = {}) {
   // Tests pass options.nerdyFeed; the live server builds one from env. null switches S28 off.
   const nerdyFeed = options.nerdyFeed !== undefined ? options.nerdyFeed : (process.env.NODE_TEST_CONTEXT ? null : createNerdyFeed({ fetchImpl, log, dataDir: options.dir || process.env.ENGINE_DATA_DIR || '' }));
   const file = join(options.dir || join(process.cwd(), 'data', 'engine'), 'banker', 'state.json');
+  const recordsPath = recordsFile(options.dir || join(process.cwd(), 'data', 'engine'));
+  let recordsState = readRecordsState(recordsPath);
   const bookEnabled = options.book !== false && process.env.BANKER_BOOK !== '0';
   let state = readState(file, now());
+  const bootPruned = pruneSupersededCodes(state, now());
   const bootAt = now();
   let busy = false;
   let coverageSet = new Set();
@@ -386,6 +436,7 @@ export function createBanker(options = {}) {
       }
     } catch { /* coverage is best-effort */ }
     for (const row of Object.values(state.codes || {})) {
+      if (row?.superseded) continue;
       for (const leg of row.legs || []) {
         add(leg.homeId);
         add(leg.awayId);
@@ -450,6 +501,7 @@ export function createBanker(options = {}) {
       log.error?.(`[codes] form history: ${error instanceof Error ? error.message : error}`);
       if (!formHistories) formHistories = new Map();
     }
+    pruneHistoryCache(formHistoryCache, { keepIds: ids, now: clock });
     formHistoriesAt = clock;
     return formHistories;
   }
@@ -532,6 +584,7 @@ export function createBanker(options = {}) {
         mismatch: prior?.mismatch || false,
         reason: prior?.reason || leg.reason || '',
         league: prior?.league || leg.league || '',
+        country: prior?.country || leg.country || '',
         confidence: prior?.confidence ?? leg.confidence,
         grade: prior?.grade || leg.grade,
         label: prior?.label || leg.label,
@@ -546,8 +599,7 @@ export function createBanker(options = {}) {
         tournament: prior?.tournament || leg.tournament || '',
         market: prior?.market || prior?.grade || leg.market || leg.grade || '',
         ...(prior?.highRisk ? { highRisk: true, highRiskWhy: prior.highRiskWhy || '' } : {}),
-        ...(row.strategy === ULTIMATE_STRATEGY && prior ? { free: prior.free === true, freeCap: prior.freeCap, rank: prior.rank } : {}),
-        ...(row.strategy === VENUE_GOALS_ID && prior?.free === true ? { free: true, freeCap: prior.freeCap, freeFloor: prior.freeFloor } : {}),
+        ...(row.strategy === ULTIMATE_STRATEGY && prior ? { rank: prior.rank } : {}),
       };
     });
     row.totalOdds = productOdds(row.legs);
@@ -644,11 +696,56 @@ export function createBanker(options = {}) {
     state.pending.push(alert);
   }
 
+  function coverageList() {
+    try {
+      return typeof options.coverage === 'function' ? (options.coverage() || []) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function syncStandingBoard() {
+    return [...coverageList(), ...excludedLiveFixtures()];
+  }
+
+  let viewMemo = null;
+
+  function standingIndex(board) {
+    if (viewMemo?.board === board && viewMemo.index) return viewMemo.index;
+    return board.length ? indexLiveFixtures(board) : null;
+  }
+
+  /** Unstarted legs judged with the live country and official table. Started codes are not rewritten. */
+  function judgedRow(row, board = syncStandingBoard(), index = null) {
+    if (!row || row.seed || slipHasStarted(row, now())) return row;
+    if (!board.length) return row;
+    const idx = index || standingIndex(board);
+    const legs = (row.legs || []).map((leg) => enrichSavedLeg(leg, board, idx));
+    return legs.some((leg, i) => leg !== row.legs[i]) ? { ...row, legs } : row;
+  }
+
+  function standingMin(row) {
+    const own = Number(row?.minLegs);
+    if (own >= 2) return own;
+    if (row?.short === true) return SURE_SHORT_MIN_LEGS;
+    if (row?.strategy === TREBLE_STRATEGY) return TREBLE_SIZE;
+    return MIN_SLIP_LEGS;
+  }
+
   function shown(key) {
+    if (viewMemo?.shown.has(key)) return viewMemo.shown.get(key);
     const rows = uniqueCodes(state.order[key] || []).map((code) => state.codes[code]).filter((row) => row?.readOk);
-    // A share code that still contains a Vietnam leg is never served. The legs stay
+    const board = viewMemo?.board || syncStandingBoard();
+    const index = standingIndex(board);
+    const judged = rows.map((row) => judgedRow(row, board, index)).filter((row) => {
+      if (!row || row.seed || slipHasStarted(row, now())) return true;
+      return !(row.legs || []).some((leg) => knownStandingBreach(leg) || unstartedLegFailsRules(leg, row, now()));
+    });
+    // A share code that still contains an excluded-country leg is never served. The legs stay
     // intact on the stored row until that code is retired or replaced.
-    return reviseStandingBookings(rows, { now: now(), minLegs: MIN_SLIP_LEGS }).serve;
+    const served = reviseStandingBookings(judged, { now: now(), minLegs: MIN_SLIP_LEGS }).serve;
+    if (viewMemo) viewMemo.shown.set(key, served);
+    return served;
   }
 
   function excludedBookingDays(clock) {
@@ -687,9 +784,6 @@ export function createBanker(options = {}) {
         if (verdict.action !== 'rebook') continue;
         row.superseded = false;
         row.readOk = true;
-        if (nerdyStoredStrategy(row.strategy)) {
-          row.legs = (row.legs || []).map((leg) => (leg?.free === true ? leg : { ...leg, free: true }));
-        }
         const order = state.order[key] || [];
         if (!order.includes(row.code)) state.order[key] = [...order, row.code];
         delete state.empty[key];
@@ -701,18 +795,14 @@ export function createBanker(options = {}) {
     return changed;
   }
 
-  async function replaceExcludedShare(row, clean, clock) {
+  async function replaceExcludedShare(row, clean, clock, minLegs = MIN_SLIP_LEGS) {
     const key = slotKey(row.strategy, 'daily', row.day);
-    const nerdy = nerdyStoredStrategy(row.strategy);
-    const bookable = clean.map((leg) => {
-      const next = { ...leg, market: leg.market || leg.grade || '' };
-      if (nerdy && next.free !== true) next.free = true;
-      return next;
-    });
-    if (bookable.length < MIN_SLIP_LEGS) return false;
+    const floor = Math.max(2, Number(minLegs) || MIN_SLIP_LEGS);
+    const bookable = clean.map((leg) => ({ ...leg, market: leg.market || leg.grade || '' }));
+    if (bookable.length < floor) return false;
     let placed = [];
     try {
-      const out = await placeAgree(bookable, { minLegs: MIN_SLIP_LEGS });
+      const out = await placeAgree(bookable, { minLegs: floor, short: row.short === true });
       placed = Array.isArray(out) ? out : out ? [out] : [];
     } catch (error) {
       log.error?.(`[codes] ${row.strategy} ${row.code}: excluded-country rebook failed (${error instanceof Error ? error.message : error})`);
@@ -720,8 +810,8 @@ export function createBanker(options = {}) {
     }
     const first = placed[0];
     const legs = first?.legs || [];
-    if (!first?.code || legs.length < MIN_SLIP_LEGS || legs.some((leg) => isExcludedCountryMatch(leg) || isBlockedLeague(leg))) {
-      logOnce(`[codes] ${row.strategy} ${row.code}: excluded-country rebook did not return a clean code (${legs.length} legs)`);
+    if (!first?.code || legs.length < floor || legs.some((leg) => isExcludedCountryMatch(leg) || isBlockedLeague(leg) || knownStandingBreach(leg))) {
+      logOnce(`[codes] ${row.strategy} ${row.code}: standing rebook did not return a clean code (${legs.length} legs)`);
       return false;
     }
     const kicks = legs.map((leg) => Number(leg.kickMs) || 0).filter(Boolean);
@@ -761,33 +851,114 @@ export function createBanker(options = {}) {
     state.order[key] = [...order, first.code];
     delete state.empty[key];
     rememberNotice(state.codes[first.code], 'rebooked');
-    logOnce(`[codes] ${row.strategy} ${row.code} replaced by ${first.code}: excluded-country leg removed, ${legs.length} unstarted legs rebooked`);
+    logOnce(`[codes] ${row.strategy} ${row.code} replaced by ${first.code}: standing-rule leg removed, ${legs.length} unstarted legs rebooked`);
     return true;
   }
 
   /**
-   * Book today's open slips again without the excluded-country leg. This also covers a slip
-   * that was already retired (superseded, readOk false, sometimes cleared from the order)
-   * while its clean games had not kicked off.
+   * Live fixtures for the unstarted recheck: the engine board, the upcoming board,
+   * and excluded fixtures kept only so a saved Indonesian or Israeli league can be recognised.
+   * Outside tests, a saved leg that still has no official table is filled from the
+   * season table (direct read, then the WARP proxy).
+   */
+  async function standingBoard(savedLegs = []) {
+    const rows = [...coverageList(), ...excludedLiveFixtures()];
+    if (typeof options.extraBoard === 'function') {
+      try {
+        const extra = await options.extraBoard();
+        const list = Array.isArray(extra) ? extra : (extra?.fixtures || extra?.events || []);
+        if (Array.isArray(list)) rows.push(...list);
+      } catch { /* the bookable board is optional here */ }
+    }
+    if (!process.env.NODE_TEST_CONTEXT && savedLegs.length) {
+      const copies = savedLegs
+        .filter((leg) => !(leg?.tableSource === 'live' && hasLeagueTable(leg)))
+        .map((leg) => ({
+          eventId: leg.eventId,
+          homeId: leg.homeId,
+          awayId: leg.awayId,
+          home: leg.home,
+          away: leg.away,
+          kickMs: leg.kickMs,
+          kickoff: leg.kickoff,
+        }));
+      if (copies.length) {
+        try { await attachTableSides(copies, fetchImpl); } catch { /* official table is best-effort */ }
+        rows.push(...copies.filter((row) => row.tableSource === 'live'));
+      }
+    }
+    return rows;
+  }
+
+  function writeLiveFacts(row, board, clock, index = null) {
+    if (!row || row.seed || slipHasStarted(row, clock) || !board.length) return false;
+    const idx = index || indexLiveFixtures(board);
+    let changed = false;
+    const legs = (row.legs || []).map((leg) => {
+      const next = enrichSavedLeg(leg, board, idx);
+      if (next !== leg) changed = true;
+      return next;
+    });
+    if (!changed) return false;
+    row.legs = legs;
+    return true;
+  }
+
+  /**
+   * Book today's open slips again without an excluded-country leg or a known table clash.
+   * Saved legs are matched to the live fixture list first, so a missing country and a stale
+   * table are filled before the check. A code that has already kicked off is not rewritten.
+   * A retired slip whose clean games have not kicked off is put back and booked again.
    */
   async function rebookExcludedCountryShares(clock = now()) {
     if (!bookEnabled || !request) return 0;
-    restoreRetiredExcluded(clock);
     const days = excludedBookingDays(clock);
+    const stampRows = [];
+    for (const row of Object.values(state.codes || {})) {
+      if (!row?.code || row.seed || row.frozen) continue;
+      if (row.slot !== 'daily' || !days.has(row.day)) continue;
+      if (slipHasStarted(row, clock)) continue;
+      stampRows.push(row);
+    }
+    let stamped = false;
+    if (stampRows.length) {
+      const board = await standingBoard(stampRows.flatMap((row) => row.legs || []));
+      const index = board.length ? indexLiveFixtures(board) : null;
+      for (const row of stampRows) if (writeLiveFacts(row, board, clock, index)) stamped = true;
+      if (stamped) save();
+    }
+    restoreRetiredExcluded(clock);
     const pending = [];
+    const seen = new Set();
     for (const row of Object.values(state.codes || {})) {
       if (!row?.code || row.seed || row.frozen || row.superseded || !row.readOk) continue;
       if (row.slot !== 'daily' || !days.has(row.day)) continue;
       if (slipHasStarted(row, clock)) continue;
-      const verdict = standingShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS });
-      if (verdict.action !== 'rebook') continue;
-      pending.push({ row, clean: verdict.clean });
+      const min = standingMin(row);
+      const verdict = standingShareVerdict(row, { now: clock, minLegs: min });
+      const fails = (leg) => knownStandingBreach(leg) || unstartedLegFailsRules(leg, row, clock);
+      let clean = null;
+      if (verdict.action === 'rebook') clean = verdict.clean.filter((leg) => !fails(leg));
+      else if (verdict.action === 'keep' && (row.legs || []).some((leg) => fails(leg))) {
+        clean = (row.legs || []).filter((leg) => !fails(leg));
+      }
+      if (!clean || seen.has(row.code)) continue;
+      seen.add(row.code);
+      pending.push({ row, clean, min });
     }
     let booked = 0;
+    let retired = false;
     for (const item of pending) {
-      if (await replaceExcludedShare(item.row, item.clean, clock)) booked += 1;
+      if (item.clean.length >= item.min) {
+        if (await replaceExcludedShare(item.row, item.clean, clock, item.min)) booked += 1;
+        continue;
+      }
+      if (isLockedCode(item.row, clock)) continue;
+      retireRow(slotKey(item.row.strategy, 'daily', item.row.day), item.row.strategy, item.row);
+      retired = true;
+      logOnce(`[codes] ${item.row.strategy} ${item.row.code}: standing breach on an unstarted code; retired (${item.clean.length} clean legs, below ${item.min})`);
     }
-    if (booked) save();
+    if (booked || retired) save();
     return booked;
   }
 
@@ -811,10 +982,10 @@ export function createBanker(options = {}) {
         changed = true;
         const clean = (item.legs || []).length;
         const why = clean < MIN_SLIP_LEGS ? `${clean} clean legs, below ${MIN_SLIP_LEGS}` : 'a leg has started or settled';
-        logOnce(`[codes] ${row.strategy} ${row.code}: Vietnam leg on a booked code; retired (${why})`);
+        logOnce(`[codes] ${row.strategy} ${row.code}: excluded-country leg on a booked code; retired (${why})`);
       }
       for (const item of plan.rebook) {
-        logOnce(`[codes] ${item.row?.strategy} ${item.code}: Vietnam leg on a booked code; hidden until rebook (${(item.legs || []).length} clean legs)`);
+        logOnce(`[codes] ${item.row?.strategy} ${item.code}: excluded-country leg on a booked code; hidden until rebook (${(item.legs || []).length} clean legs)`);
       }
     }
     if (changed) save();
@@ -937,6 +1108,7 @@ export function createBanker(options = {}) {
       else if (slot === 'daily') found.add(weekMonday(parseDay(id)));
     }
     for (const row of Object.values(state.codes || {})) {
+      if (row?.superseded) continue;
       if (row?.week) found.add(row.week);
       if (row?.day) found.add(weekMonday(parseDay(row.day)));
     }
@@ -971,9 +1143,54 @@ export function createBanker(options = {}) {
     };
   }
 
+  let recordsPreview = null;
+
+  function recordsView(day, clock) {
+    if (recordsState?.day === day && recordsState?.plannedAt) {
+      recordsPreview = null;
+      return publicRecordsView(recordsState, { day });
+    }
+    const stamp = `${day}|${state.readAt || ''}|${Object.keys(state.codes || {}).length}|${recordsState?.plannedAt || ''}`;
+    if (recordsPreview?.stamp === stamp) return recordsPreview.view;
+    const planned = planRecordsCompilations({
+      today: day,
+      settled: collectSettledLegs(state.codes, options.results),
+      openLegs: collectOpenRecordsLegs(state.codes, { day, now: clock }),
+      catalogue: typeof options.coverage === 'function' ? (options.coverage() || []) : [],
+      histories: formHistories,
+      now: clock,
+    });
+    const preview = { day, plannedAt: '', compilations: {} };
+    for (const row of planned) {
+      preview.compilations[row.id] = { ...row, planned: row.slips, booked: [] };
+    }
+    const view = publicRecordsView(preview, { day });
+    recordsPreview = { stamp, view };
+    return view;
+  }
+
+  function pruneDeadCodes(clock = now()) {
+    const dropped = pruneSupersededCodes(state, clock);
+    if (dropped) {
+      recordsPreview = null;
+      log.log?.(`[mem] pruned ${dropped} superseded banker code(s); ${Object.keys(state.codes || {}).length} kept.`);
+    }
+    return dropped;
+  }
+
   function view() {
     quarantineExcludedShares();
     const clock = now();
+    const board = syncStandingBoard();
+    viewMemo = { shown: new Map(), board, index: board.length ? indexLiveFixtures(board) : null };
+    try {
+      return buildView(clock);
+    } finally {
+      viewMemo = null;
+    }
+  }
+
+  function buildView(clock) {
     const monday = weekMonday(clock);
     const today = isoDay(clock);
     const days = weekDays(monday);
@@ -1027,6 +1244,7 @@ export function createBanker(options = {}) {
       dailies,
       record,
       notices: state.notices.slice(0, 8),
+      recordsCompilations: recordsView(today, clock),
     };
   }
 
@@ -1191,14 +1409,40 @@ export function createBanker(options = {}) {
    * is locked as before, and no new code is added beside a day's booked codes.
    */
   const NT_STABLE = new Set([...NT_FAMILY, LADDER_STRATEGY, TREBLE_STRATEGY, NT_COMBO_STRATEGY, ULTIMATE_STRATEGY, ...SURE_STRATEGIES]);
+  function openStandingBreach(row, clock) {
+    if (!row || row.seed || slipHasStarted(row, clock)) return false;
+    const judged = judgedRow(row);
+    return (judged.legs || []).some((leg) => knownStandingBreach(leg));
+  }
   function hasUnavailableLeg(row, clock) {
     return (row?.legs || []).some((leg) => {
       const kick = Number(leg?.kickMs) || 0;
       return leg?.open === false && !(kick > 0 && kick <= clock);
     });
   }
+  function ntRulesApply(strategy) {
+    return nerdyStoredStrategy(strategy) || isMasterStrategy(strategy) || strategy === LADDER_STRATEGY || strategy === TREBLE_STRATEGY || strategy === NT_COMBO_STRATEGY;
+  }
+
+  function unstartedLegFailsRules(leg, row, clock) {
+    if (!leg) return false;
+    const kick = Number(leg.kickMs) || Date.parse(leg.kickoff || '');
+    if (Number.isFinite(kick) && kick <= clock) return false;
+    if (knownStandingBreach(leg)) return true;
+    if (unstartedLegOutsideBand(leg, { strategy: row?.strategy, cap: row?.cap, now: clock })) return true;
+    if (ntRulesApply(row?.strategy) && ntLegRuleReason(leg)) return true;
+    return false;
+  }
+
+  function openRuleBreach(row, clock) {
+    if (!row || row.seed || slipHasStarted(row, clock)) return false;
+    const judged = judgedRow(row);
+    return (judged.legs || []).some((leg) => unstartedLegFailsRules(leg, judged, clock));
+  }
+
   function stableDay(strategy, live, clock, force) {
     if (force || !NT_STABLE.has(strategy) || !live.length) return false;
+    if (live.some((row) => openStandingBreach(row, clock) || openRuleBreach(row, clock))) return false;
     if (live.some((row) => !row.seed && !slipHasStarted(row, clock) && standingShareVerdict(row, { now: clock, minLegs: MIN_SLIP_LEGS }).action !== 'keep')) return false;
     return !live.some((row) => !row.seed && !slipHasStarted(row, clock) && hasUnavailableLeg(row, clock));
   }
@@ -1243,8 +1487,10 @@ export function createBanker(options = {}) {
     const live = liveRowsForKey(key);
     if (stableDay(strategy, live, clock, force)) return [];
     const catalogue = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
-    const minFloor = isUnder45Strategy(strategy) ? undefined : (strategy === 'classic' || strategy === 'gold' || strategy === 'shield' || strategy === 'ladder' || strategy === 'capped' ? MIN_LEG : undefined);
-    const maxCap = isUnder45Strategy(strategy) ? U45_LEG_MAX : (strategy === 'capped' ? (cap || CAPPED_CAP) : cap);
+    const sureOrUlt = strategy === SURE80 || strategy === SURE100 || strategy === ULTIMATE_STRATEGY;
+    const pedigree = strategy === TABLE_PEDIGREE_ID;
+    const minFloor = isUnder45Strategy(strategy) ? undefined : (strategy === 'classic' || strategy === 'gold' || strategy === 'shield' || strategy === 'ladder' || strategy === 'capped' || sureOrUlt || pedigree ? MIN_LEG : undefined);
+    const maxCap = isUnder45Strategy(strategy) ? U45_LEG_MAX : (strategy === 'capped' ? (cap || CAPPED_CAP) : (sureOrUlt ? 1.45 : (pedigree ? 1.3 : cap)));
     const histories = await ensureFormHistories(clock);
     const liveLegs = live.flatMap((row) => (strategy === 'under25' && !row.seed && !slipHasStarted(row, clock) ? under25OpenLegs(row, clock) : (row.legs || [])));
     const tableRows = await attachMissingTables([...(catalogue || []), ...(desired || []), ...liveLegs]);
@@ -1264,15 +1510,16 @@ export function createBanker(options = {}) {
       const source = strategy === 'under25' ? under25OpenLegs(row, clock) : (row.legs || []);
       // Unstarted slips, including NerdyTips, are judged again on the standing rules (15 Dec 2026).
       const recheck = filterCodesLegs(source, { catalogue: tables, minFloor, maxCap, histories, now: clock });
-      const legs = guardPublishedLegs(recheck.legs, { kind: 'pool', catalogue: tables, minFloor, maxCap, histories, now: clock });
+      const ruled = ntRulesApply(strategy)
+        ? (recheck.legs || []).filter((leg) => !ntLegRuleReason(leg))
+        : recheck.legs;
+      const legs = guardPublishedLegs(ruled, { kind: 'pool', catalogue: tables, minFloor, maxCap, histories, now: clock });
       if (legs.length !== source.length) {
         logLegDrops(strategy, `live ${row.code} drop (standings)`, recheck.standingDropped, (item) => item?.reason || 'standing rule');
         logLegDrops(strategy, `live ${row.code} drop (last-5 form)`, recheck.formDropped, (item) => item?.reason || 'lost 3 or more of the last 5');
         logLegDrops(strategy, `live ${row.code} drop (odds band)`, recheck.oddsDropped, (item) => rangeReason(item?.market || item?.grade || '', item?.odds));
       }
-      // Carry the legs on as free legs, so the share guard (placeAgree) does not judge stored NerdyTips legs on the normal bands.
-      const carried = legs;
-      return legs.length === (row.legs || []).length && carried.every((leg, i) => leg === legs[i]) ? row : { ...row, legs: carried };
+      return legs.length === (row.legs || []).length && legs.every((leg, i) => leg === (row.legs || [])[i]) ? row : { ...row, legs };
     });
     const plan = planPackedRebook(cleanedLive, filtered, { now: clock, size: CODES_PART });
     const stripped = live.some((row, index) => (cleanedLive[index]?.legs || []).length !== (row.legs || []).length);
@@ -1378,7 +1625,12 @@ export function createBanker(options = {}) {
     const tableRows = await attachMissingTables([...(catalogue || []), ...(ranked || []), ...live.flatMap((row) => row.legs || [])]);
     const tables = [...(catalogue || []), ...(ranked || []), ...tableRows];
     const rankOf = new Map((ranked || []).map((leg, index) => [`${leg.eventId}|${leg.market || leg.grade || ''}`, index]));
-    const passed = guardPublishedLegs(filterCodesLegs(ranked || [], { catalogue: tables, histories, now: clock }).legs, { kind: 'pool', catalogue: tables, histories, now: clock });
+    const sureOrUlt = strategy === SURE80 || strategy === SURE100 || strategy === ULTIMATE_STRATEGY;
+    const ladderFloor = sureOrUlt ? MIN_LEG : undefined;
+    const ladderCap = sureOrUlt ? 1.45 : undefined;
+    const rankedKept = filterCodesLegs(ranked || [], { catalogue: tables, minFloor: ladderFloor, maxCap: ladderCap, histories, now: clock }).legs;
+    const rankedRuled = ntRulesApply(strategy) ? rankedKept.filter((leg) => !ntLegRuleReason(leg)) : rankedKept;
+    const passed = guardPublishedLegs(rankedRuled, { kind: 'pool', catalogue: tables, minFloor: ladderFloor, maxCap: ladderCap, histories, now: clock });
     const order = [...passed].sort((a, b) => (rankOf.get(`${a.eventId}|${a.market || a.grade || ''}`) ?? 1e9) - (rankOf.get(`${b.eventId}|${b.market || b.grade || ''}`) ?? 1e9));
     const groups = groupsOf(order);
     if (!groups.length && !confirmEmpty) return [];
@@ -1415,6 +1667,19 @@ export function createBanker(options = {}) {
         continue;
       }
       if (excludedAction === 'drop') {
+        dropped.push(row);
+        continue;
+      }
+      // A known clash, Double chance 12, or weaker side is rebuilt from the filtered pool.
+      // An excluded-country leg is left to the rebook path above so a thin pass cannot retire it.
+      if ((row.legs || []).some((leg) => {
+        const reason = knownStandingBreach(leg);
+        return reason && !isExcludedCountryMatch(leg);
+      })) {
+        dropped.push(row);
+        continue;
+      }
+      if (hasBadLeg(row) || (ntRulesApply(strategy) && (row.legs || []).some((leg) => ntLegRuleReason(leg)))) {
         dropped.push(row);
         continue;
       }
@@ -1600,7 +1865,7 @@ export function createBanker(options = {}) {
         reason: source.reason || leg.reason || '',
         confidence: source.confidence ?? leg.confidence,
         ...(source.highRisk === true ? { highRisk: true } : {}),
-        ...(source.free === true ? { free: true, freeCap: source.freeCap, freeFloor: source.freeFloor, score: source.score } : {}),
+        ...(source.score != null ? { score: source.score } : {}),
         ...(source.ntMarket ? { ntMarket: source.ntMarket } : {}),
         ...(Number(source.oddsCapExclusive) > 1 ? { oddsCapExclusive: Number(source.oddsCapExclusive) } : {}),
       };
@@ -1848,6 +2113,7 @@ export function createBanker(options = {}) {
       await readAll();
       if (options.results?.settle) await options.results.settle();
       pullGrades();
+      pruneDeadCodes(now());
       save();
     } finally {
       busy = false;
@@ -2018,6 +2284,7 @@ export function createBanker(options = {}) {
       odds: leg.odds,
       reason: customerText(leg.reason || ''),
       league: leg.league || '',
+      country: leg.country || '',
       tournament: leg.tournament || '',
       confidence: Number.isFinite(Number(leg.confidence)) ? Number(leg.confidence) : null,
       kickMs: leg.kickMs || Date.parse(leg.kickoff || '') || 0,
@@ -2028,7 +2295,7 @@ export function createBanker(options = {}) {
       tableN: leg.tableN || null,
       tableSource: leg.tableSource || '',
       ...(leg.highRisk === true ? { highRisk: true } : {}),
-      ...(leg.free === true ? { free: true, freeCap: leg.freeCap, ...(Number(leg.freeFloor) > 1 ? { freeFloor: Number(leg.freeFloor) } : {}), score: leg.score } : {}),
+      ...(leg.score != null ? { score: leg.score } : {}),
       ...(leg.ntMarket ? { ntMarket: leg.ntMarket } : {}),
       ...(Number(leg.oddsCapExclusive) > 1 ? { oddsCapExclusive: Number(leg.oddsCapExclusive) } : {}),
       ...(leg.highRisk ? { highRisk: true, highRiskWhy: customerText(leg.highRiskWhy || '') } : {}),
@@ -2206,7 +2473,6 @@ export function createBanker(options = {}) {
       if (!readLeg) return 'not on the SportyBet read-back (unavailable)';
       if (!readLeg.open) return `closed or suspended on the read-back (${readLeg.status || 'no status'}${readLeg.odds > 1 ? '' : ', no price'})`;
       const flags = {
-        ...(sent?.free === true ? { free: true, freeCap: sent.freeCap, freeFloor: sent.freeFloor } : {}),
         ...(Number(sent?.oddsCapExclusive) > 1 ? { oddsCapExclusive: Number(sent.oddsCapExclusive) } : {}),
       };
       // The sent leg names the market (the read-back grade is blank for BTTS, DC and other non-Banker markets).
@@ -2440,8 +2706,6 @@ export function createBanker(options = {}) {
       emptyClosest: (!open?.length || opts.exactEmpty) && emptyWhy ? { match: name, reason: emptyWhy } : null,
       exactEmpty: Boolean(opts.exactEmpty),
       extraFields: strategyId === 'under25' ? { rulesVersion: UNDER25_RULES } : {},
-      // NerdyTips-family legs are free legs, but booked ones are stored without `free`, and copies made on the way to the
-      // share guard lost it, so the guard judged them on the normal bands/standings (15 Dec 2026: S28 kept 11 of 29).
       placeGroup: (group) => placeAgree(group),
       force: Boolean(opts.force),
       confirmEmpty: Boolean(opts.confirmEmpty),
@@ -3131,6 +3395,8 @@ export function createBanker(options = {}) {
       if (nextDaily && nextDaily !== isoDay(clock)) await queuedExtraStrategies(nextDaily);
       await queuedMasterSlips(isoDay(clock));
       if (nextDaily && nextDaily !== isoDay(clock)) await queuedMasterSlips(nextDaily);
+      await queuedRecords(isoDay(clock));
+      if (nextDaily && nextDaily !== isoDay(clock)) await queuedRecords(nextDaily);
       await rebookDrifted();
       await rebookDuplicateEvents();
       try {
@@ -3141,6 +3407,7 @@ export function createBanker(options = {}) {
       if (options.results?.settle) await options.results.settle();
       pullGrades();
       syncResults();
+      pruneDeadCodes(now());
       save();
     } catch (error) {
       log.error?.(`[codes] ${error instanceof Error ? error.message : error}`);
@@ -3157,6 +3424,7 @@ export function createBanker(options = {}) {
   }
 
   ensureSeed();
+  if (bootPruned) log.log?.(`[mem] pruned ${bootPruned} superseded banker code(s) on boot; ${Object.keys(state.codes || {}).length} kept.`);
   save();
   let agreeLock = Promise.resolve();
   function queuedBothAgree(day, opts = {}) {
@@ -3195,10 +3463,72 @@ export function createBanker(options = {}) {
     return run;
   }
 
+  function coreDailyReady(day) {
+    if (!bookEnabled) return true;
+    return STRATEGIES.some((strategy) => !isMasterStrategy(strategy.id) && liveRowsForKey(slotKey(strategy.id, 'daily', day)).length);
+  }
+
+  async function bookRecordsSlip(legs) {
+    const placed = await placeAgree(legs);
+    const row = Array.isArray(placed) ? placed[0] : null;
+    if (!row?.code) return { error: 'no SportyBet share code' };
+    const kicks = (row.legs || legs || []).map((leg) => Number(leg.kickMs) || Date.parse(leg.kickoff || '')).filter((ms) => ms > 0);
+    return {
+      code: row.code,
+      legs: row.legs || legs,
+      football: Boolean(row.football),
+      footballCode: row.footballCode || '',
+      footballLink: row.football ? footballLink(row.footballCode || row.code) : '',
+      link: sportyLink(row.code),
+      firstKick: kicks.length ? new Date(Math.min(...kicks)).toISOString() : '',
+      lastKick: kicks.length ? new Date(Math.max(...kicks)).toISOString() : '',
+      totalOdds: productOdds(row.legs || legs),
+    };
+  }
+
+  async function ensureRecordsCompilations(day) {
+    const clock = now();
+    const id = day || isoDay(clock);
+    const catalogue = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
+    recordsState = recheckRecordsState(recordsState, { now: clock, catalogue, histories: formHistories });
+    const settled = collectSettledLegs(state.codes, options.results);
+    const openLegs = collectOpenRecordsLegs(state.codes, { day: id, now: clock });
+    let emptyFails = 0;
+    recordsState = await runRecordsPass({
+      state: recordsState,
+      file: recordsPath,
+      day: id,
+      settled,
+      openLegs,
+      catalogue,
+      histories: formHistories,
+      now: clock,
+      coreReady: coreDailyReady(id),
+      bookSlip: bookEnabled && request
+        ? async (legs) => {
+          const placed = await bookRecordsSlip(legs);
+          if (!placed?.code) {
+            emptyFails += 1;
+            if (emptyFails >= 2) return { rateLimited: true, error: 'share booking refused twice; backing off' };
+          }
+          return placed;
+        }
+        : undefined,
+    });
+    writeRecordsState(recordsPath, recordsState);
+  }
+
+  let recordsLock = Promise.resolve();
+  function queuedRecords(day) {
+    const run = recordsLock.then(() => ensureRecordsCompilations(day), () => ensureRecordsCompilations(day));
+    recordsLock = run.then(() => {}, () => {});
+    return run;
+  }
+
   function refreshGrades() {
     pullGrades();
     save();
   }
 
-  return { sureHistory, sureSummary, ultimate: { plan: ultimatePlan, book: queuedUltimate, drop: dropUltimate, status: ultimateStatus, store: ultimateStore }, refreshGrades, lateReads, nerdyStatus: () => (nerdyFeed ? nerdyFeed.status() : null), view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, ensureExtraStrategies: queuedExtraStrategies, ensureMasterSlips: queuedMasterSlips, drain, file, get state() { return state; } };
+  return { sureHistory, sureSummary, ultimate: { plan: ultimatePlan, book: queuedUltimate, drop: dropUltimate, status: ultimateStatus, store: ultimateStore }, refreshGrades, lateReads, nerdyStatus: () => (nerdyFeed ? nerdyFeed.status() : null), view, refresh, tick, ensureBothAgree: queuedBothAgree, ensureLeagueStats: queuedLeagueStats, ensureExtraStrategies: queuedExtraStrategies, ensureMasterSlips: queuedMasterSlips, ensureRecordsCompilations: queuedRecords, drain, file, get state() { return state; }, get recordsState() { return recordsState; } };
 }

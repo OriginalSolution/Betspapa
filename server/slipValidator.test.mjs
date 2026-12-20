@@ -98,7 +98,7 @@ test('a LaLiga top-5 clash and a lower-side DC are rejected', () => {
 });
 
 test('every booking path calls the validator before a desk is contacted', () => {
-  const files = ['bookers.mjs', 'bankerRead.mjs', 'banker.mjs'];
+  const files = ['bookers.mjs', 'bankerRead.mjs', 'banker.mjs', 'recordsCompilation.mjs'];
   for (const name of files) {
     const text = readFileSync(join(DIR, name), 'utf8');
     assert.match(text, /guardPublishedLegs/, `${name} must call ${SLIP_VALIDATOR}`);

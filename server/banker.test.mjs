@@ -118,17 +118,18 @@ function underGame(patch = {}) {
   };
 }
 
-test('Under 4.5 Goals uses last-10 averages and ignores the general odds table', () => {
+test('Under 4.5 Goals uses last-10 averages and the published odds table', () => {
   const base = underGame();
   assert.equal(Number(under45Expected(base.homeGoals, base.awayGoals).toFixed(2)), 2.75);
   const over15 = pickLeg('under45', base);
   assert.equal(over15.label, 'Over 1.5');
   assert.equal(over15.odds, 1.28);
   const keptShort = pickLeg('under45', underGame({ o15: { mid: '18', spec: 'total=1.5', oid: '12', price: 1.18 } }));
-  assert.equal(keptShort.label, 'Over 1.5');
-  assert.equal(keptShort.odds, 1.18);
+  assert.equal(keptShort.drop, 'Over 1.5 under 1.20 and goal stats miss Over 2.5');
   const atFloor = pickLeg('under45', underGame({ o15: { mid: '18', spec: 'total=1.5', oid: '12', price: 1.17 } }));
-  assert.equal(atFloor.label, 'Over 1.5');
+  assert.equal(atFloor.drop, 'Over 1.5 under 1.20 and goal stats miss Over 2.5');
+  const inBand = pickLeg('under45', underGame({ o15: { mid: '18', spec: 'total=1.5', oid: '12', price: 1.2 } }));
+  assert.equal(inBand.label, 'Over 1.5');
   const filter = pickLeg('under45', underGame({ u45: { mid: '18', spec: 'total=4.5', oid: '13', price: 1.25 } }));
   assert.equal(filter.drop, 'Under 4.5 not above 1.25');
   const thin = pickLeg('under45', underGame({ homeGoals: goalSample(1.0, 0.6), awayGoals: goalSample(0.9, 0.5) }));
@@ -143,7 +144,7 @@ test('Under 4.5 Goals uses last-10 averages and ignores the general odds table',
   assert.equal(pushed.label, 'Over 2.5');
   assert.equal(pushed.odds, 1.44);
   const shortStay = pickLeg('under45', underGame({ o15: { mid: '18', spec: 'total=1.5', oid: '12', price: 1.1 } }));
-  assert.equal(shortStay.drop, 'Over 1.5 under 1.17 and goal stats miss Over 2.5');
+  assert.equal(shortStay.drop, 'Over 1.5 under 1.20 and goal stats miss Over 2.5');
   const dear = pickLeg('under45', underGame({
     homeGoals: goalSample(2.0, 1.4, 8),
     awayGoals: goalSample(1.8, 1.6, 8),
@@ -158,7 +159,8 @@ test('Under 4.5 Goals uses last-10 averages and ignores the general odds table',
   assert.equal(quiet.label, 'Over 1.5');
   assert.equal(pickLeg('under45', underGame({ blacklisted: true })).drop, 'blacklisted');
   assert.match(pickLeg('under45', underGame({ home: 'Jong Ajax' })).drop, /Jong|reserve/);
-  assert.equal(priceStillOk('under45', { odds: 1.18, specifier: 'total=1.5' }), true);
+  assert.equal(priceStillOk('under45', { odds: 1.18, specifier: 'total=1.5' }), false);
+  assert.equal(priceStillOk('under45', { odds: 1.22, specifier: 'total=1.5' }), true);
   assert.equal(priceStillOk('under45', { odds: 1.1, specifier: 'total=1.5' }), false);
   assert.equal(priceStillOk('under45', { odds: U45_LEG_MAX + 0.01, specifier: 'total=2.5' }), false);
   const many = Array.from({ length: 51 }, (_, index) => underGame({ eventId: `sr:match:${index + 1}`, kickMs: clock + index * 1000 }));
@@ -166,7 +168,7 @@ test('Under 4.5 Goals uses last-10 averages and ignores the general odds table',
   assert.equal(built.legs.length, 51);
   assert.match(rulesFor('under45').join(' '), /2\.8/);
   assert.match(rulesFor('under45').join(' '), /above 1\.25/);
-  assert.match(rulesFor('under45').join(' '), /does not use the general odds table/);
+  assert.match(rulesFor('under45').join(' '), /published odds table/);
   const plusShort = pickLeg('under45plus', underGame({
     homeGoals: goalSample(2.0, 1.4, 8),
     awayGoals: goalSample(1.8, 1.6, 8),
@@ -188,7 +190,8 @@ test('Under 4.5 Goals uses last-10 averages and ignores the general odds table',
   assert.equal(plusPush.drop, 'Over 1.5 under 1.29 and goal stats miss Over 2.5');
   assert.equal(priceStillOk('under45plus', { odds: 1.28, specifier: 'total=2.5' }), false);
   assert.equal(priceStillOk('under45plus', { odds: 1.29, specifier: 'total=1.5' }), true);
-  assert.equal(priceStillOk('under45plus', { odds: 1.5, specifier: 'total=2.5' }), true);
+  assert.equal(priceStillOk('under45plus', { odds: 1.5, specifier: 'total=2.5' }), false);
+  assert.equal(priceStillOk('under45plus', { odds: 1.49, specifier: 'total=2.5' }), true);
   assert.equal(priceStillOk('under45plus', { odds: 1.51, specifier: 'total=2.5' }), false);
   const plusMany = Array.from({ length: 51 }, (_, index) => underGame({
     eventId: `sr:match:${index + 1}`,
