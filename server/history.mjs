@@ -126,6 +126,39 @@ export function windowMatchIds(rows) {
   return [...ids];
 }
 
+/** Drop unused or long-stale team form so the banker cache cannot grow without bound. */
+export function pruneHistoryCache(cache, { keepIds, now = Date.now(), ttlMs = TEAM_TTL_MS, maxTeams = 4000, maxStats = 8000 } = {}) {
+  if (!cache?.teams) return 0;
+  const keep = keepIds ? new Set([...keepIds].map((id) => Number(id)).filter((id) => Number.isFinite(id))) : null;
+  let dropped = 0;
+  for (const [uid, row] of cache.teams) {
+    const stale = now - (Number(row?.at) || 0) >= ttlMs * 4;
+    const unused = keep && !keep.has(Number(uid));
+    if (stale || unused) {
+      cache.teams.delete(uid);
+      dropped += 1;
+    }
+  }
+  if (cache.teams.size > maxTeams) {
+    const extra = [...cache.teams.entries()].sort((a, b) => (a[1]?.at || 0) - (b[1]?.at || 0));
+    for (const [uid] of extra.slice(0, cache.teams.size - maxTeams)) {
+      cache.teams.delete(uid);
+      dropped += 1;
+    }
+  }
+  if (cache.stats && cache.stats.size > maxStats) {
+    const extra = cache.stats.size - maxStats;
+    let n = 0;
+    for (const key of cache.stats.keys()) {
+      cache.stats.delete(key);
+      dropped += 1;
+      n += 1;
+      if (n >= extra) break;
+    }
+  }
+  return dropped;
+}
+
 export async function loadHistories(teamIds, options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
   const cache = options.cache || { teams: new Map(), stats: new Map() };
