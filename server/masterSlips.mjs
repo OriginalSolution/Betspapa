@@ -14,6 +14,7 @@ import { STANDING_RULE } from './standingsFilter.mjs';
 import { LAST_FIVE_RULE } from './lastFiveFilter.mjs';
 import { priceAllowed } from './oddsRange.mjs';
 import { knownStandingBreach } from './standingsFilter.mjs';
+import { lastFiveVerdict } from './lastFiveFilter.mjs';
 import { ntBlockedReason } from './ntRules.mjs';
 
 export const MASTER_PREFIX = 'master-';
@@ -209,7 +210,7 @@ export function onePerMatch(legs, prefer = 'low') {
   return [...best.values()];
 }
 
-export function collectSourceLegs(rows, { day, now } = {}) {
+export function collectSourceLegs(rows, { day, now, histories } = {}) {
   const clock = Number(now) || 0;
   const out = [];
   for (const row of rows || []) {
@@ -232,6 +233,7 @@ export function collectSourceLegs(rows, { day, now } = {}) {
       const market = marketFromLeg(leg);
       if (!priceAllowed(market, leg.odds, { leg })) continue;
       if (knownStandingBreach({ ...leg, market })) continue;
+      if (lastFiveVerdict({ ...leg, market }, histories, clock).drop) continue;
       if (ntBlockedReason({ market, league: leg.league || leg.tournament || '', leagues: [leg.ntLeague, leg.league, leg.tournament].filter(Boolean), country: leg.country || '' })) continue;
       out.push({
         ...leg,

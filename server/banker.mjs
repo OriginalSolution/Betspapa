@@ -86,6 +86,7 @@ import { PEDIGREE_REFRESH_BATCH, TABLE_PEDIGREE_ID, TABLE_PEDIGREE_NAME, pedigre
 import { VENUE_GOALS_ID, VENUE_GOALS_NAME, VENUE_GOALS_REFRESH_BATCH, stampVenueGoals, venueGoalsRefreshIds, venueGoalsSummary } from './venueGoals.mjs';
 import { NT_TABLE_RULES_DAY, ntTableRulesActive } from './ntRules.mjs';
 import { enrichSavedLeg, hasLeagueTable, indexLiveFixtures, isLowerLeagueException, knownStandingBreach } from './standingsFilter.mjs';
+import { lastFiveVerdict } from './lastFiveFilter.mjs';
 import { pruneHistoryCache } from './history.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
@@ -422,6 +423,24 @@ export function createBanker(options = {}) {
   const formHistoryCache = { teams: new Map(), stats: new Map() };
   let formHistories = new Map();
   let formHistoriesAt = 0;
+  if (typeof options.loadHistories !== 'function' && process.env.NODE_TEST_CONTEXT) {
+    options.loadHistories = async (ids, opts = {}) => {
+      const clock = Number(opts.now) || now();
+      const histories = new Map();
+      for (const id of ids || []) {
+        const uid = teamUid(id);
+        if (uid == null) continue;
+        histories.set(uid, [1, 2, 3, 4, 5].map((n) => ({
+          teamIsHome: true,
+          ftHome: 2,
+          ftAway: 0,
+          uts: Math.floor(clock / 1000) - n * 86400,
+          matchId: 800000 + uid * 10 + n,
+        })));
+      }
+      return { histories };
+    };
+  }
 
   function collectFormTeamIds() {
     const ids = new Set();
@@ -476,14 +495,14 @@ export function createBanker(options = {}) {
     return need;
   }
 
-  async function ensureFormHistories(clock) {
-    if (formHistoriesAt === clock && formHistories) return formHistories;
+  async function ensureFormHistories(clock, extraIds = []) {
+    if (formHistoriesAt === clock && formHistories && !extraIds.length) return formHistories;
     if (typeof options.loadHistories !== 'function') {
       formHistories = new Map();
       formHistoriesAt = clock;
       return formHistories;
     }
-    const ids = collectFormTeamIds();
+    const ids = [...new Set([...collectFormTeamIds(), ...extraIds.map((id) => teamUid(id)).filter((uid) => Number.isFinite(uid))])];
     if (!ids.length) {
       formHistories = new Map();
       formHistoriesAt = clock;
@@ -795,8 +814,19 @@ export function createBanker(options = {}) {
     return changed;
   }
 
+  function storedShareKey(row) {
+    if (row?.slot === 'week') return slotKey(row.strategy, 'week', row.week);
+    return slotKey(row.strategy, 'daily', row.day);
+  }
+
+  function standingShareInWindow(row, clock, days) {
+    if (!row) return false;
+    if (row.slot === 'week') return row.week === weekMonday(clock);
+    return row.slot === 'daily' && days.has(row.day);
+  }
+
   async function replaceExcludedShare(row, clean, clock, minLegs = MIN_SLIP_LEGS) {
-    const key = slotKey(row.strategy, 'daily', row.day);
+    const key = storedShareKey(row);
     const floor = Math.max(2, Number(minLegs) || MIN_SLIP_LEGS);
     const bookable = clean.map((leg) => ({ ...leg, market: leg.market || leg.grade || '' }));
     if (bookable.length < floor) return false;
@@ -916,7 +946,7 @@ export function createBanker(options = {}) {
     const stampRows = [];
     for (const row of Object.values(state.codes || {})) {
       if (!row?.code || row.seed || row.frozen) continue;
-      if (row.slot !== 'daily' || !days.has(row.day)) continue;
+      if (!standingShareInWindow(row, clock, days)) continue;
       if (slipHasStarted(row, clock)) continue;
       stampRows.push(row);
     }
@@ -932,7 +962,7 @@ export function createBanker(options = {}) {
     const seen = new Set();
     for (const row of Object.values(state.codes || {})) {
       if (!row?.code || row.seed || row.frozen || row.superseded || !row.readOk) continue;
-      if (row.slot !== 'daily' || !days.has(row.day)) continue;
+      if (!standingShareInWindow(row, clock, days)) continue;
       if (slipHasStarted(row, clock)) continue;
       const min = standingMin(row);
       const verdict = standingShareVerdict(row, { now: clock, minLegs: min });
@@ -954,7 +984,7 @@ export function createBanker(options = {}) {
         continue;
       }
       if (isLockedCode(item.row, clock)) continue;
-      retireRow(slotKey(item.row.strategy, 'daily', item.row.day), item.row.strategy, item.row);
+      retireRow(storedShareKey(item.row), item.row.strategy, item.row);
       retired = true;
       logOnce(`[codes] ${item.row.strategy} ${item.row.code}: standing breach on an unstarted code; retired (${item.clean.length} clean legs, below ${item.min})`);
     }
@@ -1431,6 +1461,7 @@ export function createBanker(options = {}) {
     if (knownStandingBreach(leg)) return true;
     if (unstartedLegOutsideBand(leg, { strategy: row?.strategy, cap: row?.cap, now: clock })) return true;
     if (ntRulesApply(row?.strategy) && ntLegRuleReason(leg)) return true;
+    if (formHistoriesAt && lastFiveVerdict(leg, formHistories, clock).drop) return true;
     return false;
   }
 
@@ -1491,7 +1522,7 @@ export function createBanker(options = {}) {
     const pedigree = strategy === TABLE_PEDIGREE_ID;
     const minFloor = isUnder45Strategy(strategy) ? undefined : (strategy === 'classic' || strategy === 'gold' || strategy === 'shield' || strategy === 'ladder' || strategy === 'capped' || sureOrUlt || pedigree ? MIN_LEG : undefined);
     const maxCap = isUnder45Strategy(strategy) ? U45_LEG_MAX : (strategy === 'capped' ? (cap || CAPPED_CAP) : (sureOrUlt ? 1.45 : (pedigree ? 1.3 : cap)));
-    const histories = await ensureFormHistories(clock);
+    const histories = await ensureFormHistories(clock, [...(desired || []), ...live.flatMap((row) => row.legs || [])].flatMap((leg) => [leg?.homeId, leg?.awayId]));
     const liveLegs = live.flatMap((row) => (strategy === 'under25' && !row.seed && !slipHasStarted(row, clock) ? under25OpenLegs(row, clock) : (row.legs || [])));
     const tableRows = await attachMissingTables([...(catalogue || []), ...(desired || []), ...liveLegs]);
     const tables = [...(catalogue || []), ...(desired || []), ...tableRows];
@@ -1621,7 +1652,7 @@ export function createBanker(options = {}) {
     if (!addNew && stableDay(strategy, live, clock, force)) return [];
     const stable = NT_STABLE.has(strategy) && !force && live.length > 0;
     const catalogue = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
-    const histories = await ensureFormHistories(clock);
+    const histories = await ensureFormHistories(clock, [...(ranked || []), ...live.flatMap((row) => row.legs || [])].flatMap((leg) => [leg?.homeId, leg?.awayId]));
     const tableRows = await attachMissingTables([...(catalogue || []), ...(ranked || []), ...live.flatMap((row) => row.legs || [])]);
     const tables = [...(catalogue || []), ...(ranked || []), ...tableRows];
     const rankOf = new Map((ranked || []).map((leg, index) => [`${leg.eventId}|${leg.market || leg.grade || ''}`, index]));
@@ -1820,10 +1851,12 @@ export function createBanker(options = {}) {
   }
 
   async function place(strategy, legs, cap) {
-    const guarded = guardPublishedLegs(legs, { kind: 'codes', maxCap: cap || (strategy === 'capped' ? 1.45 : null) });
+    const catalogue = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
+    const histories = formHistories;
+    const guarded = guardPublishedLegs(legs, { kind: 'codes', maxCap: cap || (strategy === 'capped' ? 1.45 : null), catalogue, histories, now: now() });
     if (!guarded.length) return null;
     legs = guarded;
-    const sporty = await bookShare(request, SPORTY_SHARE, legs);
+    const sporty = await bookShare(request, SPORTY_SHARE, legs, { catalogue, histories, now: now() });
     if (!sporty.code) return null;
     let read = await readCode(request, sporty.code);
     let used = legs;
@@ -1832,7 +1865,7 @@ export function createBanker(options = {}) {
       const openIds = new Set((read.sporty.legs || []).filter((leg) => leg.open && priceStillOk(strategy, leg, cap)).map((leg) => `${leg.eventId}|${leg.marketId}`));
       const retryLegs = used.filter((leg) => openIds.has(`${leg.eventId}|${leg.marketId}`));
       if (!retryLegs.length) return null;
-      const again = await bookShare(request, SPORTY_SHARE, retryLegs);
+      const again = await bookShare(request, SPORTY_SHARE, retryLegs, { catalogue, histories, now: now() });
       if (!again.code) return null;
       read = await readCode(request, again.code);
       used = retryLegs;
@@ -2441,10 +2474,12 @@ export function createBanker(options = {}) {
     }
     const { bookAll } = await import('./bookers.mjs');
     const tag = bookable[0]?.strategy || 'codes';
-    const guarded = guardPublishedLegs(bookable, { kind: 'codes', minLegs });
+    const catalogue = typeof options.coverage === 'function' ? (options.coverage() || []) : [];
+    const histories = formHistories;
+    const guarded = guardPublishedLegs(bookable, { kind: 'codes', minLegs, catalogue, histories, now: now() });
     if (guarded.length < bookable.length) {
       const guardKeys = new Set(guarded.map((leg) => `${leg.eventId}|${leg.market || leg.grade || ''}`));
-      const check = inspectSlip(bookable, { kind: 'codes', minLegs });
+      const check = inspectSlip(bookable, { kind: 'codes', minLegs, catalogue, histories, now: now() });
       const byLeg = new Map();
       for (const row of check.violations || []) {
         const leg = row.leg?.event && typeof row.leg.event === 'object' ? row.leg.event : row.leg;
@@ -2456,7 +2491,7 @@ export function createBanker(options = {}) {
     }
     if (!guarded.length) return [];
     // SportyBet only here: the Football.com code is found per slip by footballFor() after the read-back.
-    const books = await bookAll(guarded, request, undefined, ['sportybet']);
+    const books = await bookAll(guarded, request, undefined, ['sportybet'], { catalogue, histories, now: now() });
     const sportyParts = (books?.sportybet?.parts || []).filter((part) => part?.code);
     for (const desk of ['sportybet']) {
       const dropped = books?.[desk]?.dropped || [];
@@ -2526,7 +2561,7 @@ export function createBanker(options = {}) {
           logOnce(`[codes] ${tag} read-back left ${kept.length} of ${used.length} legs (minimum ${minLegs}); slip not published`);
           break;
         }
-        const again = await bookAll(kept, request, undefined, ['sportybet']);
+        const again = await bookAll(kept, request, undefined, ['sportybet'], { catalogue, histories, now: now() });
         const retry = (again?.sportybet?.parts || []).find((row) => row?.code);
         if (!retry?.code) {
           logOnce(`[codes] ${tag} rebook of ${kept.length} legs returned no SportyBet code: ${again?.sportybet?.error || 'refused'}`);
@@ -2717,7 +2752,7 @@ export function createBanker(options = {}) {
     if (!bookEnabled || !request) return;
     const clock = now();
     const id = day || dueDaily(clock) || isoDay(clock);
-    const pool = collectSourceLegs(Object.values(state.codes || {}), { day: id, now: clock });
+    const pool = collectSourceLegs(Object.values(state.codes || {}), { day: id, now: clock, histories: formHistories });
     const groups = buildMasterGroups(pool);
     const confirm = { ...opts, confirmEmpty: Boolean(opts.confirmEmpty) || pool.length > 0 };
     for (const board of groups) {
@@ -3134,7 +3169,8 @@ export function createBanker(options = {}) {
     const selected = selectPool(parsed, { now: clock, catalogue, cuts });
     const tableRows = withTables && selected.kept.length ? await attachMissingTables(selected.kept) : [];
     const tables = [...tableRows, ...catalogue, ...selected.kept];
-    const filtered = filterCodesLegs(selected.kept, { catalogue: tables, now: clock });
+    const histories = await ensureFormHistories(clock, selected.kept.flatMap((leg) => [leg?.homeId, leg?.awayId]));
+    const filtered = filterCodesLegs(selected.kept, { catalogue: tables, histories, now: clock });
     const keptKeys = new Set(filtered.legs.map((leg) => `${leg.eventId}|${leg.market}`));
     const dropped = [...selected.dropped];
     for (const row of filtered.standingDropped || []) {

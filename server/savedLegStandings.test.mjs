@@ -128,7 +128,7 @@ test('missing and stale saved places are replaced by the live official table, no
     tableSource: 'reconstructed',
   });
   assert.equal(enrichSavedLeg(nac, [rebuilt]).hpos, 9);
-  assert.equal(knownStandingBreach(nac, [rebuilt]), '');
+  assert.equal(knownStandingBreach(nac, [rebuilt]), 'no official league table');
 
   const officialTop = {
     eventId: 'sr:match:21',
@@ -186,6 +186,10 @@ function storedLeg(id, patch = {}) {
     kickMs: KICK,
     open: true,
     free: true,
+    hpos: 8,
+    apos: 12,
+    tableN: 20,
+    tableSource: 'live',
     ...patch,
   };
 }

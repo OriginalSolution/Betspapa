@@ -451,6 +451,14 @@ test('Record keeps last week when the week tab rolls on Monday', () => {
     gradeStatus: status,
     bookResult: status,
     open: status === 'open',
+    league: 'League One',
+    country: 'England',
+    hpos: 8,
+    apos: 12,
+    tableN: 20,
+    tableSource: 'live',
+    kickMs: monday + 86400000,
+    kickoff: new Date(monday + 86400000).toISOString(),
   });
   writeFileSync(join(dir, 'banker', 'state.json'), JSON.stringify({
     version: 1,

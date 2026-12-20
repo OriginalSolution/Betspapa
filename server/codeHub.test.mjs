@@ -53,6 +53,47 @@ function lossRow(matchId, kickMs) {
   return { matchId, uts: Math.floor(kickMs / 1000) - 86400 * matchId, ftHome: 0, ftAway: 1, teamIsHome: true };
 }
 
+function winRows(kickMs, uid) {
+  return [1, 2, 3, 4, 5].map((n) => ({
+    matchId: uid * 10 + n,
+    uts: Math.floor(kickMs / 1000) - n * 86400,
+    ftHome: 2,
+    ftAway: 0,
+    teamIsHome: true,
+  }));
+}
+
+function hubReady(n, over = {}) {
+  const homeId = over.homeId || `sr:competitor:${n}`;
+  const awayId = over.awayId || `sr:competitor:${1000 + n}`;
+  return {
+    eventId: `sr:match:${n}`,
+    home: over.home || `Side${n} FC`,
+    away: over.away || 'Away FC',
+    homeId,
+    awayId,
+    league: over.league || 'League One',
+    country: over.country || 'England',
+    hpos: over.hpos ?? 8,
+    apos: over.apos ?? 14,
+    tableN: over.tableN ?? 20,
+    tableSource: 'live',
+    kickoff: new Date(KICK).toISOString(),
+    ...over,
+  };
+}
+
+function hubHistories(rows) {
+  const map = new Map();
+  for (const row of rows) {
+    for (const id of [row.homeId, row.awayId]) {
+      const uid = Number(String(id || '').replace(/\D/g, ''));
+      if (uid) map.set(uid, winRows(KICK, uid));
+    }
+  }
+  return map;
+}
+
 test('a feed code keeps real popularity and followers and drops a missing figure', () => {
   const parsed = codeFromFeedItem(item());
   assert.equal(parsed.popularity, 100);
@@ -108,19 +149,10 @@ test('a popular pick that breaks a standing rule is not packed', () => {
     legs: [detail({ eventId: 'sr:match:9', homeTeamName: 'Leaders', awayTeamName: 'Leaders Too' })],
   })));
   const catalogue = [
-    { eventId: 'sr:match:9', home: 'Leaders', away: 'Leaders Too', league: 'League One', hpos: 2, apos: 4, tableN: 20, tableSource: 'live', kickoff: new Date(KICK).toISOString() },
-    ...[3, 4, 5].map((n) => ({
-      eventId: `sr:match:${n}`,
-      home: `Side${n} FC`,
-      away: 'Away FC',
-      league: 'League One',
-      hpos: 8,
-      apos: 14,
-      tableN: 20,
-      tableSource: 'live',
-    })),
+    hubReady(9, { home: 'Leaders', away: 'Leaders Too', hpos: 2, apos: 4 }),
+    ...[3, 4, 5].map((n) => hubReady(n)),
   ];
-  const board = assembleCodeHub(codes, { catalogue, now: NOW });
+  const board = assembleCodeHub(codes, { catalogue, histories: hubHistories(catalogue), now: NOW });
   assert.equal(board.slips.length, 0);
   assert.ok(board.dropped.senior >= 1);
   assert.ok(board.dropped.odds >= 1);
@@ -157,7 +189,8 @@ test('five to fifty qualifying picks become market slips, and four do not', () =
       legs: [detail({ eventId: `sr:match:${200 + n}`, homeTeamName: `Side${n} FC`, odds: 1.25 })],
     })));
   }
-  const short = assembleCodeHub(codes, { now: NOW });
+  const shortCat = [1, 2, 3, 4].map((n) => hubReady(200 + n));
+  const short = assembleCodeHub(codes, { catalogue: shortCat, histories: hubHistories(shortCat), now: NOW });
   assert.equal(short.slips.length, 0);
 
   for (let n = 5; n <= 55; n += 1) {
@@ -167,7 +200,8 @@ test('five to fifty qualifying picks become market slips, and four do not', () =
       legs: [detail({ eventId: `sr:match:${200 + n}`, homeTeamName: `Side${n} FC`, odds: 1.22 + (n % 5) * 0.01 })],
     })));
   }
-  const board = assembleCodeHub(codes, { now: NOW });
+  const longCat = Array.from({ length: 55 }, (_, i) => hubReady(201 + i, { home: `Side${i + 1} FC` }));
+  const board = assembleCodeHub(codes, { catalogue: longCat, histories: hubHistories(longCat), now: NOW });
   assert.ok(board.slips.length >= 2);
   const legs = board.slips.reduce((sum, slip) => sum + slip.legCount, 0);
   assert.equal(legs, 55);
@@ -178,22 +212,19 @@ test('five to fifty qualifying picks become market slips, and four do not', () =
   }
 });
 
-test('a lower league with no official table stays on the slip and is marked', () => {
-  const codes = [1, 2, 3, 4, 5].map((n) => codeFromFeedItem(item({
+test('a lower league with an official table stays on the slip and is marked; a missing domestic table is dropped', () => {
+  const codes = [1, 2, 3, 4, 5, 6].map((n) => codeFromFeedItem(item({
     shareCode: `LOW${n}AA`.slice(0, 8),
     legs: [detail({ eventId: `sr:match:${400 + n}`, homeTeamName: `Side${n} FC`, odds: 1.28 })],
   })));
-  const catalogue = [1, 2, 3, 4, 5].map((n) => ({
-    eventId: `sr:match:${400 + n}`,
-    home: `Side${n} FC`,
-    away: 'Away FC',
+  const catalogue = [1, 2, 3, 4, 5, 6].map((n) => hubReady(400 + n, {
     league: n === 5 ? 'FA Cup' : 'League One',
-    country: 'England',
-    ...(n === 1 ? { hpos: 8, apos: 14, tableN: 24, tableSource: 'live' } : {}),
+    ...(n === 6 ? { hpos: null, apos: null, tableN: 0, tableSource: '' } : { tableN: 24 }),
   }));
-  const board = assembleCodeHub(codes, { catalogue, now: NOW });
+  const board = assembleCodeHub(codes, { catalogue, histories: hubHistories(catalogue), now: NOW });
   assert.equal(board.slips.length, 1);
   assert.equal(board.slips[0].legCount, 5);
+  assert.equal(board.slips[0].legs.some((leg) => leg.eventId === 'sr:match:406'), false);
   const marked = board.slips[0].legs.filter((leg) => leg.lowerLeague).map((leg) => leg.eventId);
   assert.deepEqual(marked, ['sr:match:401', 'sr:match:402', 'sr:match:403', 'sr:match:404']);
   assert.equal(board.slips[0].legs.find((leg) => leg.eventId === 'sr:match:405').lowerLeague, undefined);
@@ -275,9 +306,16 @@ test('a booking code is stored only when the bookmaker returns one for the whole
     dir,
     now: () => NOW,
     gapMs: 0,
-    catalogue: () => [{ eventId: 'sr:match:300', league: 'League One', country: 'England' }],
-    attachTables: async (events) => events,
-    loadHistories: async () => ({ histories: new Map() }),
+    catalogue: () => [0, 1, 2, 3, 4].map((index) => hubReady(300 + index, { home: `Side${index} FC` })),
+    attachTables: async (events) => events.map((event, index) => ({ ...hubReady(300 + index, { home: event.home || `Side${index} FC` }), ...event, hpos: 8, apos: 14, tableN: 20, tableSource: 'live', homeId: event.homeId || `sr:competitor:${300 + index}`, awayId: event.awayId || `sr:competitor:${1300 + index}` })),
+    loadHistories: async (ids) => {
+      const map = new Map();
+      for (const id of ids || []) {
+        const uid = Number(id);
+        if (uid) map.set(uid, winRows(KICK, uid));
+      }
+      return { histories: map };
+    },
     request: async () => page,
     book: async (legs) => {
       calls += 1;
@@ -328,7 +366,7 @@ test('the public board does not invent a code when the feed cannot be read', asy
     dir,
     now: () => NOW,
     gapMs: 0,
-    catalogue: () => [{ eventId: 'sr:match:1' }],
+    catalogue: () => [hubReady(1)],
     request: async () => ({ bizCode: 19411 }),
     book: async () => ({ sportybet: { parts: [{ code: 'FAKE99', legs: 5 }] } }),
   });
@@ -357,6 +395,12 @@ function weekLeg(index, day, market = 'home') {
     interest: 100 - index,
     league: index === 1 ? 'League One' : 'Premier League',
     country: 'England',
+    homeId: `sr:competitor:${index}`,
+    awayId: `sr:competitor:${1000 + index}`,
+    hpos: 8,
+    apos: 12,
+    tableN: 20,
+    tableSource: 'live',
   };
 }
 
@@ -422,7 +466,8 @@ test('daily slips keep one kickoff day, book from 2 picks, and leave the week co
     dir,
     now: () => NOW + 11 * 60 * 1000,
     gapMs: 0,
-    catalogue: () => [{ eventId: 'sr:match:1', league: 'League One' }],
+    catalogue: () => [hubReady(1)],
+    loadHistories: async (ids) => ({ histories: new Map((ids || []).map((id) => [Number(id), winRows(KICK, Number(id))])) }),
     request: async () => {
       throw new Error('the feed must not be read again');
     },
@@ -492,7 +537,8 @@ test('a daily slip still missing a desk is not booked again after 4 attempts', a
     dir,
     now: () => clock,
     gapMs: 0,
-    catalogue: () => [{ eventId: 'sr:match:1', league: 'League One' }],
+    catalogue: () => [hubReady(1)],
+    loadHistories: async (ids) => ({ histories: new Map((ids || []).map((id) => [Number(id), winRows(KICK, Number(id))])) }),
     request: async () => {
       throw new Error('the feed must not be read again');
     },
@@ -586,7 +632,8 @@ test('a new two-pick daily is booked even when older dailies have used their att
     dir,
     now: () => clock,
     gapMs: 0,
-    catalogue: () => [{ eventId: 'sr:match:1' }],
+    catalogue: () => [hubReady(1)],
+    loadHistories: async (ids) => ({ histories: new Map((ids || []).map((id) => [Number(id), winRows(KICK, Number(id))])) }),
     request: async () => { throw new Error('the feed must not be read again'); },
     book: async (legs) => {
       asked.push(legs.map((leg) => leg.eventId));
@@ -663,7 +710,8 @@ test('a new desk map asks only the missing mapped desks and keeps the codes alre
     dir,
     now: () => clock,
     gapMs: 0,
-    catalogue: () => [{ eventId: 'sr:match:1' }],
+    catalogue: () => [hubReady(1)],
+    loadHistories: async (ids) => ({ histories: new Map((ids || []).map((id) => [Number(id), winRows(KICK, Number(id))])) }),
     request: async () => { throw new Error('the feed must not be read again'); },
     book: async (bookedLegs, desks) => {
       asked.push(desks);

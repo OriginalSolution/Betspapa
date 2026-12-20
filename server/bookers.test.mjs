@@ -3,6 +3,44 @@ import test from 'node:test';
 import { bookAll, resetBookerCache } from './bookers.mjs';
 import { stillOffered, toSelection } from './selection.mjs';
 
+function ready(leg) {
+  const id = Number(String(leg?.eventId || '').replace(/\D/g, '')) || 1;
+  return {
+    league: 'League One',
+    country: 'England',
+    hpos: 8,
+    apos: 12,
+    tableN: 20,
+    tableSource: 'live',
+    homeId: `sr:competitor:${id}`,
+    awayId: `sr:competitor:${500 + id}`,
+    kickoff: new Date(Date.now() + 3600_000).toISOString(),
+    home: leg.home || 'Home FC',
+    away: leg.away || 'Away FC',
+    ...leg,
+  };
+}
+
+function historiesFor(legs) {
+  const map = new Map();
+  const kick = Date.now() + 3600_000;
+  for (const leg of legs || []) {
+    for (const id of [leg.homeId, leg.awayId]) {
+      const uid = Number(String(id || '').replace(/\D/g, ''));
+      if (!uid || map.has(uid)) continue;
+      map.set(uid, [1, 2, 3, 4, 5].map((n) => ({
+        teamIsHome: true, ftHome: 2, ftAway: 0, uts: Math.floor(kick / 1000) - n * 86400, matchId: 900000 + uid * 10 + n,
+      })));
+    }
+  }
+  return map;
+}
+
+function bookReady(legs, request, onBook, only, opts = {}) {
+  const readyLegs = (legs || []).map(ready);
+  return bookAll(readyLegs, request, onBook, only, { ...opts, histories: opts.histories || historiesFor(readyLegs) });
+}
+
 test('maps price markets onto the Betradar ids the share route expects', () => {
   const over = toSelection({ eventId: 'sr:match:76482544', market: 'over15', odds: 1.04, match: 'CD Anaitasuna vs Alaves' });
   assert.deepEqual(
@@ -56,7 +94,7 @@ test('books an open SportyBet slip, splits a long slip, and reports the other de
     return {};
   };
 
-  const closed = await bookAll(
+  const closed = await bookReady(
     [
       { eventId: 'sr:match:1', market: 'over15', odds: 1.25, match: 'A vs B' },
       { eventId: 'sr:match:2', market: 'over15', odds: 1.25, match: 'C vs D' },
@@ -80,7 +118,7 @@ test('books an open SportyBet slip, splits a long slip, and reports the other de
     odds: 1.2,
     match: `Home ${index} vs Away ${index}`,
   }));
-  const long = await bookAll(longLegs, request);
+  const long = await bookReady(longLegs, request);
   const sportySizes = calls.filter((call) => call.url.includes('sportybet.com') && call.count > 1).map((call) => call.count);
   assert.ok(sportySizes.includes(31));
   assert.equal(long.sportybet.parts.length, 1);
@@ -114,7 +152,7 @@ test('does not share a selection the facts scan says is absent', async () => {
     posts.push(url);
     return { bizCode: 19000, message: 'should not book' };
   };
-  const books = await bookAll([{ eventId: 'sr:match:9', market: 'home', odds: 1.4, match: 'A vs B' }], request);
+  const books = await bookReady([{ eventId: 'sr:match:9', market: 'home', odds: 1.4, match: 'A vs B' }], request);
   assert.equal(posts.length, 0);
   assert.match(books.sportybet.error, /No open selections/);
 });
@@ -146,7 +184,7 @@ test('betPawa says which leg it does not sell, and asks again after a miss expir
     { eventId: 'sr:match:1', market: 'over25', odds: 1.3, match: 'Alpha vs Beta' },
     { eventId: 'sr:match:2', market: 'btts-no', odds: 1.3, match: 'Gamma vs Delta' },
   ];
-  const first = await bookAll(legs, request, undefined, ['betpawa']);
+  const first = await bookReady(legs, request, undefined, ['betpawa']);
   const reasons = Object.fromEntries(first.betpawa.dropped.map((row) => [row.eventId, row.reason]));
   assert.equal(reasons['sr:match:1'], 'betPawa does not list this match.');
   assert.equal(reasons['sr:match:2'], 'betPawa does not list this market for this match.');
@@ -154,13 +192,13 @@ test('betPawa says which leg it does not sell, and asks again after a miss expir
   // betPawa lists the match later. Within the miss window it is not searched again.
   listed = true;
   const before = searches;
-  await bookAll(legs.slice(0, 1), request, undefined, ['betpawa']);
+  await bookReady(legs.slice(0, 1), request, undefined, ['betpawa']);
   assert.equal(searches, before);
 
   const realNow = Date.now;
   Date.now = () => realNow() + 11 * 60 * 1000;
   try {
-    const later = await bookAll(legs.slice(0, 1), request, undefined, ['betpawa']);
+    const later = await bookReady(legs.slice(0, 1), request, undefined, ['betpawa']);
     assert.equal(later.betpawa.parts[0]?.code, 'BP1');
   } finally {
     Date.now = realNow;
@@ -169,7 +207,7 @@ test('betPawa says which leg it does not sell, and asks again after a miss expir
   // A suspended price is "not open", which the guardian still treats as a gap.
   resetBookerCache();
   events[100].markets[0].row[0].prices[0].suspended = true;
-  const closed = await bookAll(legs.slice(0, 1), request, undefined, ['betpawa']);
+  const closed = await bookReady(legs.slice(0, 1), request, undefined, ['betpawa']);
   assert.equal(closed.betpawa.dropped[0].reason, 'Not open on betPawa.');
 });
 
@@ -192,10 +230,10 @@ test('on-demand booking does not wait for a busy engine lane', async () => {
     return { bizCode: 10000, data: { shareCode: 'ENG', outcomes: [{ matchStatus: 'Not start' }] } };
   };
   const leg = { eventId: 'sr:match:1', market: 'over15', odds: 1.25, match: 'A vs B' };
-  const pending = [bookAll([leg], hanging, undefined, ['sportybet']), bookAll([{ ...leg, eventId: 'sr:match:2' }], hanging, undefined, ['sportybet'])];
+  const pending = [bookReady([leg], hanging, undefined, ['sportybet']), bookReady([{ ...leg, eventId: 'sr:match:2' }], hanging, undefined, ['sportybet'])];
   await new Promise((resolve) => setTimeout(resolve, 20));
   const started = Date.now();
-  const result = await bookAll([{ ...leg, eventId: 'sr:match:3' }], sportyOk('NOW'), undefined, ['sportybet'], { interactive: true });
+  const result = await bookReady([{ ...leg, eventId: 'sr:match:3' }], sportyOk('NOW'), undefined, ['sportybet'], { interactive: true });
   assert.ok(Date.now() - started < 1000);
   assert.equal(result.sportybet.parts[0].code, 'NOW');
   release();
@@ -205,7 +243,7 @@ test('on-demand booking does not wait for a busy engine lane', async () => {
 test('a desk deadline returns a timeout instead of hanging', async () => {
   resetBookerCache();
   const hanging = async () => new Promise(() => {});
-  const result = await bookAll(
+  const result = await bookReady(
     [{ eventId: 'sr:match:1', market: 'over15', odds: 1.25, match: 'A vs B' }],
     hanging,
     undefined,
@@ -224,7 +262,7 @@ test('a slow desk is cut off so the other desks can return', async () => {
     return { bizCode: 10000, data: { shareCode: 'NOW', outcomes: [{ matchStatus: 'Not start' }] } };
   };
   const started = Date.now();
-  const result = await bookAll(
+  const result = await bookReady(
     [{ eventId: 'sr:match:1', market: 'over15', odds: 1.25, match: 'A vs B' }],
     request,
     undefined,
@@ -243,7 +281,7 @@ test('a slow price scan does not hold up Book + track', async () => {
     return { bizCode: 10000, data: { shareCode: 'FAST', outcomes: [{ matchStatus: 'Not start' }] } };
   };
   const started = Date.now();
-  const result = await bookAll(
+  const result = await bookReady(
     [{ eventId: 'sr:match:1', market: 'over15', odds: 1.25, match: 'A vs B' }],
     request,
     undefined,
@@ -285,19 +323,19 @@ test('betPawa reads the total line from the price and books 1UP on the listed ty
     if (url.includes('booking-number')) return { items: [{ selections: [{}] }] };
     return {};
   };
-  const over = await bookAll([{ eventId: 'sr:match:9', market: 'over15', odds: 1.25, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  const over = await bookReady([{ eventId: 'sr:match:9', market: 'over15', odds: 1.25, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
   assert.equal(over.betpawa.parts[0].code, 'PAWALINE');
   assert.deepEqual(posts.at(-1), ['OVER15']);
-  const score = await bookAll([{ eventId: 'sr:match:9', market: 'home-score', odds: 1.22, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  const score = await bookReady([{ eventId: 'sr:match:9', market: 'home-score', odds: 1.22, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
   assert.deepEqual(posts.at(-1), ['SCORE']);
-  const one = await bookAll([{ eventId: 'sr:match:9', market: '1up-home', odds: 1.28, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  const one = await bookReady([{ eventId: 'sr:match:9', market: '1up-home', odds: 1.28, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
   assert.deepEqual(posts.at(-1), ['ONEUP']);
-  const two = await bookAll([{ eventId: 'sr:match:9', market: '2up-away', odds: 1.4, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  const two = await bookReady([{ eventId: 'sr:match:9', market: '2up-away', odds: 1.4, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
   assert.deepEqual(posts.at(-1), ['TWOUP']);
-  const dc = await bookAll([{ eventId: 'sr:match:9', market: 'dc1up-1x', odds: 1.22, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  const dc = await bookReady([{ eventId: 'sr:match:9', market: 'dc1up-1x', odds: 1.22, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
   assert.deepEqual(posts.at(-1), ['DC1']);
   resetBookerCache();
-  const named = await bookAll([{ eventId: 'sr:match:9', market: 'home', odds: 1.3, home: 'Qadsia SC', away: 'Al Sahel' }], request, undefined, ['betpawa']);
+  const named = await bookReady([{ eventId: 'sr:match:9', market: 'home', odds: 1.3, home: 'Qadsia SC', away: 'Al Sahel' }], request, undefined, ['betpawa']);
   assert.equal(named.betpawa.parts[0].code, 'PAWALINE');
   assert.ok(searches.some((term) => term.includes('Qadsia')));
 });
@@ -314,10 +352,10 @@ test('MSport books 1UP and 2UP on its own market ids', async () => {
     if (method === 'GET' && url.includes('msport.com')) return { data: { bettableBetSlip: [] } };
     return {};
   };
-  const one = await bookAll([{ eventId: 'sr:match:9', market: '1up-home', odds: 1.28, match: 'Alpha vs Beta' }], request, undefined, ['msport']);
+  const one = await bookReady([{ eventId: 'sr:match:9', market: '1up-home', odds: 1.28, match: 'Alpha vs Beta' }], request, undefined, ['msport']);
   assert.equal(one.msport.parts[0].code, 'MS1UP1');
   assert.deepEqual(sent[0], [{ eventId: 'sr:match:9', marketId: '5000002', specifier: '', outcomeId: '500000201' }]);
-  const two = await bookAll([{ eventId: 'sr:match:9', market: '2up-away', odds: 1.4, match: 'Alpha vs Beta' }], request, undefined, ['msport']);
+  const two = await bookReady([{ eventId: 'sr:match:9', market: '2up-away', odds: 1.4, match: 'Alpha vs Beta' }], request, undefined, ['msport']);
   assert.deepEqual(sent.at(-1), [{ eventId: 'sr:match:9', marketId: '5000001', specifier: '', outcomeId: '500000103' }]);
 });
 
@@ -334,10 +372,10 @@ test('ignoreRange no longer books a price that is outside the published band', a
     return {};
   };
   const legs = [{ eventId: 'sr:match:99', market: 'over15', odds: 1.11, match: 'Alpha vs Beta' }];
-  const blocked = await bookAll(legs, request, undefined, ['sportybet', 'footballcom']);
+  const blocked = await bookReady(legs, request, undefined, ['sportybet', 'footballcom']);
   assert.equal(blocked.sportybet.parts.length, 0);
   assert.match(blocked.sportybet.dropped[0].reason || blocked.sportybet.error || '', /1\.11|range|1\.20|band|under|outside/i);
   resetBookerCache();
-  const kept = await bookAll(legs, request, undefined, ['sportybet', 'footballcom'], { ignoreRange: true });
+  const kept = await bookReady(legs, request, undefined, ['sportybet', 'footballcom'], { ignoreRange: true });
   assert.equal(kept.sportybet.parts.length, 0);
 });

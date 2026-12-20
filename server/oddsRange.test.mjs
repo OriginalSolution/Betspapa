@@ -73,6 +73,12 @@ test('listed markets keep the published bands', () => {
     under25: [1.2, 1.49],
     under35: [1.18, 1.25],
     over35: [1.2, 1.5],
+    '1up-home': [1.18, 1.45],
+    '1up-away': [1.18, 1.45],
+    '2up-home': [1.18, 1.45],
+    '2up-away': [1.18, 1.45],
+    'dc1up-1x': [1.2, 1.3],
+    'dc1up-x2': [1.2, 1.3],
   };
   for (const [market, [min, max]] of Object.entries(bands)) {
     assert.equal(priceInRange(market, min), true, market);

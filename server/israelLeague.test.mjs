@@ -120,8 +120,8 @@ test('strategies, Code Hub, Master slips, and the engine drop Israeli leagues an
   const filtered = filterCodesLegs([
     { ...israel, market: 'over15', odds: 1.25 },
     { ...england, market: 'over15', odds: 1.25 },
-    { eventId: 'sr:match:2', market: 'over15', odds: 1.25, home: 'Zenit', away: 'Spartak', country: 'Russia', tournament: 'Premier League', league: 'Premier League' },
-    { eventId: 'sr:match:3', market: 'over15', odds: 1.25, home: 'Hearts of Oak', away: 'Asante Kotoko', country: 'Ghana', tournament: 'Premier League', league: 'Premier League' },
+    { eventId: 'sr:match:2', market: 'over15', odds: 1.25, home: 'Zenit', away: 'Spartak', country: 'Russia', tournament: 'Premier League', league: 'Premier League', hpos: 4, apos: 9, tableN: 16, tableSource: 'live' },
+    { eventId: 'sr:match:3', market: 'over15', odds: 1.25, home: 'Hearts of Oak', away: 'Asante Kotoko', country: 'Ghana', tournament: 'Premier League', league: 'Premier League', hpos: 3, apos: 8, tableN: 18, tableSource: 'live' },
   ]);
   assert.deepEqual(filtered.legs.map((leg) => leg.eventId), ['sr:match:1', 'sr:match:2', 'sr:match:3']);
   assert.equal(filtered.standingDropped[0].reason, 'Israel');
@@ -144,7 +144,7 @@ test('strategies, Code Hub, Master slips, and the engine drop Israeli leagues an
     strategy: 'classic',
     code: 'MASTER1',
     legs: [
-      { eventId: 'sr:match:1', market: 'over15', home: 'Arsenal', away: 'Chelsea', odds: 1.25, kickMs, open: true, gradeStatus: 'open', country: 'England', league: 'Premier League' },
+      { eventId: 'sr:match:1', market: 'over15', home: 'Arsenal', away: 'Chelsea', odds: 1.25, kickMs, open: true, gradeStatus: 'open', country: 'England', league: 'Premier League', hpos: 8, apos: 12, tableN: 20, tableSource: 'live' },
       { eventId: 'sr:match:90', market: 'over15', home: 'Maccabi Haifa', away: 'Maccabi Tel Aviv', odds: 1.25, kickMs, open: true, gradeStatus: 'open', country: 'Israel', league: 'Premier League' },
     ],
   }], { day: DAY, now: NOW });
@@ -324,6 +324,10 @@ test('an unstarted code whose Premier League leg is Israel on the live list is r
     kickMs: KICK,
     open: true,
     free: true,
+    hpos: 8,
+    apos: 12,
+    tableN: 20,
+    tableSource: 'live',
     ...patch,
   });
   const slip = (code, legs, patch = {}) => ({

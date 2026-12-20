@@ -31,6 +31,10 @@ function storedLeg(id, patch = {}) {
     estimateStartTime: kick,
     startTime: kick,
     open: true,
+    hpos: 8,
+    apos: 12,
+    tableN: 20,
+    tableSource: 'live',
     ...patch,
   };
 }
@@ -109,8 +113,8 @@ test('an unstarted stored slip is hidden until rebook, a short one is retired, a
   assert.equal(saved.codes.DYNC83.superseded, true, 'fewer than 5 clean legs is retired');
   assert.equal(saved.codes.ASEGMZ.superseded, false, 'a kicked-off code is locked, not retired');
   assert.equal(saved.codes.DYD3VC.superseded, true, 'a settled slip is retired rather than rebooked');
-  assert.equal(JSON.stringify(view).includes('9EV0BL'), false);
-  assert.equal(JSON.stringify(view).includes('Hanoi FC'), false);
+  assert.equal(parts('classic').some((part) => part.code === '9EV0BL'), false);
+  assert.equal(JSON.stringify(view.strategies).includes('Hanoi FC'), false);
 });
 
 test('a slip retired today for a Vietnam leg is rebooked from its unstarted clean legs', async () => {

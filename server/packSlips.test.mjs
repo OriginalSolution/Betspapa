@@ -125,8 +125,11 @@ test('listed markets use the published band; unlisted markets only need the 1.18
   assert.equal(priceAllowed('dc-1x', 1.31), false);
   assert.equal(priceAllowed('2up-home', 1.18), true);
   assert.equal(priceAllowed('2up-home', 1.17), false);
-  assert.equal(priceAllowed('2up-home', 1.5), true);
-  assert.equal(priceAllowed('2up-home', 1.51), false);
+  assert.equal(priceAllowed('2up-home', 1.45), true);
+  assert.equal(priceAllowed('2up-home', 1.46), false);
+  assert.equal(priceAllowed('2up-home', 1.5), false);
+  assert.equal(priceAllowed('1up-away', 1.45), true);
+  assert.equal(priceAllowed('1up-away', 1.46), false);
   assert.equal(priceAllowed('draw-or-under25', 1.5), true);
   assert.equal(priceAllowed('draw-or-under25', 1.7), false);
   assert.equal(priceAllowed('home', 1.7, { maxCap: 1.45 }), false);
@@ -155,8 +158,8 @@ test('the shared Codes filter drops a top-5 clash and an over-cap price', () => 
     { eventId: 'sr:match:2', home: 'Mid', away: 'Table', hpos: 8, apos: 12, tableN: 20 },
   ];
   const result = filterCodesLegs([
-    { eventId: 'sr:match:1', market: 'home', odds: 1.3 },
-    { eventId: 'sr:match:2', market: 'home', odds: 1.7 },
+    { eventId: 'sr:match:1', market: 'over15', odds: 1.22 },
+    { eventId: 'sr:match:2', market: 'over15', odds: 1.7 },
     { eventId: 'sr:match:2', market: 'over15', odds: 1.22, hpos: 8, apos: 12, tableN: 20 },
   ], { catalogue });
   assert.deepEqual(result.legs.map((leg) => `${leg.eventId}|${leg.market}`), ['sr:match:2|over15']);

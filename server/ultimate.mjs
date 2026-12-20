@@ -215,6 +215,8 @@ function normaliseLeg(raw, index) {
     apos: Number(pick(row, 'apos', 'awayPos')) || null,
     tableN: Number(pick(row, 'tableN', 'teamCount')) || null,
     tableSource: str(pick(row, 'tableSource') || '', 20),
+    homeId: str(pick(row, 'homeId', 'home_id') || '', 40),
+    awayId: str(pick(row, 'awayId', 'away_id') || '', 40),
   };
   if (!eventId) leg.invalid = 'no SportyBet event id (sr:match:N)';
   else if (!home || !away) leg.invalid = 'home or away team missing';
@@ -319,8 +321,8 @@ export function bookLeg(leg, catalogueEvent = null) {
     match: leg.match,
     home: leg.home,
     away: leg.away,
-    homeId: catalogueEvent?.homeId || '',
-    awayId: catalogueEvent?.awayId || '',
+    homeId: catalogueEvent?.homeId || leg.homeId || '',
+    awayId: catalogueEvent?.awayId || leg.awayId || '',
     league: leg.league,
     tournament: leg.league,
     country: leg.country || catalogueEvent?.country || '',

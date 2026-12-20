@@ -45,9 +45,29 @@ function openLeg(n, patch = {}) {
     apos: patch.apos ?? 12,
     tableN: patch.tableN ?? 20,
     tableSource: 'live',
+    homeId: patch.homeId || `sr:competitor:${n}`,
+    awayId: patch.awayId || `sr:competitor:${200 + n}`,
     source: patch.source || 'classic',
     ...patch,
   };
+}
+
+function formHistories(legs, kickMs = NOW + 6 * 3600_000) {
+  const map = new Map();
+  for (const leg of legs || []) {
+    for (const id of [leg.homeId, leg.awayId]) {
+      const uid = Number(String(id || '').replace(/\D/g, ''));
+      if (!uid || map.has(uid)) continue;
+      map.set(uid, [1, 2, 3, 4, 5].map((n) => ({
+        teamIsHome: true,
+        ftHome: 2,
+        ftAway: 0,
+        uts: Math.floor(kickMs / 1000) - n * 86400,
+        matchId: uid * 10 + n,
+      })));
+    }
+  }
+  return map;
 }
 
 function settledLeg(n, patch = {}) {
@@ -136,7 +156,7 @@ test('collectOpenRecordsLegs keeps live Not start legs and plans all three Recor
   ].sort());
   assert.equal(collected.every((leg) => leg.status === 'Not start' || leg.status === 'not started' || leg.status === 'open' || leg.status === '' || leg.status == null), true);
 
-  const qualified = qualifyRecordsLegs(collected, { now: NOW });
+  const qualified = qualifyRecordsLegs(collected, { now: NOW, histories: formHistories(collected) });
   assert.ok(qualified.length >= 5);
   assert.equal(qualified.every((leg) => collected.some((row) => row.eventId === leg.eventId)), true);
 
@@ -144,6 +164,7 @@ test('collectOpenRecordsLegs keeps live Not start legs and plans all three Recor
     today: TODAY,
     settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
     openLegs: collected,
+    histories: formHistories(collected),
     now: NOW,
   });
   assert.deepEqual(planned.map((row) => row.id), [RECORDS_YESTERDAY, RECORDS_WEEK, RECORDS_COMBINED]);
@@ -165,7 +186,7 @@ test('qualifyRecordsLegs drops blacklist, DC 12, odds breaches, table clashes, a
     openLeg(10, { market: 'dc-x2', odds: 1.24, league: 'Premier League', country: 'England', source: 'nerdytips' }),
     openLeg(11, { free: true, odds: 1.62 }),
     openLeg(12, { market: 'home', odds: 1.22 }),
-  ], { now: NOW });
+  ], { now: NOW, histories: formHistories([openLeg(1), openLeg(12)]) });
   const ids = kept.map((leg) => leg.eventId);
   assert.deepEqual(ids.sort(), ['sr:match:1', 'sr:match:12']);
   assert.equal(kept.every((leg) => leg.free !== true), true);
@@ -173,7 +194,7 @@ test('qualifyRecordsLegs drops blacklist, DC 12, odds breaches, table clashes, a
 
 test('a full pool publishes 50 distinct slips of 5 to 10 legs, safest first', () => {
   const legs = Array.from({ length: 12 }, (_, i) => ({ ...openLeg(i + 1, { odds: 1.22 + (i % 5) * 0.02 }), recordsScore: 1 - i * 0.02 }));
-  const slips = buildDistinctSlips(legs, { now: NOW });
+  const slips = buildDistinctSlips(legs, { now: NOW, histories: formHistories(legs) });
   assert.equal(slips.length, MAX_RECORDS_SLIPS);
   const sigs = new Set(slips.map((slip) => slip.sig));
   assert.equal(sigs.size, 50);
@@ -188,12 +209,12 @@ test('a full pool publishes 50 distinct slips of 5 to 10 legs, safest first', ()
 
 test('a lean day publishes every distinct valid slip and never pads', () => {
   const six = Array.from({ length: 6 }, (_, i) => ({ ...openLeg(i + 1), recordsScore: 0.8 }));
-  const slips = buildDistinctSlips(six, { now: NOW });
+  const slips = buildDistinctSlips(six, { now: NOW, histories: formHistories(six) });
   assert.ok(slips.length > 0 && slips.length < 50);
   assert.equal(new Set(slips.map((slip) => slip.sig)).size, slips.length);
   assert.ok(slips.every((slip) => slip.legCount >= 5 && slip.legs.every((leg) => Number(leg.eventId.split(':').at(-1)) <= 6)));
   const four = Array.from({ length: 4 }, (_, i) => ({ ...openLeg(i + 1), recordsScore: 0.8 }));
-  assert.deepEqual(buildDistinctSlips(four, { now: NOW }), []);
+  assert.deepEqual(buildDistinctSlips(four, { now: NOW, histories: formHistories(four) }), []);
 });
 
 test('the three compilations score from yesterday, last week, and the blend', () => {
@@ -206,7 +227,7 @@ test('the three compilations score from yesterday, last week, and the blend', ()
     ...Array.from({ length: 8 }, (_, i) => openLeg(i + 1, { source: 'classic', market: 'home', odds: 1.28 })),
     ...Array.from({ length: 8 }, (_, i) => openLeg(20 + i, { source: 'gold', market: 'over15', odds: 1.24 })),
   ];
-  const planned = planRecordsCompilations({ today: TODAY, settled, openLegs, now: NOW });
+  const planned = planRecordsCompilations({ today: TODAY, settled, openLegs, histories: formHistories(openLegs), now: NOW });
   assert.deepEqual(planned.map((row) => row.id), [RECORDS_YESTERDAY, RECORDS_WEEK, RECORDS_COMBINED]);
   assert.ok(planned.every((row) => row.slipCount > 0 && row.slipCount <= 50));
   assert.match(planned[0].insight.summary, /classic|Yesterday/i);
@@ -235,6 +256,7 @@ test('paced booking persists each code, resumes without rebooking, and backs off
     day: TODAY,
     settled,
     openLegs,
+    histories: formHistories(openLegs),
     now: NOW,
     bookSlip,
     sleep: async (ms) => { sleeps.push(ms); },
@@ -257,6 +279,7 @@ test('paced booking persists each code, resumes without rebooking, and backs off
     day: TODAY,
     settled,
     openLegs,
+    histories: formHistories(openLegs),
     now: NOW + 60_000,
     bookSlip: async (legs) => {
       calls += 1;
@@ -286,6 +309,7 @@ test('Records booking waits until core strategies are ready', async () => {
     day: TODAY,
     settled: [settledLeg(1)],
     openLegs: Array.from({ length: 8 }, (_, i) => openLeg(i + 1)),
+    histories: formHistories(Array.from({ length: 8 }, (_, i) => openLeg(i + 1))),
     now: NOW,
     bookSlip: async () => {
       calls += 1;
@@ -320,6 +344,7 @@ async function bookAll(openLegs, { budget = 200 } = {}) {
     day: TODAY,
     settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
     openLegs,
+    histories: formHistories(openLegs),
     now: NOW,
     bookSlip: async (legs) => {
       calls += 1;
@@ -348,6 +373,7 @@ test('a kickoff keeps every booked Records slip and does not rebook it', async (
     day: TODAY,
     settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
     openLegs: afterKick,
+    histories: formHistories(afterKick),
     now: NOW,
     bookSlip: async (legs) => {
       rebooks += 1;
@@ -375,6 +401,7 @@ test('a new qualifying leg does not discard booked slips, and only missing slots
     day: TODAY,
     settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
     openLegs: [...twelve, openLeg(13)],
+    histories: formHistories([...twelve, openLeg(13)]),
     now: NOW,
     bookSlip: async (legs) => {
       extraCalls += 1;
@@ -399,6 +426,7 @@ test('a new qualifying leg does not discard booked slips, and only missing slots
     day: TODAY,
     settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
     openLegs: Array.from({ length: 12 }, (_, i) => openLeg(i + 1)),
+    histories: formHistories(Array.from({ length: 12 }, (_, i) => openLeg(i + 1))),
     now: NOW,
     bookSlip: async (legs) => {
       fillCalls += 1;
@@ -431,7 +459,7 @@ test('an unstarted standing breach retires that slip, while a started slip stays
 
   const beforeYesterday = booked.state.compilations[RECORDS_YESTERDAY].booked.length;
   const startedCode = started.code;
-  recheckRecordsState(booked.state, { now: NOW });
+  recheckRecordsState(booked.state, { now: NOW, histories: formHistories(openLegs) });
   assert.equal(booked.state.compilations[RECORDS_YESTERDAY].booked.some((slip) => slip.code === target.code), false);
   assert.equal(booked.state.compilations[RECORDS_YESTERDAY].booked.length, beforeYesterday - 1);
   assert.equal(booked.state.compilations[RECORDS_WEEK].booked.some((slip) => slip.code === startedCode), true);
@@ -442,6 +470,7 @@ test('an unstarted standing breach retires that slip, while a started slip stays
     day: TODAY,
     settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
     openLegs,
+    histories: formHistories(openLegs),
     now: NOW,
     bookSlip: async (legs) => {
       refill += 1;

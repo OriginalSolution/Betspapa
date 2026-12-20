@@ -166,7 +166,7 @@ test('NerdyTips and Master reject btts-no at 1.67 and out-of-range pool legs', (
     code: 'NTCODE',
     legs: [
       { eventId: 'sr:match:1', market: 'btts-no', odds: 1.67, kickMs: Date.UTC(2026, 11, 20, 15, 0), open: true, home: 'A', away: 'B', league: 'League One', country: 'England', hpos: 8, apos: 12, tableN: 20, tableSource: 'live' },
-      { eventId: 'sr:match:2', market: 'over15', odds: 1.25, kickMs: Date.UTC(2026, 11, 20, 16, 0), open: true, home: 'C', away: 'D', league: 'League One', country: 'England' },
+      { eventId: 'sr:match:2', market: 'over15', odds: 1.25, kickMs: Date.UTC(2026, 11, 20, 16, 0), open: true, home: 'C', away: 'D', league: 'League One', country: 'England', hpos: 8, apos: 12, tableN: 20, tableSource: 'live' },
     ],
   }], { day: '2026-12-20', now });
   assert.deepEqual(pool.map((leg) => leg.eventId), ['sr:match:2']);

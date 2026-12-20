@@ -207,7 +207,15 @@ test('published odds bands keep Table Pedigree home, DC 1X and DC X2 at 1.20–1
     assert.equal(decision.ok, true, decision.reason);
     return { ...row, market: decision.market, grade: decision.market, odds: decision.odds, reason: decision.reason };
   });
-  const filtered = filterCodesLegs(legs, { catalogue: legs, now: NOW });
+  const histories = new Map();
+  for (const leg of legs) {
+    for (const id of [leg.homeId, leg.awayId]) {
+      const uid = Number(String(id || '').replace(/\D/g, ''));
+      if (!uid) continue;
+      histories.set(uid, [1, 2, 3, 4, 5].map((n) => ({ teamIsHome: true, ftHome: 2, ftAway: 0, uts: Math.floor(NOW / 1000) - n * 86400, matchId: uid * 10 + n })));
+    }
+  }
+  const filtered = filterCodesLegs(legs, { catalogue: legs, histories, now: NOW });
   assert.equal(filtered.oddsDropped.length, 0);
   assert.equal(filtered.standingDropped.length, 0);
   assert.deepEqual(filtered.legs.map((leg) => leg.market), ['home', 'dc-1x', 'dc-x2']);

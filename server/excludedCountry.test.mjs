@@ -315,10 +315,10 @@ test('Code Hub and Master slips never keep a Vietnam leg', () => {
     strategy: 'classic',
     code: 'MASTER1',
     legs: [
-      { eventId: 'sr:match:1', market: 'home', home: 'Arsenal', away: 'Chelsea', odds: 1.3, kickMs, open: true, gradeStatus: 'open', country: 'England', league: 'Premier League' },
+      { eventId: 'sr:match:1', market: 'home', home: 'Arsenal', away: 'Chelsea', homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', odds: 1.3, kickMs, open: true, gradeStatus: 'open', country: 'England', league: 'Premier League', hpos: 8, apos: 12, tableN: 20, tableSource: 'live' },
       { eventId: 'sr:match:9', market: 'home', home: 'Hue FC', away: 'Khanh Hoa', odds: 1.3, kickMs, open: true, gradeStatus: 'open', country: 'International', league: 'Friendly' },
     ],
-  }], { day: '2026-12-02', now: Date.UTC(2026, 11, 2, 12) });
+  }], { day: '2026-12-02', now: Date.UTC(2026, 11, 2, 12), histories: new Map([[1, [1, 2, 3, 4, 5].map((n) => ({ teamIsHome: true, ftHome: 2, ftAway: 0, uts: Math.floor(kickMs / 1000) - n * 86400, matchId: 40 + n }))]]) });
   assert.deepEqual(source.map((leg) => leg.eventId), ['sr:match:1']);
 
   const packed = [1, 2, 3, 4, 5].map((id) => ({
@@ -330,6 +330,10 @@ test('Code Hub and Master slips never keep a Vietnam leg', () => {
     kickMs,
     league: 'Premier League',
     country: 'England',
+    hpos: 8,
+    apos: 12,
+    tableN: 20,
+    tableSource: 'live',
   }));
   packed.push({
     eventId: 'sr:match:90',

@@ -30,7 +30,35 @@ function fixture(i, odds = {}, over = {}) {
 }
 
 const tip = (market, confidence = 8, extra = {}) => ({ market, tip: market, confidence, league: 'Primeira Liga', ...extra });
-const run = (id, board, tips, now = NOW) => pickStrategy(id, board, buildIndexes([]), { now, requireOdds: true, priceOf: extraPriceOf, nerdy: { tips: new Map(tips) } });
+function formIndexes(board, kickMs = KICK_MS) {
+  const ids = new Set();
+  for (const row of board || []) {
+    if (row?.homeId) ids.add(row.homeId);
+    if (row?.awayId) ids.add(row.awayId);
+  }
+  const rows = [];
+  let n = 0;
+  for (const id of ids) {
+    for (let i = 1; i <= 5; i += 1) {
+      n += 1;
+      rows.push({
+        matchId: 80000 + n,
+        eventId: `sr:match:${80000 + n}`,
+        kickMs: kickMs - i * 86_400_000,
+        ftHome: 2,
+        ftAway: 0,
+        homeId: id,
+        awayId: `sr:competitor:${90000 + n}`,
+        home: 'Form',
+        away: 'Opp',
+        tournament: 'Primeira Liga',
+        country: 'Portugal',
+      });
+    }
+  }
+  return buildIndexes(rows);
+}
+const run = (id, board, tips, now = NOW) => pickStrategy(id, board, formIndexes(board), { now, requireOdds: true, priceOf: extraPriceOf, nerdy: { tips: new Map(tips) } });
 
 test('registry: S37 Best and S38-S52 by market sit right after the other NerdyTips cards, with clear names', () => {
   const ids = STRATEGIES.map((row) => row.id);

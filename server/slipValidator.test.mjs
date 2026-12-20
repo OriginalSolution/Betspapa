@@ -8,21 +8,46 @@ import { priceInRange, priceAllowed } from './oddsRange.mjs';
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 
+function formRows(kickMs) {
+  return [1, 2, 3, 4, 5].map((n) => ({
+    teamIsHome: true,
+    ftHome: 2,
+    ftAway: 0,
+    uts: Math.floor(kickMs / 1000) - n * 86400,
+    matchId: 100 + n,
+  }));
+}
+
+function historiesFor(legs) {
+  const kick = Date.now() + 3600_000;
+  const map = new Map();
+  for (const leg of legs) {
+    for (const id of [leg.homeId, leg.awayId]) {
+      const uid = Number(String(id || '').replace(/\D/g, ''));
+      if (uid) map.set(uid, formRows(kick));
+    }
+  }
+  return map;
+}
+
 function futureLeg(over = {}) {
+  const n = Number(String(over.eventId || 'sr:match:1').replace(/\D/g, '')) || 1;
   return {
     eventId: over.eventId || 'sr:match:1',
     home: over.home || 'HomeFC',
     away: over.away || 'AwayFC',
+    homeId: over.homeId || `sr:competitor:${n}`,
+    awayId: over.awayId || `sr:competitor:${1000 + n}`,
     market: over.market || 'home',
     odds: over.odds ?? 1.3,
     kickoff: over.kickoff || new Date(Date.now() + 3600_000).toISOString(),
     kickMs: Date.now() + 3600_000,
     league: over.league || 'League One',
     country: over.country || 'England',
-    hpos: over.hpos,
-    apos: over.apos,
-    tableN: over.tableN,
-    tableSource: over.tableSource,
+    hpos: over.hpos ?? 8,
+    apos: over.apos ?? 12,
+    tableN: over.tableN ?? 20,
+    tableSource: over.tableSource || 'live',
     ...over,
   };
 }
@@ -31,14 +56,18 @@ test('a home or away win above 1.45 is rejected, and 2UP is not treated as a win
   assert.equal(priceInRange('home', 1.45), true);
   assert.equal(priceInRange('home', 1.46), false);
   assert.equal(priceInRange('away', 1.46), false);
-  assert.equal(priceAllowed('2up-home', 1.5), true);
-  assert.equal(priceAllowed('2up-home', 1.51), false);
+  assert.equal(priceAllowed('2up-home', 1.45), true);
+  assert.equal(priceAllowed('2up-home', 1.46), false);
+  assert.equal(priceAllowed('2up-home', 1.5), false);
   assert.equal(priceAllowed('2up-home', 1.66), false);
   assert.equal(priceAllowed('1up-away', 1.18), true);
-  const result = inspectSlip([
+  assert.equal(priceAllowed('1up-home', 1.45), true);
+  assert.equal(priceAllowed('1up-home', 1.46), false);
+  const legs = [
     futureLeg({ eventId: 'sr:match:1', market: 'home', odds: 1.46 }),
     futureLeg({ eventId: 'sr:match:2', market: '2up-home', odds: 1.42 }),
-  ], { kind: 'share' });
+  ];
+  const result = inspectSlip(legs, { kind: 'share', histories: historiesFor(legs) });
   assert.equal(result.legs.length, 1);
   assert.equal(result.legs[0].market, '2up-home');
   assert.ok(result.violations.some((row) => row.rule === 'odds'));
@@ -60,7 +89,7 @@ test('codes slips need at least 5 unique matches and reject a duplicate match', 
   const five = [1, 2, 3, 4, 5].map((n) => futureLeg({ eventId: `sr:match:${n}`, odds: 1.3, market: 'over25' }));
   assert.equal(inspectSlip(five, { kind: 'codes' }).ok, true);
   const duped = [...five, futureLeg({ eventId: 'sr:match:1', odds: 1.25, market: 'home' })];
-  const checked = inspectSlip(duped, { kind: 'codes' });
+  const checked = inspectSlip(duped, { kind: 'codes', histories: historiesFor(duped) });
   assert.equal(checked.legs.length, 5);
   assert.ok(checked.violations.some((row) => row.rule === 'duplicate'));
 });
@@ -92,7 +121,7 @@ test('a LaLiga top-5 clash and a lower-side DC are rejected', () => {
     tableN: 20,
     tableSource: 'season',
   });
-  const result = inspectSlip([clash, dc], { kind: 'share' });
+  const result = inspectSlip([clash, dc], { kind: 'share', histories: historiesFor([clash, dc]) });
   assert.equal(result.legs.length, 0);
   assert.ok(result.violations.some((row) => row.rule === 'standings'));
 });
@@ -114,6 +143,7 @@ test('every booking path calls the validator before a desk is contacted', () => 
 
 test('guardPublishedLegs records that it ran', () => {
   resetValidatorCallCount();
-  guardPublishedLegs([futureLeg()], { kind: 'share' });
+  const one = futureLeg();
+  guardPublishedLegs([one], { kind: 'share', histories: historiesFor([one]) });
   assert.ok(validatorCallCount() >= 1);
 });

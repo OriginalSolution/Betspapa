@@ -1928,12 +1928,17 @@ export function bookNtSelection(event, tipMarket, priceOf, indexes = null) {
     return { ok: false, reason: rangeReason(booked, odds) };
   }
   const backed = marketBackedSide(booked);
-  if (backed && indexes) {
+  if (backed) {
     const teamId = backed === 'home' ? event?.homeId : event?.awayId;
     const name = backed === 'home' ? event?.home : event?.away;
-    const rows = indexes.byTeam?.get?.(uidKey(teamId)) || [];
+    const rows = indexes?.byTeam?.get?.(uidKey(teamId)) || [];
     const verdict = lostTooMany(rows, teamId, kickMsOf(event), event?.eventId);
-    if (verdict.drop) return { ok: false, reason: `${name || 'The backed team'} lost ${verdict.losses} of their last 5` };
+    if (verdict.drop) {
+      const reason = verdict.missing
+        ? `${name || 'The backed team'} last-5 form was not verified`
+        : `${name || 'The backed team'} lost ${verdict.losses} of their last 5`;
+      return { ok: false, reason };
+    }
   }
   return { ok: true, market: booked, odds, tipMarket: market };
 }
@@ -2703,7 +2708,7 @@ export function rulesForExtra(id) {
       'On SportyBet prices from 28–30 Nov 2026 this hit 61.8% (42 of 68 decided): (a) 2UP / win fallback 75.0% (9 of 12), (b) Over 2.5 90.0% (9 of 10), (c) Home 2+ 52.2% (24 of 46). Applying the same branches to the stronger team, home or away, was only 57.0% (57 of 100). 2UP itself had no archived prices, so branch (a) was priced and settled as a full-time win. The priced window is short, and the combined rate is below the usual 74% line.',
     ];
   }
-  const ntOnly = 'Every standing rule applies: no top-5 v top-5 or bottom-3 v bottom-3 (a missing table in a top league is left off), the backed team has not lost 3 or more of its last 5, double chance backs the side higher on an official table, and the booked price sits in the standing odds band (nothing above 1.50). A home win, away win or double chance is booked as SportyBet 1UP (market 60200 for a win, market 60110 for double chance) and only when that 1UP price is under 1.31. Double chance 1UP also stays inside 1.20–1.30. Double chance 12 is never booked. One leg per match, youth, reserve and women’s sides left out.';
+  const ntOnly = 'Every standing rule applies: no top-5 v top-5 or bottom-3 v bottom-3, a domestic league match with no official league table is left off, the backed team has not lost 3 or more of its last 5 and missing last-5 form drops the leg, double chance backs the side higher on an official table, and the booked price sits in the standing odds band (1UP and 2UP at most 1.45, nothing above 1.50). A home win, away win or double chance is booked as SportyBet 1UP (market 60200 for a win, market 60110 for double chance) and only when that 1UP price is under 1.31. Double chance 1UP also stays inside 1.20–1.30. Double chance 12 is never booked. One leg per match, youth, reserve and women’s sides left out.';
   const ntNew = ntOnly;
   if (id === 'nerdytips') {
     return [

@@ -44,6 +44,7 @@ export function inspectSlip(legs, {
   const source = Array.isArray(legs) ? legs : [];
   const violations = [];
   const filtered = filterCodesLegs(source, { catalogue: catalogue.length ? catalogue : source, minFloor, maxCap, histories, now });
+  // `free: true` never skips standings or last-5. Missing domestic tables and unverified last-5 form are violations.
   function asLeg(row) {
     return row?.event && typeof row.event === 'object' ? row.event : row;
   }

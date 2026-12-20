@@ -211,10 +211,15 @@ function drop(leg, reason) {
   return { eventId: leg.eventId, market: leg.market || null, match: leg.match || '', reason };
 }
 
-function splitByRange(legs, _ignoreRange = false) {
+function splitByRange(legs, _ignoreRange = false, opts = {}) {
   const priced = [];
   const dropped = [];
-  const kept = guardPublishedLegs(legs, { kind: 'share' });
+  const kept = guardPublishedLegs(legs, {
+    kind: 'share',
+    catalogue: opts.catalogue,
+    histories: opts.histories,
+    now: opts.now,
+  });
   const keptKeys = new Set(kept.map((leg) => `${leg.eventId}|${leg.market || ''}|${leg.odds}`));
   for (const leg of legs) {
     const key = `${leg.eventId}|${leg.market || ''}|${leg.odds}`;
@@ -234,7 +239,7 @@ function selKey(leg) {
 }
 
 async function sportyTry(legs, request, opts = {}) {
-  const { priced, dropped } = splitByRange(legs, opts.ignoreRange);
+  const { priced, dropped } = splitByRange(legs, opts.ignoreRange, opts);
   const pack = (group, booked) =>
     booked?.code && booked.status === 'ok'
       ? {
@@ -258,7 +263,7 @@ async function sportyTry(legs, request, opts = {}) {
 
 async function footballTry(legs, request, opts = {}) {
   const post = (group) => request('POST', FOOTBALL_SHARE, { body: sportyBody(group) });
-  const ranged = splitByRange(legs.filter((leg) => leg.marketId && leg.outcomeId), opts.ignoreRange);
+  const ranged = splitByRange(legs.filter((leg) => leg.marketId && leg.outcomeId), opts.ignoreRange, opts);
   const dropped = [...ranged.dropped, ...legs.filter((leg) => !leg.marketId || !leg.outcomeId).map((leg) => drop(leg, 'Market not supported on Football.com.'))];
   let group = ranged.priced;
   if (!group.length) return { booked: null, dropped };
@@ -699,9 +704,16 @@ export async function bookAll(legs, request, onBook, only, opts = {}) {
     }
     return last;
   };
+  const guarded = guardPublishedLegs(legs, {
+    kind: 'share',
+    catalogue: opts.catalogue,
+    histories: opts.histories,
+    now: opts.now,
+  });
+  const blocked = (legs || []).filter((leg) => !guarded.some((row) => row.eventId === leg.eventId && String(row.market || '') === String(leg.market || '')));
   const mapped = [];
   const seen = new Set();
-  for (const leg of legs.map(toSelection).filter(Boolean)) {
+  for (const leg of guarded.map(toSelection).filter(Boolean)) {
     const key = `${leg.eventId}|${leg.marketId}|${leg.specifier || ''}|${leg.outcomeId}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -726,7 +738,10 @@ export async function bookAll(legs, request, onBook, only, opts = {}) {
     return books;
   }
   const open = mapped.filter((leg) => stillOffered(index, leg));
-  const closed = mapped.filter((leg) => !stillOffered(index, leg)).map((leg) => drop(leg, 'Closed or suspended in the latest price scan.'));
+  const closed = [
+    ...blocked.map((leg) => drop(leg, priceInRange(leg.market, leg.odds, leg) ? 'Blocked by a standing rule (league table, form or duplicate), not by the price.' : rangeReason(leg.market, leg.odds, leg))),
+    ...mapped.filter((leg) => !stillOffered(index, leg)).map((leg) => drop(leg, 'Closed or suspended in the latest price scan.')),
+  ];
   const runners = [
     ['sportybet', (group) => chunked(group, (chunk) => sportyTry(chunk, request, opts), DESK_MAX.sportybet)],
     ['footballcom', (group) => chunked(group, (chunk) => footballTry(chunk, request, opts), DESK_MAX.footballcom)],

@@ -4,6 +4,38 @@ import { bookAll, resetBookerCache } from './bookers.mjs';
 import { CODE_LIMIT, bookSlips, bookableLegs, bookingGroups, codeGroups, codeLegs, tierSlips, trendGroups } from './slips.mjs';
 import { selectionKey } from './selection.mjs';
 
+function ready(leg) {
+  const id = Number(String(leg?.eventId || '').replace(/\D/g, '')) || 1;
+  return {
+    league: 'League One',
+    country: 'England',
+    hpos: 8,
+    apos: 12,
+    tableN: 20,
+    tableSource: 'live',
+    homeId: `sr:competitor:${id}`,
+    awayId: `sr:competitor:${500 + id}`,
+    home: 'Alpha',
+    away: 'Beta',
+    ...leg,
+  };
+}
+
+function historiesFor(legs) {
+  const map = new Map();
+  const kick = Date.now() + 3600_000;
+  for (const leg of legs || []) {
+    for (const id of [leg.homeId, leg.awayId]) {
+      const uid = Number(String(id || '').replace(/\D/g, ''));
+      if (!uid || map.has(uid)) continue;
+      map.set(uid, [1, 2, 3, 4, 5].map((n) => ({
+        teamIsHome: true, ftHome: 2, ftAway: 0, uts: Math.floor(kick / 1000) - n * 86400, matchId: 900000 + uid * 10 + n,
+      })));
+    }
+  }
+  return map;
+}
+
 const now = new Date('2026-11-13T10:00:00.000Z');
 const leg = (id, market, odds = 1.3) => ({ eventId: `sr:match:${id}`, market, odds, match: `T${id} vs U${id}`, kickoff: '2026-11-13T18:00:00.000Z', status: 'open' });
 
@@ -190,7 +222,8 @@ test('betPawa books second-half over 0.5 from market type 4976', async () => {
     if (url.includes('v3/booking-number/')) return { items: [{ selections: [{}] }] };
     return {};
   };
-  const books = await bookAll([{ eventId: 'sr:match:90', market: 'sh-over05', odds: 1.2, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  const half = [ready({ eventId: 'sr:match:90', market: 'sh-over05', odds: 1.2, match: 'Alpha vs Beta' })];
+  const books = await bookAll(half, request, undefined, ['betpawa'], { histories: historiesFor(half) });
   assert.equal(books.betpawa.parts[0].code, 'HALF90');
   assert.deepEqual(seen[0].selections.selections[0].selections, ['P90']);
 });
@@ -231,7 +264,8 @@ test('betPawa drops a price under 1.20 and records why', async () => {
     }
     return {};
   };
-  const books = await bookAll([{ eventId: 'sr:match:5', market: 'home', odds: 1.25, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  const homeLeg = [ready({ eventId: 'sr:match:5', market: 'home', odds: 1.25, match: 'Alpha vs Beta' })];
+  const books = await bookAll(homeLeg, request, undefined, ['betpawa'], { histories: historiesFor(homeLeg) });
   assert.equal(books.betpawa.parts.length, 0);
   assert.match(books.betpawa.dropped[0].reason, /1\.15 is outside 1\.20/);
   assert.equal(books.betpawa.dropped[0].market, 'home');
@@ -256,9 +290,9 @@ test('betPawa fills past unlisted legs up to the code cap', async () => {
     if (url.includes('v3/booking-number/')) return { items: [] };
     return {};
   };
-  const missing = Array.from({ length: 5 }, (_, index) => ({ eventId: `sr:match:${index + 1}`, market: 'home', odds: 1.25, match: `Missing${index} vs Other${index}` }));
-  const listed = Array.from({ length: 12 }, (_, index) => ({ eventId: `sr:match:${index + 20}`, market: 'home', odds: 1.25, match: `Listed${index + 20} vs Other${index + 20}` }));
-  const books = await bookAll([...missing, ...listed], request, undefined, ['betpawa']);
+  const missing = Array.from({ length: 5 }, (_, index) => ready({ eventId: `sr:match:${index + 1}`, market: 'home', odds: 1.25, match: `Missing${index} vs Other${index}` }));
+  const listed = Array.from({ length: 12 }, (_, index) => ready({ eventId: `sr:match:${index + 20}`, market: 'home', odds: 1.25, match: `Listed${index + 20} vs Other${index + 20}` }));
+  const books = await bookAll([...missing, ...listed], request, undefined, ['betpawa'], { histories: historiesFor([...missing, ...listed]) });
   assert.equal(books.betpawa.parts.length, 1);
   assert.equal(books.betpawa.parts[0].code, 'PAWA1234');
   assert.equal(books.betpawa.parts[0].legs, 12);
@@ -276,14 +310,16 @@ test('Betika records a leg it silently left off the shared slip', async () => {
     }
     return {};
   };
+  const betikaLegs = [
+    ready({ eventId: 'sr:match:7', market: 'over15', odds: 1.3, match: 'A vs B' }),
+    ready({ eventId: 'sr:match:8', market: 'over15', odds: 1.3, match: 'C vs D' }),
+  ];
   const books = await bookAll(
-    [
-      { eventId: 'sr:match:7', market: 'over15', odds: 1.3, match: 'A vs B' },
-      { eventId: 'sr:match:8', market: 'over15', odds: 1.3, match: 'C vs D' },
-    ],
+    betikaLegs,
     request,
     undefined,
     ['betika'],
+    { histories: historiesFor(betikaLegs) },
   );
   assert.equal(books.betika.parts[0].legs, 1);
   assert.equal(books.betika.dropped.length, 1);

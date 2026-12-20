@@ -25,6 +25,12 @@ function leg(id, market, odds, extra = {}) {
     kickoff: extra.kickoff,
     league: extra.league || 'Premier League',
     country: extra.country || 'England',
+    hpos: extra.hpos ?? 8,
+    apos: extra.apos ?? 12,
+    tableN: extra.tableN ?? 20,
+    tableSource: extra.tableSource || 'live',
+    homeId: extra.homeId || `sr:competitor:${id}`,
+    awayId: extra.awayId || `sr:competitor:${1000 + Number(id)}`,
     open: true,
     ...extra,
   };
@@ -76,7 +82,12 @@ test('collectSourceLegs keeps only unstarted, non-master legs on the requested d
       legs: [leg(1, 'home', 1.25, { kickMs: Date.UTC(2026, 11, 2, 10, 0) })],
     },
   ];
-  const pool = collectSourceLegs(rows, { day: '2026-12-02', now });
+  const histories = new Map();
+  for (const id of [1, 2, 3, 4]) {
+    histories.set(id, [1, 2, 3, 4, 5].map((n) => ({ teamIsHome: true, ftHome: 2, ftAway: 0, uts: Math.floor(now / 1000) - n * 86400, matchId: 50 + n })));
+    histories.set(1000 + id, [1, 2, 3, 4, 5].map((n) => ({ teamIsHome: true, ftHome: 2, ftAway: 0, uts: Math.floor(now / 1000) - n * 86400, matchId: 80 + n })));
+  }
+  const pool = collectSourceLegs(rows, { day: '2026-12-02', now, histories });
   assert.equal(pool.length, 1);
   assert.equal(pool[0].eventId, 'sr:match:1');
   assert.equal(pool[0].odds, 1.25);

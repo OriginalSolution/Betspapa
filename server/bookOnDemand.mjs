@@ -8,6 +8,7 @@ import { legOpen, priceInRange } from './oddsRange.mjs';
 import { isDc12 } from './dc12.mjs';
 import { sideAllowed } from './strongerSide.mjs';
 import { standingsVerdict } from './standingsFilter.mjs';
+import { lastFiveVerdict } from './lastFiveFilter.mjs';
 
 const MAX_LEGS = 50;
 const MAX_GROUPS = 12;
@@ -26,7 +27,7 @@ export function resetBookingLimits() {
   hits.clear();
 }
 
-export function prepareLegs(rows, now = new Date()) {
+export function prepareLegs(rows, now = new Date(), opts = {}) {
   const out = [];
   const seen = new Set();
   const clock = now instanceof Date ? now.getTime() : new Date(now).getTime();
@@ -39,6 +40,7 @@ export function prepareLegs(rows, now = new Date()) {
     if (!Number.isFinite(odds) || !priceInRange(market, odds, row)) continue;
     if (!sideAllowed(market, row?.hpos, row?.apos, { greenlit: row?.greenlit === true }).keep) continue;
     if (standingsVerdict(row).drop) continue;
+    if (lastFiveVerdict(row, opts.histories, clock).drop) continue;
     if (!legOpen({ kickoff: row?.kickoff }, clock)) continue;
     const key = `${eventId}|${market}`;
     if (seen.has(key)) continue;
@@ -49,6 +51,17 @@ export function prepareLegs(rows, now = new Date()) {
       odds,
       kickoff: new Date(kick).toISOString(),
       match: String(row?.match || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+      home: row?.home || '',
+      away: row?.away || '',
+      homeId: row?.homeId || '',
+      awayId: row?.awayId || '',
+      league: row?.league || row?.tournament || '',
+      tournament: row?.tournament || row?.league || '',
+      country: row?.country || '',
+      hpos: row?.hpos,
+      apos: row?.apos,
+      tableN: row?.tableN,
+      tableSource: row?.tableSource,
     });
     if (out.length >= MAX_LEGS) break;
   }
@@ -87,7 +100,13 @@ export async function bookGroups(groups, request, now = new Date(), ip = 'local'
   const rows = (Array.isArray(groups) ? groups : []).slice(0, MAX_GROUPS);
   const booked = [];
   for (const group of rows) {
-    const legs = prepareLegs(group?.legs, now);
+    const source = Array.isArray(opts.catalogue) && opts.catalogue.length
+      ? (group?.legs || []).map((leg) => {
+        const hit = opts.catalogue.find((event) => String(event?.eventId || event?.id || '') === String(leg?.eventId || ''));
+        return hit ? { ...hit, ...leg, homeId: leg.homeId || hit.homeId, awayId: leg.awayId || hit.awayId, league: leg.league || hit.league || hit.tournament, tournament: leg.tournament || hit.tournament || hit.league, country: leg.country || hit.country, hpos: leg.hpos || hit.hpos, apos: leg.apos || hit.apos, tableN: leg.tableN || hit.tableN, tableSource: leg.tableSource || hit.tableSource } : leg;
+      })
+      : group?.legs;
+    const legs = prepareLegs(source, now, opts);
     const key = selectionKey(legs);
     if (!key) {
       booked.push({
@@ -119,6 +138,9 @@ export async function bookGroups(groups, request, now = new Date(), ip = 'local'
       interactive: true,
       deadline: started + deadlineMs,
       deskMs: Number(opts.deskMs) > 0 ? Number(opts.deskMs) : DESK_MS,
+      catalogue: opts.catalogue,
+      histories: opts.histories,
+      now: clock,
     });
     const ok = Object.entries(books).filter(([, book]) => book?.parts?.length).map(([name]) => name);
     const failed = Object.entries(books)

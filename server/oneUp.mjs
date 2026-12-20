@@ -62,11 +62,12 @@ export function oneUpBandText(market) {
 
 /**
  * Losses in the last 5 finished games for this side, from match rows that
- * carry both teams. Fewer than 5 games does not drop the leg.
+ * carry both teams. No team id, or fewer than 5 finished games, drops the
+ * leg: the form rule cannot be verified.
  */
 export function lostTooMany(rows, teamId, cutMs, eventId) {
   const want = uidKey(teamId);
-  if (!want) return { drop: false, sample: 0, losses: 0 };
+  if (!want) return { drop: true, sample: 0, losses: 0, missing: true };
   const id = String(eventId || '');
   const recent = (Array.isArray(rows) ? rows : [])
     .filter((row) => {
@@ -82,7 +83,7 @@ export function lostTooMany(rows, teamId, cutMs, eventId) {
     })
     .sort((a, b) => (Number(a.kickMs) || 0) - (Number(b.kickMs) || 0))
     .slice(-5);
-  if (recent.length < 5) return { drop: false, sample: recent.length, losses: 0 };
+  if (recent.length < 5) return { drop: true, sample: recent.length, losses: 0, missing: true };
   let losses = 0;
   for (const row of recent) {
     const home = uidKey(row.homeId) === want;

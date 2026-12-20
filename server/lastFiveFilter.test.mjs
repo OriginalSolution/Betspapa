@@ -58,15 +58,20 @@ test('three or more losses in the last five drop a team-backed leg', () => {
   assert.equal(twoLosses.losses, 2);
 });
 
-test('a short or missing sample is kept', () => {
+test('a short or missing sample drops a backed-team market', () => {
   const kick = 1_700_000_000 * 1000;
   const leg = { eventId: 'sr:match:99', market: 'away', homeId: '1', awayId: '2', kickMs: kick, odds: 1.3 };
   const short = lastFiveVerdict(leg, new Map([[2, five(3).slice(0, 4)]]), kick);
-  assert.equal(short.drop, false);
+  assert.equal(short.drop, true);
   assert.equal(short.missing, true);
   const missing = lastFiveVerdict(leg, new Map(), kick);
-  assert.equal(missing.drop, false);
+  assert.equal(missing.drop, true);
   assert.equal(missing.missing, true);
+  const noId = lastFiveVerdict({ eventId: 'sr:match:99', market: 'home', kickMs: kick, odds: 1.3, free: true }, new Map(), kick);
+  assert.equal(noId.drop, true);
+  assert.equal(noId.missing, true);
+  const totals = lastFiveVerdict({ eventId: 'sr:match:99', market: 'over25', kickMs: kick, odds: 1.3 }, new Map(), kick);
+  assert.equal(totals.drop, false);
 });
 
 test('match-level markets are kept unless a stronger side is named', () => {
@@ -94,7 +99,7 @@ test('games on or after kick-off are not counted in the last five', () => {
 test('the shared Codes filter applies the form rule after the standing rule', () => {
   const kick = 1_700_000_000 * 1000;
   const histories = new Map([[1, five(3)], [2, five(0)]]);
-  const catalogue = [{ eventId: 'sr:match:9', homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', hpos: 8, apos: 12, tableN: 20 }];
+  const catalogue = [{ eventId: 'sr:match:9', homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', tournament: 'League One', hpos: 8, apos: 12, tableN: 20, tableSource: 'live' }];
   const result = filterCodesLegs([
     { eventId: 'sr:match:9', market: 'home', odds: 1.3, home: 'Fav FC', homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', kickMs: kick },
     { eventId: 'sr:match:9', market: 'over25', odds: 1.3, homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', kickMs: kick },

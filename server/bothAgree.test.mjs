@@ -12,7 +12,9 @@ function event(id, homeId, awayId, kickoff) {
     homeId,
     awayId,
     kickoff,
-    tournament: 'League',
+    tournament: 'League One',
+    league: 'League One',
+    country: 'England',
   };
 }
 
@@ -69,7 +71,7 @@ test('a fixture is listed from real last-10 samples and a short sample does not 
     ['9', home],
     ['8', away],
   ]);
-  const board = buildAgreeBoard([event('sr:match:9', 'sr:competitor:9', 'sr:competitor:8', '2026-11-28T10:00:00.000Z')], sides, now);
+  const board = buildAgreeBoard([{ ...event('sr:match:9', 'sr:competitor:9', 'sr:competitor:8', '2026-11-28T10:00:00.000Z'), hpos: 8, apos: 12, tableN: 20, tableSource: 'live' }], sides, now);
   assert.equal(board.length, 1);
   assert.equal(board[0].home, 'Freiburg');
   assert.equal(board[0].quote, null);
@@ -147,12 +149,16 @@ test('the standing rule leaves a top-5 clash and a missing Bundesliga table off 
     home: 'Freiburg',
     away: 'Heidenheim',
     tournament: '3. Liga',
+    hpos: 8,
+    apos: 12,
+    tableN: 20,
+    tableSource: 'live',
   };
   const board = buildAgreeBoard([clash, missingTop, kept], sides, now);
   assert.deepEqual(board.map((row) => row.id), ['sr:match:11']);
   assert.equal(board.standings.dropped.length, 2);
   assert.equal(board.standings.dropped[0].reason, 'top-5 v top-5');
-  assert.equal(board.standings.dropped[1].reason, 'no official league table for a top league');
-  assert.equal(board.standings.missing.length, 2);
+  assert.equal(board.standings.dropped[1].reason, 'no official league table');
+  assert.equal(board.standings.missing.length, 1);
 });
 

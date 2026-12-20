@@ -19,7 +19,8 @@ import { guardPublishedLegs } from './slipValidator.mjs';
 import { hasDuplicateEvents, packCleanParts, MIN_SLIP_LEGS, CODES_PART } from './packSlips.mjs';
 import { MASTER_MARKET_FAMILIES, familyOfMarket } from './masterSlips.mjs';
 import { teamUid } from './occurrence.mjs';
-import { isLowerLeagueException } from './standingsFilter.mjs';
+import { isLowerLeagueException, knownStandingBreach } from './standingsFilter.mjs';
+import { lastFiveVerdict } from './lastFiveFilter.mjs';
 import { BOOKING_MAP_VERSION } from './bookers.mjs';
 
 export const CODE_HUB_LABEL = 'Code Hub';
@@ -551,11 +552,11 @@ function deskMissReason(book) {
   return reasons.slice(0, 3).join('; ') || error || 'no code';
 }
 
-async function bookSlip(slip, book, gap, log = () => {}, state = null) {
+async function bookSlip(slip, book, gap, log = () => {}, state = null, opts = {}) {
   const kept = (slip.books || []).filter((row) => realBookingCode(row?.code));
   const missing = desksToAsk(slip, state);
   if (!missing.length || typeof book !== 'function' || !slip.bookingLegs?.length) return { ...slip, books: kept };
-  const books = await book(slip.bookingLegs, missing);
+  const books = await book(slip.bookingLegs, missing, opts);
   const next = [...kept];
   const deskAttempts = { ...(slip.deskAttempts || {}) };
   for (const desk of missing) {
@@ -622,19 +623,40 @@ function toPublicSlip(slip) {
   };
 }
 
-export function reviseCodeHubSlips(slips, { now = Date.now(), minLegs = MIN_SLIP_LEGS } = {}) {
+function slipStarted(legs, now) {
+  return (legs || []).some((leg) => {
+    const kick = Number(leg?.kickMs) || Date.parse(leg?.kickoff || '');
+    return Number.isFinite(kick) && kick <= now;
+  });
+}
+
+function sameLegSet(left, right) {
+  if ((left || []).length !== (right || []).length) return false;
+  return (left || []).every((leg, i) => leg.eventId === right[i]?.eventId && String(leg.market || leg.grade || '') === String(right[i]?.market || right[i]?.grade || ''));
+}
+
+export function reviseCodeHubSlips(slips, { now = Date.now(), minLegs = MIN_SLIP_LEGS, catalogue = [], histories } = {}) {
   const serve = [];
   let changed = false;
   for (const slip of slips || []) {
     const booking = Array.isArray(slip?.bookingLegs) && slip.bookingLegs.length ? slip.bookingLegs : (slip?.legs || []);
-    const verdict = standingShareVerdict({ ...slip, legs: booking }, { minLegs, now });
-    if (verdict.action === 'keep') {
+    if (slipStarted(booking, now)) {
+      serve.push(slip);
+      continue;
+    }
+    const ruled = filterCodesLegs(booking, { catalogue: catalogue.length ? catalogue : booking, histories, now }).legs.filter((leg) => (
+      priceAllowed(leg.market || leg.grade, leg.odds, { leg })
+      && !knownStandingBreach(leg, catalogue)
+      && !lastFiveVerdict(leg, histories, now).drop
+    ));
+    const verdict = standingShareVerdict({ ...slip, legs: ruled }, { minLegs, now });
+    const clean = verdict.action === 'drop' ? [] : (verdict.clean || ruled);
+    if (sameLegSet(clean, booking) && verdict.action === 'keep') {
       serve.push(slip);
       continue;
     }
     changed = true;
-    if (verdict.action !== 'rebook') continue;
-    const clean = verdict.clean;
+    if (clean.length < minLegs) continue;
     serve.push({
       ...slip,
       legs: clean,
@@ -776,6 +798,8 @@ export function createCodeHub({
   let state = readState(file);
   let running = false;
   const started = now();
+  let lastCatalogue = [];
+  let lastHistories = new Map();
 
   function save(next) {
     state = next;
@@ -840,14 +864,16 @@ export function createCodeHub({
     } catch (error) {
       log(`[code-hub] form: ${error instanceof Error ? error.message : error}`);
     }
+    lastCatalogue = tables;
+    lastHistories = histories;
     const board = assembleCodeHub(codes, { catalogue: tables, histories, now: clock });
     let slips = [];
     for (const slip of board.slips) {
-      slips.push(await bookSlip(slip, book === false ? null : book, () => pause(), log));
+      slips.push(await bookSlip(slip, book === false ? null : book, () => pause(), log, null, { catalogue: tables, histories }));
     }
     const dailies = [];
     for (const slip of dailySlipsFromWeekSlips(slips, { weekDays: gmtWeekDays(gmtDay(clock)) })) {
-      const booked = await bookSlip(slip, book === false ? null : book, () => pause(), log);
+      const booked = await bookSlip(slip, book === false ? null : book, () => pause(), log, null, { catalogue: tables, histories });
       dailies.push({ ...booked, day: slip.day, bookAttempts: 1 });
     }
     const booked = slips.reduce((sum, slip) => sum + (slip.books || []).length, 0);
@@ -879,7 +905,7 @@ export function createCodeHub({
         next.push(slip);
         continue;
       }
-      const booked = await bookSlip(slip, book === false ? null : book, () => pause(), log, state);
+      const booked = await bookSlip(slip, book === false ? null : book, () => pause(), log, state, { catalogue: lastCatalogue, histories: lastHistories });
       next.push({ ...booked, day: slip.day, bookAttempts: attemptCount(slip, 0) + 1 });
     }
     save({
@@ -897,7 +923,7 @@ export function createCodeHub({
         slips.push(slip);
         continue;
       }
-      slips.push(await bookSlip(slip, book === false ? null : book, () => pause(), log, state));
+      slips.push(await bookSlip(slip, book === false ? null : book, () => pause(), log, state, { catalogue: lastCatalogue, histories: lastHistories }));
     }
     save({
       ...state,
@@ -966,9 +992,33 @@ export function createCodeHub({
     return state;
   }
 
-  function scrubStored(clock) {
-    const weeks = reviseCodeHubSlips(state.slips, { now: clock, minLegs: MIN_SLIP_LEGS });
-    const dailies = reviseCodeHubSlips(state.dailies, { now: clock, minLegs: DAILY_MIN_LEGS });
+  async function loadStoredHistories(clock) {
+    if (lastHistories.size) return lastHistories;
+    const ids = [];
+    for (const slip of [...(state.slips || []), ...(state.dailies || [])]) {
+      for (const leg of slip.bookingLegs || slip.legs || []) {
+        const home = teamUid(leg.homeId);
+        const away = teamUid(leg.awayId);
+        if (home != null) ids.push(home);
+        if (away != null) ids.push(away);
+      }
+    }
+    if (!ids.length) return lastHistories;
+    try {
+      const loaded = await loadHistories(ids, { now: clock, scoresOnly: true });
+      if (loaded?.histories instanceof Map) lastHistories = loaded.histories;
+    } catch (error) {
+      log(`[code-hub] form: ${error instanceof Error ? error.message : error}`);
+    }
+    return lastHistories;
+  }
+
+  async function scrubStored(clock) {
+    const board = typeof catalogue === 'function' ? (catalogue() || []) : [];
+    const tables = lastCatalogue.length ? lastCatalogue : board;
+    const histories = await loadStoredHistories(clock);
+    const weeks = reviseCodeHubSlips(state.slips, { now: clock, minLegs: MIN_SLIP_LEGS, catalogue: tables, histories });
+    const dailies = reviseCodeHubSlips(state.dailies, { now: clock, minLegs: DAILY_MIN_LEGS, catalogue: tables, histories });
     if (!weeks.changed && !dailies.changed) return false;
     save({ ...state, slips: weeks.slips, dailies: dailies.slips, masters: groupSlipCodes(weeks.slips) });
     return true;
@@ -976,11 +1026,11 @@ export function createCodeHub({
 
   return {
     tick: async () => {
-      scrubStored(now());
+      await scrubStored(now());
       return tick();
     },
     view: () => {
-      scrubStored(now());
+      void scrubStored(now());
       return publicCodeHub(state);
     },
     state: () => state,
