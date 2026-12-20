@@ -25,16 +25,17 @@ export async function requestJson(method, url, { body, headers = {}, timeout = 2
     const done0 = resolve;
     resolve = (value) => { reportCurl(method, url, value); done0(value); };
     const child = spawn('curl', args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
+    const chunks = [];
     let done = false;
     child.stdout.on('data', (buf) => {
-      out += buf;
+      chunks.push(buf);
     });
     const finish = () => {
       if (done) return;
       done = true;
       clearTimeout(killTimer);
-      const text = out.trim();
+      const text = Buffer.concat(chunks).toString('utf8').trim();
+      chunks.length = 0;
       if (!text || !/^[{\[]/.test(text)) {
         resolve({});
         return;

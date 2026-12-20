@@ -86,6 +86,7 @@ import { PEDIGREE_REFRESH_BATCH, TABLE_PEDIGREE_ID, TABLE_PEDIGREE_NAME, pedigre
 import { VENUE_GOALS_ID, VENUE_GOALS_NAME, VENUE_GOALS_REFRESH_BATCH, stampVenueGoals, venueGoalsRefreshIds, venueGoalsSummary } from './venueGoals.mjs';
 import { NT_TABLE_RULES_DAY, ntTableRulesActive } from './ntRules.mjs';
 import { enrichSavedLeg, hasLeagueTable, indexLiveFixtures, isLowerLeagueException, knownStandingBreach } from './standingsFilter.mjs';
+import { pruneHistoryCache } from './history.mjs';
 import { peekAgreeBoard } from './bothAgree.mjs';
 import { toSelection } from './selection.mjs';
 import { bookBody, bookShare, readCode, readDesk, sameSelections, selectionKey } from './bankerRead.mjs';
@@ -151,6 +152,38 @@ function tidyOrders(state) {
     if (next.length !== (list || []).length) state.order[key] = next;
   }
   return state;
+}
+
+/**
+ * Today's (or tonight's due) unstarted retired daily can still be restored and
+ * rebooked. Every other superseded row is dead weight: started, replaced, frozen,
+ * a week slip, or a previous day. Live and settled non-superseded codes stay.
+ */
+export function restoreEligibleRetired(row, clock = Date.now()) {
+  if (!row?.superseded || row.seed || row.slot !== 'daily') return false;
+  const today = isoDay(clock);
+  const due = dueDaily(clock);
+  if (row.day !== today && !(due && row.day === due)) return false;
+  if (row.replaced || row.frozen) return false;
+  return !slipHasStarted(row, clock);
+}
+
+/** Drop dead superseded codes and strip those keys from `state.order`. Never touches a live row. */
+export function pruneSupersededCodes(state, clock = Date.now()) {
+  if (!state?.codes || typeof state.codes !== 'object') return 0;
+  const drop = [];
+  for (const [code, row] of Object.entries(state.codes)) {
+    if (!row?.superseded) continue;
+    if (restoreEligibleRetired(row, clock)) continue;
+    drop.push(code);
+  }
+  for (const code of drop) delete state.codes[code];
+  const live = state.codes;
+  for (const [key, list] of Object.entries(state.order || {})) {
+    const next = uniqueCodes(list).filter((code) => live[code]);
+    if (next.length !== (list || []).length) state.order[key] = next;
+  }
+  return drop.length;
 }
 
 function readState(file, now) {
@@ -381,6 +414,7 @@ export function createBanker(options = {}) {
   let recordsState = readRecordsState(recordsPath);
   const bookEnabled = options.book !== false && process.env.BANKER_BOOK !== '0';
   let state = readState(file, now());
+  const bootPruned = pruneSupersededCodes(state, now());
   const bootAt = now();
   let busy = false;
   let coverageSet = new Set();
@@ -401,6 +435,7 @@ export function createBanker(options = {}) {
       }
     } catch { /* coverage is best-effort */ }
     for (const row of Object.values(state.codes || {})) {
+      if (row?.superseded) continue;
       for (const leg of row.legs || []) {
         add(leg.homeId);
         add(leg.awayId);
@@ -465,6 +500,7 @@ export function createBanker(options = {}) {
       log.error?.(`[codes] form history: ${error instanceof Error ? error.message : error}`);
       if (!formHistories) formHistories = new Map();
     }
+    pruneHistoryCache(formHistoryCache, { keepIds: ids, now: clock });
     formHistoriesAt = clock;
     return formHistories;
   }
@@ -671,12 +707,19 @@ export function createBanker(options = {}) {
     return [...coverageList(), ...excludedLiveFixtures()];
   }
 
+  let viewMemo = null;
+
+  function standingIndex(board) {
+    if (viewMemo?.board === board && viewMemo.index) return viewMemo.index;
+    return board.length ? indexLiveFixtures(board) : null;
+  }
+
   /** Unstarted legs judged with the live country and official table. Started codes are not rewritten. */
-  function judgedRow(row, board = syncStandingBoard()) {
+  function judgedRow(row, board = syncStandingBoard(), index = null) {
     if (!row || row.seed || slipHasStarted(row, now())) return row;
     if (!board.length) return row;
-    const index = indexLiveFixtures(board);
-    const legs = (row.legs || []).map((leg) => enrichSavedLeg(leg, board, index));
+    const idx = index || standingIndex(board);
+    const legs = (row.legs || []).map((leg) => enrichSavedLeg(leg, board, idx));
     return legs.some((leg, i) => leg !== row.legs[i]) ? { ...row, legs } : row;
   }
 
@@ -689,15 +732,19 @@ export function createBanker(options = {}) {
   }
 
   function shown(key) {
+    if (viewMemo?.shown.has(key)) return viewMemo.shown.get(key);
     const rows = uniqueCodes(state.order[key] || []).map((code) => state.codes[code]).filter((row) => row?.readOk);
-    const board = syncStandingBoard();
-    const judged = rows.map((row) => judgedRow(row, board)).filter((row) => {
+    const board = viewMemo?.board || syncStandingBoard();
+    const index = standingIndex(board);
+    const judged = rows.map((row) => judgedRow(row, board, index)).filter((row) => {
       if (!row || row.seed || slipHasStarted(row, now())) return true;
       return !(row.legs || []).some((leg) => knownStandingBreach(leg) || unstartedLegFailsRules(leg, row, now()));
     });
     // A share code that still contains an excluded-country leg is never served. The legs stay
     // intact on the stored row until that code is retired or replaced.
-    return reviseStoredBookings(judged, { now: now(), minLegs: MIN_SLIP_LEGS }).serve;
+    const served = reviseStoredBookings(judged, { now: now(), minLegs: MIN_SLIP_LEGS }).serve;
+    if (viewMemo) viewMemo.shown.set(key, served);
+    return served;
   }
 
   function excludedBookingDays(clock) {
@@ -842,12 +889,12 @@ export function createBanker(options = {}) {
     return rows;
   }
 
-  function writeLiveFacts(row, board, clock) {
+  function writeLiveFacts(row, board, clock, index = null) {
     if (!row || row.seed || slipHasStarted(row, clock) || !board.length) return false;
-    const index = indexLiveFixtures(board);
+    const idx = index || indexLiveFixtures(board);
     let changed = false;
     const legs = (row.legs || []).map((leg) => {
-      const next = enrichSavedLeg(leg, board, index);
+      const next = enrichSavedLeg(leg, board, idx);
       if (next !== leg) changed = true;
       return next;
     });
@@ -875,7 +922,8 @@ export function createBanker(options = {}) {
     let stamped = false;
     if (stampRows.length) {
       const board = await standingBoard(stampRows.flatMap((row) => row.legs || []));
-      for (const row of stampRows) if (writeLiveFacts(row, board, clock)) stamped = true;
+      const index = board.length ? indexLiveFixtures(board) : null;
+      for (const row of stampRows) if (writeLiveFacts(row, board, clock, index)) stamped = true;
       if (stamped) save();
     }
     restoreRetiredExcluded(clock);
@@ -1059,6 +1107,7 @@ export function createBanker(options = {}) {
       else if (slot === 'daily') found.add(weekMonday(parseDay(id)));
     }
     for (const row of Object.values(state.codes || {})) {
+      if (row?.superseded) continue;
       if (row?.week) found.add(row.week);
       if (row?.day) found.add(weekMonday(parseDay(row.day)));
     }
@@ -1093,8 +1142,15 @@ export function createBanker(options = {}) {
     };
   }
 
+  let recordsPreview = null;
+
   function recordsView(day, clock) {
-    if (recordsState?.day === day && recordsState?.plannedAt) return publicRecordsView(recordsState, { day });
+    if (recordsState?.day === day && recordsState?.plannedAt) {
+      recordsPreview = null;
+      return publicRecordsView(recordsState, { day });
+    }
+    const stamp = `${day}|${state.readAt || ''}|${Object.keys(state.codes || {}).length}|${recordsState?.plannedAt || ''}`;
+    if (recordsPreview?.stamp === stamp) return recordsPreview.view;
     const planned = planRecordsCompilations({
       today: day,
       settled: collectSettledLegs(state.codes, options.results),
@@ -1107,12 +1163,33 @@ export function createBanker(options = {}) {
     for (const row of planned) {
       preview.compilations[row.id] = { ...row, planned: row.slips, booked: [] };
     }
-    return publicRecordsView(preview, { day });
+    const view = publicRecordsView(preview, { day });
+    recordsPreview = { stamp, view };
+    return view;
+  }
+
+  function pruneDeadCodes(clock = now()) {
+    const dropped = pruneSupersededCodes(state, clock);
+    if (dropped) {
+      recordsPreview = null;
+      log.log?.(`[mem] pruned ${dropped} superseded banker code(s); ${Object.keys(state.codes || {}).length} kept.`);
+    }
+    return dropped;
   }
 
   function view() {
     quarantineExcludedShares();
     const clock = now();
+    const board = syncStandingBoard();
+    viewMemo = { shown: new Map(), board, index: board.length ? indexLiveFixtures(board) : null };
+    try {
+      return buildView(clock);
+    } finally {
+      viewMemo = null;
+    }
+  }
+
+  function buildView(clock) {
     const monday = weekMonday(clock);
     const today = isoDay(clock);
     const days = weekDays(monday);
@@ -2032,6 +2109,7 @@ export function createBanker(options = {}) {
       await readAll();
       if (options.results?.settle) await options.results.settle();
       pullGrades();
+      pruneDeadCodes(now());
       save();
     } finally {
       busy = false;
@@ -3325,6 +3403,7 @@ export function createBanker(options = {}) {
       if (options.results?.settle) await options.results.settle();
       pullGrades();
       syncResults();
+      pruneDeadCodes(now());
       save();
     } catch (error) {
       log.error?.(`[codes] ${error instanceof Error ? error.message : error}`);
@@ -3341,6 +3420,7 @@ export function createBanker(options = {}) {
   }
 
   ensureSeed();
+  if (bootPruned) log.log?.(`[mem] pruned ${bootPruned} superseded banker code(s) on boot; ${Object.keys(state.codes || {}).length} kept.`);
   save();
   let agreeLock = Promise.resolve();
   function queuedBothAgree(day, opts = {}) {

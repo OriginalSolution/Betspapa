@@ -409,6 +409,9 @@ export function createPastFixtures({ dir, fetchImpl = fetch, now = () => Date.no
 
   async function loadOffset(offset, clock = now()) {
     if (!Number.isInteger(offset)) return [];
+    for (const [old, row] of feedCache) {
+      if (!row || clock - row.at >= FEED_TTL_MS * 6) feedCache.delete(old);
+    }
     const hit = feedCache.get(offset);
     if (hit && clock - hit.at < FEED_TTL_MS) return hit.events;
     const controller = new AbortController();
