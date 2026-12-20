@@ -420,6 +420,7 @@ img.crest { display: inline-block; padding: 1px; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.tab-name,
 .tabbar.has-code-hub .tab-name {
   white-space: nowrap;
   text-align: center;
@@ -3938,7 +3939,7 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
   .chip { justify-content: center; width: 100%; padding: 5px 8px; }
 }
 
-/* Header title and subtitle stay one line, including Codes. */
+/* Header title and subtitle stay one line, including Strategies. */
 .top-title h1,
 .top-title p {
   display: block;
@@ -4014,10 +4015,11 @@ button.ad-slot { width: calc(100% - 28px); background: transparent; }
   .pick-sheet-card { max-height: calc(100dvh - 8px); }
 }
 
-/* Narrowest phones: tab labels stay readable, no overflow. */
+/* Narrowest phones: tab labels stay readable, no overflow. Strategies stays one word. */
 @media (max-width: 360px) {
   .tab { gap: 1px; padding: 0 1px; }
   .tab span { font-size: 9px; }
+  .tab-name { letter-spacing: -0.02em; }
   .tabbar.has-code-hub .tab { padding: 0; }
   .week-day { width: 50px; }
 }

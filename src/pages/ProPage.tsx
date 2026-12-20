@@ -136,7 +136,7 @@ export function ProPage() {
       <section className="pro-owner" aria-label="Owner code">
         <h2>Owner code</h2>
         {owner ? (
-          <p className="pro-note">Owner Pro is on for this install. It does not expire. Codes and Expert are open. This was not a Google Play charge.</p>
+          <p className="pro-note">Owner Pro is on for this install. It does not expire. Strategies and Expert are open. This was not a Google Play charge.</p>
         ) : (
           <form
             onSubmit={(event) => {
@@ -144,7 +144,7 @@ export function ProPage() {
               void redeem();
             }}
           >
-            <p className="pro-note">Enter the owner email and the owner code. This is not a Google Play purchase and it is not charged. Pro stays on for this install, including Codes and Expert, and it does not expire.</p>
+            <p className="pro-note">Enter the owner email and the owner code. This is not a Google Play purchase and it is not charged. Pro stays on for this install, including Strategies and Expert, and it does not expire.</p>
             <label>
               Email
               <input
