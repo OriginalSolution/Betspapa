@@ -100,9 +100,7 @@ test('strategies, Code Hub, Master slips, and the engine drop Greece and keep Sw
     league: 'Super League',
     home: 'Young Boys',
     away: 'Basel',
-    hpos: 2,
-    apos: 8,
-    tableN: 12,
+    hpos: 3, apos: 10, tableN: 12,
     tableSource: 'live',
   });
   const standing = applyStandingRule([
@@ -115,8 +113,8 @@ test('strategies, Code Hub, Master slips, and the engine drop Greece and keep Sw
   const filtered = filterCodesLegs([
     { ...greece, market: 'over15', odds: 1.25, free: true },
     { ...swiss, market: 'over15', odds: 1.25 },
-    { eventId: 'sr:match:2', market: 'over15', odds: 1.25, home: 'Shanghai Port', away: 'Shandong', country: 'China', tournament: 'Chinese Super League', league: 'Chinese Super League', hpos: 4, apos: 9, tableN: 16, tableSource: 'live' },
-    { eventId: 'sr:match:3', market: 'over15', odds: 1.25, home: 'Mumbai City', away: 'Goa', country: 'India', tournament: 'Indian Super League', league: 'Indian Super League', hpos: 3, apos: 8, tableN: 12, tableSource: 'live' },
+    { eventId: 'sr:match:2', market: 'over15', odds: 1.25, home: 'Shanghai Port', away: 'Shandong', country: 'China', tournament: 'Chinese Super League', league: 'Chinese Super League', hpos: 3, apos: 14, tableN: 16, tableSource: 'live' },
+    { eventId: 'sr:match:3', market: 'over15', odds: 1.25, home: 'Mumbai City', away: 'Goa', country: 'India', tournament: 'Indian Super League', league: 'Indian Super League', hpos: 3, apos: 10, tableN: 12, tableSource: 'live' },
   ]);
   assert.deepEqual(filtered.legs.map((leg) => leg.eventId), ['sr:match:1', 'sr:match:2', 'sr:match:3']);
   assert.equal(filtered.standingDropped[0].reason, 'Greece');
@@ -139,7 +137,7 @@ test('strategies, Code Hub, Master slips, and the engine drop Greece and keep Sw
     strategy: 'classic',
     code: 'MASTER1',
     legs: [
-      { eventId: 'sr:match:1', market: 'over15', home: 'Young Boys', away: 'Basel', odds: 1.25, kickMs, open: true, gradeStatus: 'open', country: 'Switzerland', league: 'Super League', hpos: 8, apos: 12, tableN: 12, tableSource: 'live' },
+      { eventId: 'sr:match:1', market: 'over15', home: 'Young Boys', away: 'Basel', odds: 1.25, kickMs, open: true, gradeStatus: 'open', country: 'Switzerland', league: 'Super League', hpos: 3, apos: 10, tableN: 12, tableSource: 'live' },
       { eventId: 'sr:match:90', market: 'over15', home: 'Olympiacos', away: 'PAOK', odds: 1.25, kickMs, open: true, gradeStatus: 'open', country: 'Greece', league: 'Super League' },
     ],
   }], { day: DAY, now: NOW });
@@ -238,9 +236,7 @@ test('a saved Super League leg with no country is flagged from the live Greece f
     country: 'Greece',
     kickMs: KICK,
     kickoff: '2026-12-20T18:00:00.000Z',
-    hpos: 3,
-    apos: 8,
-    tableN: 14,
+    hpos: 3, apos: 12, tableN: 14,
     tableSource: 'live',
   }];
   const enriched = enrichSavedLeg(saved, board);
@@ -263,7 +259,7 @@ test('a saved Super League leg with no country is flagged from the live Greece f
     { eventId: 'sr:match:3', home: 'Mumbai City', away: 'Goa', league: 'Indian Super League', country: 'India', kickMs: KICK, market: 'over15' },
     { eventId: 'sr:match:4', home: 'Johor', away: 'Selangor', league: 'Super League', kickMs: KICK, market: 'over15' },
   ];
-  const liveOthers = others.map((leg) => ({ ...leg, tableSource: 'live', hpos: 6, apos: 10, tableN: 16 }));
+  const liveOthers = others.map((leg) => ({ ...leg, tableSource: 'live', hpos: 3, apos: 14, tableN: 16 }));
   const ruled = applyStandingRule([saved, ...others], [...board, ...liveOthers]);
   assert.equal(ruled.dropped.some((item) => item.reason === 'Greece' && item.event.home === 'Club Home'), true);
   assert.deepEqual(ruled.events.map((leg) => leg.home), ['Young Boys', 'Shanghai Port', 'Mumbai City', 'Johor']);
@@ -307,9 +303,7 @@ test('an unstarted code whose Super League leg is Greece on the live list is reb
     country: 'Greece',
     kickMs: KICK,
     kickoff: '2026-12-20T18:00:00.000Z',
-    hpos: 3,
-    apos: 8,
-    tableN: 14,
+    hpos: 3, apos: 12, tableN: 14,
     tableSource: 'live',
   }];
   const stored = (id, patch = {}) => ({
@@ -327,9 +321,7 @@ test('an unstarted code whose Super League leg is Greece on the live list is reb
     kickMs: KICK,
     open: true,
     free: true,
-    hpos: 8,
-    apos: 12,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     tableSource: 'live',
     ...patch,
   });

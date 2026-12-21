@@ -10,7 +10,7 @@ test('on-demand booking drops a short price and a kicked-off leg, then reuses th
   resetBookingLimits();
   const legs = prepareLegs(
     [
-      { eventId: 'sr:match:1', market: 'over15', odds: 1.3, kickoff: future, match: 'Alpha vs Beta', league: 'League One', country: 'England', hpos: 8, apos: 12, tableN: 20, tableSource: 'live' },
+      { eventId: 'sr:match:1', market: 'over15', odds: 1.3, kickoff: future, match: 'Alpha vs Beta', league: 'League One', country: 'England', hpos: 3, apos: 18, tableN: 20, tableSource: 'live' },
       { eventId: 'sr:match:2', market: 'home', odds: 1.1, kickoff: future },
       { eventId: 'sr:match:3', market: 'over25', odds: 1.4, kickoff: '2026-11-13T12:00:00.000Z' },
       { eventId: 'nope', market: 'over15', odds: 1.4, kickoff: future },
@@ -46,7 +46,7 @@ test('a timed-out on-demand book is not cached', async () => {
   resetBookingLimits();
   resetBookerCache();
   const legs = prepareLegs(
-    [{ eventId: 'sr:match:9', market: 'over15', odds: 1.3, kickoff: future, match: 'A vs B', league: 'League One', country: 'England', hpos: 8, apos: 12, tableN: 20, tableSource: 'live' }],
+    [{ eventId: 'sr:match:9', market: 'over15', odds: 1.3, kickoff: future, match: 'A vs B', league: 'League One', country: 'England', hpos: 3, apos: 18, tableN: 20, tableSource: 'live' }],
     now,
   );
   const request = async (method, url) => {
@@ -61,7 +61,7 @@ test('a timed-out on-demand book is not cached', async () => {
 
 test('a green light does not book the team that is lower on the table', () => {
   const histories = new Map([[1, [11, 12, 13, 14, 15].map((n) => ({ teamIsHome: true, ftHome: 2, ftAway: 0, uts: Math.floor(Date.parse(future) / 1000) - n * 86400, matchId: n }))]]);
-  const table = { hpos: 2, apos: 9, tableN: 20, tableSource: 'live', league: 'League One', country: 'England', homeId: 'sr:competitor:1', awayId: 'sr:competitor:2' };
+  const table = { hpos: 3, apos: 18, tableN: 20, tableSource: 'live', league: 'League One', country: 'England', homeId: 'sr:competitor:1', awayId: 'sr:competitor:2' };
   const stronger = prepareLegs(
     [{ eventId: 'sr:match:1', market: 'dnb-home', odds: 1.25, kickoff: future, ...table }],
     now,

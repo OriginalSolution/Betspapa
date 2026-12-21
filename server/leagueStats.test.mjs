@@ -256,9 +256,7 @@ test('DC to the stronger side is chosen when that is the league pattern and the 
     tournament: 'Ligue 2',
     country: 'France',
     kickoff: new Date(START + 51 * DAY).toISOString(),
-    hpos: 2,
-    apos: 12,
-    tableN: 18,
+    hpos: 3, apos: 16, tableN: 18,
     odds: { 'dc-1x': 1.18 },
   };
   const picked = assessMatch(event, history, pack.bankers, START + 51 * DAY);
@@ -267,7 +265,7 @@ test('DC to the stronger side is chosen when that is the league pattern and the 
   assert.match(picked.reason, /Ligue 2: DC 1X hits \d+% when stronger at home/);
 });
 
-test('top-5 v top-5 and bottom-3 v bottom-3 are left off, cups without a table are kept', () => {
+test('top-5 v top-5 and bottom-3 v bottom-3 are left off, cups without a table are dropped', () => {
   const history = ligue2History();
   const cut = START + 40 * DAY;
   const kick = new Date(cut + DAY).toISOString();
@@ -292,9 +290,9 @@ test('top-5 v top-5 and bottom-3 v bottom-3 are left off, cups without a table a
     now: cut + 2 * DAY,
   });
   const { picks, dropped } = pickFixtures(board, all, { now: cut, requireOdds: true });
-  assert.equal(dropped.length, 2);
+  assert.equal(dropped.length, 3);
   assert.ok(picks.some((row) => row.eventId === 'sr:match:3'));
-  assert.ok(picks.some((row) => row.eventId === 'sr:match:4'), 'a cup with no table is kept');
+  assert.equal(picks.some((row) => row.eventId === 'sr:match:4'), false);
   assert.equal(picks.some((row) => row.eventId === 'sr:match:1'), false);
   assert.equal(picks.some((row) => row.eventId === 'sr:match:2'), false);
 });
@@ -322,9 +320,7 @@ test('a team that does not fit the league banker is left off', () => {
       tournament: 'Ligue 2',
       country: 'France',
       kickoff: new Date(cut + DAY).toISOString(),
-      hpos: 8,
-      apos: 14,
-      tableN: 18,
+      hpos: 3, apos: 16, tableN: 18,
       odds: { 'over-15': 1.25, 'under-15': 3.1, 'btts-no': 1.4 },
     },
   ], history, { now: cut });

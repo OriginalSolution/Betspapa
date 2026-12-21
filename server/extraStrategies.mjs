@@ -6,7 +6,8 @@ import { excludedCountryReason, isExcludedCountryMatch } from '../src/lib/exclud
 import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { isCupLeague, isSenior, dropReason } from './bankerFilters.mjs';
 import { marketHit as baseMarketHit, leagueKeyOf, displayLeague, matchesBefore, oddsKeyFor } from './leagueStats.mjs';
-import { excludeTableClashes, standingsNotes, MIN_TABLE_SIZE, dcStandingsVerdict } from './standingsFilter.mjs';
+import { excludeTableClashes, standingsNotes, MIN_TABLE_SIZE, dcStandingsVerdict, standingsVerdict } from './standingsFilter.mjs';
+import { loseMarketVerdict } from './pedigreeGate.mjs';
 import { packCleanParts, slipHasStarted, MIN_SLIP_RULE } from './packSlips.mjs';
 import { priceInRange, strictInRange, rangeReason } from './oddsRange.mjs';
 import { marketBackedSide } from './lastFiveFilter.mjs';
@@ -1914,6 +1915,8 @@ export function bookNtSelection(event, tipMarket, priceOf, indexes = null) {
   };
   const dc = dcStandingsVerdict(market, event?.hpos, event?.apos, meta);
   if (dc.drop) return { ok: false, reason: dc.reason };
+  const standing = standingsVerdict(event);
+  if (standing.drop) return { ok: false, reason: standing.reason };
   const mapped = ONE_UP_FROM[market];
   let booked = market;
   let odds = priceOn(event, market, priceOf);
@@ -1927,6 +1930,8 @@ export function bookNtSelection(event, tipMarket, priceOf, indexes = null) {
   } else if (!strictInRange(booked, odds)) {
     return { ok: false, reason: rangeReason(booked, odds) };
   }
+  const lose = loseMarketVerdict({ ...event, market: booked });
+  if (lose.applies && lose.drop) return { ok: false, reason: lose.reason };
   const backed = marketBackedSide(booked);
   if (backed) {
     const teamId = backed === 'home' ? event?.homeId : event?.awayId;
@@ -2499,6 +2504,11 @@ export function pickStrategy(strategy, events, indexes, { now = 0, requireOdds =
       continue;
     }
     if (holdQualified({ ...event, market: pick.market }, pick.market)) continue;
+    const lose = loseMarketVerdict({ ...event, market: pick.market, side: pick.side });
+    if (lose.applies && lose.drop) {
+      if (keepSkipped) skipped.push({ event, reason: lose.reason });
+      continue;
+    }
     picks.push(pick);
   }
   const order = {

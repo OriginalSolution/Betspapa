@@ -195,9 +195,7 @@ test('strategies, Master slips and Code Hub enforce the ban and public payloads 
     up2: { mid: '60100', spec: '', oid: '1', price: 1.32 },
     up1: { mid: '60200', spec: '', oid: '1', price: 1.22 },
     o25: { mid: '18', spec: 'total=2.5', oid: '12', price: 1.44 },
-    hpos: 8,
-    apos: 14,
-    tableN: 18,
+    hpos: 3, apos: 16, tableN: 18,
   };
   const picked = pickLeg('classic', classic);
   assert.equal(picked.drop, LEAGUE_HOLD);
@@ -212,7 +210,7 @@ test('strategies, Master slips and Code Hub enforce the ban and public payloads 
     strategy: 'classic',
     legs: [
       { ...classic, market: 'home', grade: 'home', odds: 1.3, gradeStatus: 'open', open: true },
-      { eventId: 'sr:match:8', home: 'Arsenal', away: 'Chelsea', homeId: 'sr:competitor:8', awayId: 'sr:competitor:9', country: 'England', league: 'Premier League', market: 'home', grade: 'home', odds: 1.3, kickMs: kick, gradeStatus: 'open', open: true, hpos: 8, apos: 12, tableN: 20, tableSource: 'live' },
+      { eventId: 'sr:match:8', home: 'Arsenal', away: 'Chelsea', homeId: 'sr:competitor:8', awayId: 'sr:competitor:9', country: 'England', league: 'Premier League', market: 'home', grade: 'home', odds: 1.3, kickMs: kick, gradeStatus: 'open', open: true, hpos: 3, apos: 18, tableN: 20, tableSource: 'live' },
     ],
   }], { day: '2026-12-19', now: NOW, histories: new Map([[8, [1, 2, 3, 4, 5].map((n) => ({ teamIsHome: true, ftHome: 2, ftAway: 0, uts: Math.floor(kick / 1000) - n * 86400, matchId: 70 + n }))]]) });
   assert.equal(master.some((leg) => leg.eventId === 'sr:match:1'), false);
@@ -273,9 +271,7 @@ test('strategies, Master slips and Code Hub enforce the ban and public payloads 
     eventId: `sr:match:${80 + index}`,
     homeId: `sr:competitor:${80 + index}`,
     awayId: `sr:competitor:${180 + index}`,
-    hpos: 8,
-    apos: 12,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     tableSource: 'live',
   }));
   const slip = {

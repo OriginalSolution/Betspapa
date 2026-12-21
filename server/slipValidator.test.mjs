@@ -44,8 +44,8 @@ function futureLeg(over = {}) {
     kickMs: Date.now() + 3600_000,
     league: over.league || 'League One',
     country: over.country || 'England',
-    hpos: over.hpos ?? 8,
-    apos: over.apos ?? 12,
+    hpos: over.hpos ?? 3,
+    apos: over.apos ?? 18,
     tableN: over.tableN ?? 20,
     tableSource: over.tableSource || 'live',
     ...over,
@@ -116,9 +116,7 @@ test('a LaLiga top-5 clash and a lower-side DC are rejected', () => {
     country: 'Spain',
     market: 'dc-1x',
     odds: 1.25,
-    hpos: 10,
-    apos: 1,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     tableSource: 'season',
   });
   const result = inspectSlip([clash, dc], { kind: 'share', histories: historiesFor([clash, dc]) });

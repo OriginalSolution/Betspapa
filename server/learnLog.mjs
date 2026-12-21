@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { gradePick, matchNumber, finalScore, halfScore, voidReason } from './results.mjs';
 import { bankerNeedsTimeline, gradeBanker, timelineEvents } from './bankerGrade.mjs';
 import { tableSplitMarkdown } from './tableSplit.mjs';
+import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 
 export const LEARN_DIR = 'learn';
 const BOOKED = 'booked-legs.jsonl';
@@ -330,7 +331,7 @@ function tally(legs, keyOf) {
  */
 export function weeklyReview(rows, { today = new Date().toISOString().slice(0, 10), days = 7, minN = 8 } = {}) {
   const dayFrom = (n) => new Date(Date.parse(`${today}T00:00:00Z`) - (n - 1) * 86400000).toISOString().slice(0, 10);
-  const legs = rows.filter((row) => row.type === 'leg' && (row.outcome === 'won' || row.outcome === 'bust'));
+  const legs = rows.filter((row) => row.type === 'leg' && (row.outcome === 'won' || row.outcome === 'bust') && !isExcludedCountryMatch(row));
   const week = legs.filter((leg) => leg.day >= dayFrom(days));
   const month = legs.filter((leg) => leg.day >= dayFrom(30));
   const nerdy = (leg) => /^nerdy/.test(leg.strategy);

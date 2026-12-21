@@ -8,9 +8,7 @@ function ready(leg) {
   return {
     league: 'League One',
     country: 'England',
-    hpos: 8,
-    apos: 12,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     tableSource: 'live',
     homeId: `sr:competitor:${id}`,
     awayId: `sr:competitor:${500 + id}`,
@@ -323,16 +321,17 @@ test('betPawa reads the total line from the price and books 1UP on the listed ty
     if (url.includes('booking-number')) return { items: [{ selections: [{}] }] };
     return {};
   };
-  const over = await bookReady([{ eventId: 'sr:match:9', market: 'over15', odds: 1.25, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  const table = { hpos: 3, apos: 18, tableN: 20, tableSource: 'live', home: 'Alpha', away: 'Beta', league: 'League One', country: 'England' };
+  const over = await bookReady([{ eventId: 'sr:match:9', market: 'over15', odds: 1.25, match: 'Alpha vs Beta', ...table }], request, undefined, ['betpawa']);
   assert.equal(over.betpawa.parts[0].code, 'PAWALINE');
   assert.deepEqual(posts.at(-1), ['OVER15']);
-  const score = await bookReady([{ eventId: 'sr:match:9', market: 'home-score', odds: 1.22, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  const score = await bookReady([{ eventId: 'sr:match:9', market: 'home-score', odds: 1.22, match: 'Alpha vs Beta', ...table }], request, undefined, ['betpawa']);
   assert.deepEqual(posts.at(-1), ['SCORE']);
-  const one = await bookReady([{ eventId: 'sr:match:9', market: '1up-home', odds: 1.28, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  const one = await bookReady([{ eventId: 'sr:match:9', market: '1up-home', odds: 1.28, match: 'Alpha vs Beta', ...table }], request, undefined, ['betpawa']);
   assert.deepEqual(posts.at(-1), ['ONEUP']);
-  const two = await bookReady([{ eventId: 'sr:match:9', market: '2up-away', odds: 1.4, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  const two = await bookReady([{ eventId: 'sr:match:9', market: '2up-away', odds: 1.4, match: 'Alpha vs Beta', hpos: 18, apos: 3, tableN: 20, tableSource: 'live', home: 'Alpha', away: 'Beta', league: 'League One', country: 'England' }], request, undefined, ['betpawa']);
   assert.deepEqual(posts.at(-1), ['TWOUP']);
-  const dc = await bookReady([{ eventId: 'sr:match:9', market: 'dc1up-1x', odds: 1.22, match: 'Alpha vs Beta' }], request, undefined, ['betpawa']);
+  const dc = await bookReady([{ eventId: 'sr:match:9', market: 'dc1up-1x', odds: 1.22, match: 'Alpha vs Beta', ...table }], request, undefined, ['betpawa']);
   assert.deepEqual(posts.at(-1), ['DC1']);
   resetBookerCache();
   const named = await bookReady([{ eventId: 'sr:match:9', market: 'home', odds: 1.3, home: 'Qadsia SC', away: 'Al Sahel' }], request, undefined, ['betpawa']);
@@ -352,10 +351,11 @@ test('MSport books 1UP and 2UP on its own market ids', async () => {
     if (method === 'GET' && url.includes('msport.com')) return { data: { bettableBetSlip: [] } };
     return {};
   };
-  const one = await bookReady([{ eventId: 'sr:match:9', market: '1up-home', odds: 1.28, match: 'Alpha vs Beta' }], request, undefined, ['msport']);
+  const table = { hpos: 3, apos: 18, tableN: 20, tableSource: 'live', home: 'Alpha', away: 'Beta', league: 'League One', country: 'England' };
+  const one = await bookReady([{ eventId: 'sr:match:9', market: '1up-home', odds: 1.28, match: 'Alpha vs Beta', ...table }], request, undefined, ['msport']);
   assert.equal(one.msport.parts[0].code, 'MS1UP1');
   assert.deepEqual(sent[0], [{ eventId: 'sr:match:9', marketId: '5000002', specifier: '', outcomeId: '500000201' }]);
-  const two = await bookReady([{ eventId: 'sr:match:9', market: '2up-away', odds: 1.4, match: 'Alpha vs Beta' }], request, undefined, ['msport']);
+  const two = await bookReady([{ eventId: 'sr:match:9', market: '2up-away', odds: 1.4, match: 'Alpha vs Beta', hpos: 18, apos: 3, tableN: 20, tableSource: 'live', home: 'Alpha', away: 'Beta', league: 'League One', country: 'England' }], request, undefined, ['msport']);
   assert.deepEqual(sent.at(-1), [{ eventId: 'sr:match:9', marketId: '5000001', specifier: '', outcomeId: '500000103' }]);
 });
 

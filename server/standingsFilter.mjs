@@ -1,23 +1,23 @@
 /**
  * Standing rule for every board: no top-5 v top-5, and no bottom-3 v
- * bottom-3. A domestic league match with no usable official league table
- * is dropped, so the clash check cannot be skipped. Genuine knockout cups
- * and internationals, where no league table exists, may still pass the
- * clash check. Tables smaller than 8 (typical cup groups) are treated as
- * missing. Double chance 1X or X2 is only booked when the backed team sits
- * higher on an official league table. If the table is missing or the sides
- * are level, DC is not booked. Cup ties have no league table, so DC is not
- * booked there. A table reconstructed from match history is not used for DC.
- * `free: true` does not skip this check.
+ * bottom-3. Every match needs an official league table of at least 8 teams
+ * and at least one pedigree top team. Cups, internationals, and missing
+ * tables do not bypass that gate. Tables smaller than 8 (typical cup
+ * groups) are treated as missing. Double chance 1X or X2 is only booked
+ * when the backed team sits higher on an official league table. If the
+ * table is missing or the sides are level, DC is not booked. Cup ties have
+ * no league table, so DC is not booked there. A table reconstructed from
+ * match history is not used for DC. `free: true` does not skip this check.
  */
 import { canon, isCupLeague, tableClash } from './bankerFilters.mjs';
 import { isDc12 } from './dc12.mjs';
 import { backedSide, sideAllowed, strongerSide } from './strongerSide.mjs';
 import { excludedCountryReason, storedKickMs } from '../src/lib/excludedCountry.mjs';
+import { loseMarketVerdict, pedigreeGameVerdict, PEDIGREE_RULE } from './pedigreeGate.mjs';
 
 export const MIN_TABLE_SIZE = 8;
 export const STANDING_RULE =
-  'Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. A domestic league match with no official league table is left off. A genuine knockout cup or international with no league table may still pass the clash check. Double chance 1X or X2 is only booked when the backed team sits higher on an official league table; if there is no table, DC is not booked. Cup ties have no league table, so DC is not booked. A reconstructed history table is not used for DC. Double chance 12 is never booked. Team to score, team 2+, draw no bet, and double chance 1X or X2 need an official league table of at least 8 teams and back the higher-placed side. A missing table drops the leg. Indonesian leagues, Israeli leagues, and Greece are never booked.';
+  `Standing rule: no bottom-3 versus bottom-3, and no top-5 versus top-5. ${PEDIGREE_RULE} Double chance 1X or X2 is only booked when the backed team sits higher on an official league table; if there is no table, DC is not booked. Cup ties have no league table, so DC is not booked. A reconstructed history table is not used for DC. Double chance 12 is never booked. Team to score, team 2+, draw no bet, and double chance 1X or X2 need an official league table of at least 8 teams and back the higher-placed side. A missing table drops the leg. Indonesian leagues, Israeli leagues, and Greece are never booked.`;
 
 /** Senior top flights where a missing table must not silently pass the clash check. */
 const TOP_LEAGUE_RE =
@@ -362,6 +362,8 @@ export function knownStandingBreach(leg, catalogue) {
     const side = sideAllowed(market, judged.hpos, judged.apos);
     if (!side.keep) return side.reason;
   }
+  const lose = loseMarketVerdict({ ...judged, market: market || judged.market || judged.grade });
+  if (lose.applies && lose.drop) return lose.reason;
   return '';
 }
 
@@ -373,15 +375,19 @@ export function knownStandingBreach(leg, catalogue) {
  * not keep a domestic match.
  */
 export function standingsVerdict(event, _options = {}) {
-  const league = leagueName(event);
   if (!hasLeagueTable(event)) {
-    if (event?.cup === true || isTablelessCompetition(league, event?.country)) {
-      return { drop: false, missing: true, reason: 'cup or international has no league table' };
-    }
     return { drop: true, missing: true, reason: 'no official league table' };
   }
   const reason = tableClash(event.hpos, event.apos, event.tableN);
-  return { drop: Boolean(reason), missing: false, reason };
+  if (reason) return { drop: true, missing: false, reason };
+  const pedigree = pedigreeGameVerdict(event);
+  if (pedigree.drop) return pedigree;
+  const market = event?.market || event?.grade || '';
+  if (market) {
+    const lose = loseMarketVerdict(event);
+    if (lose.applies && lose.drop) return { drop: true, missing: false, reason: lose.reason };
+  }
+  return { drop: false, missing: false, reason: '' };
 }
 
 /** Drop clash fixtures and domestic matches with no official league table. */
@@ -425,7 +431,7 @@ export function standingsNotes(result, label = 'fixtures') {
   const dropped = result?.dropped || [];
   const missing = result?.missing || [];
   if (dropped.length) {
-    notes.push(`${dropped.length} ${label} were left off because both sides are in the top 5 or both are in the bottom 3, the official league table was missing, or double chance did not back the higher side.`);
+    notes.push(`${dropped.length} ${label} were left off because both sides are in the top 5 or both are in the bottom 3, the official league table was missing, the match had no pedigree top team, a lose market did not back a top team against a bottom team, or double chance did not back the higher side.`);
     for (const row of dropped.slice(0, 8)) {
       const event = row.event || {};
       const table = event.tableN ? ` (table ${event.hpos}–${event.apos} of ${event.tableN})` : '';
@@ -502,6 +508,11 @@ export function applyStandingRule(legs, catalogue = []) {
         dropped.push({ event: leg, reason: side.reason });
         continue;
       }
+    }
+    const lose = loseMarketVerdict({ ...leg, market: market || leg.market || leg.grade });
+    if (lose.applies && lose.drop) {
+      dropped.push({ event: leg, reason: lose.reason });
+      continue;
     }
     kept.push(leg);
   }

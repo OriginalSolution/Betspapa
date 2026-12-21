@@ -61,7 +61,7 @@ test('S53 drops a 1UP leg when last-5 form cannot be verified', () => {
   const event = {
     eventId: 'sr:match:42', home: 'CO Medenine', away: 'Stade Gabesien', homeId: 'sr:competitor:1', awayId: 'sr:competitor:2',
     tournament: 'Ligue 2', country: 'Tunisia', kickoff: '2026-12-16T15:00:00.000Z', kickMs: Date.parse('2026-12-16T15:00:00.000Z'),
-    hpos: 8, apos: 4, tableN: 16, tableSource: 'live',
+    hpos: 14, apos: 3, tableN: 16, tableSource: 'live',
     odds: { '1up-home': 1.4, '1up-away': 1.22, 'dc1up-1x': 1.28, 'dc1up-x2': 1.24 },
   };
   const picked = pickStrategy('oneup', [event], buildIndexes([]), { now: Date.parse('2026-12-16T10:00:00.000Z'), requireOdds: true, priceOf: extraPriceOf });
@@ -78,7 +78,7 @@ test('S53 books one 1UP leg under 1.31 and prefers the win over double chance', 
   const event = {
     eventId: 'sr:match:42', home: 'CO Medenine', away: 'Stade Gabesien', homeId: 'sr:competitor:1', awayId: 'sr:competitor:2',
     tournament: 'Ligue 2', country: 'Tunisia', kickoff: '2026-12-16T15:00:00.000Z', kickMs,
-    hpos: 8, apos: 4, tableN: 16, tableSource: 'live',
+    hpos: 14, apos: 3, tableN: 16, tableSource: 'live',
     odds: { '1up-home': 1.4, '1up-away': 1.22, 'dc1up-1x': 1.28, 'dc1up-x2': 1.24 },
   };
   const indexes = buildIndexes([...formWins('sr:competitor:1', kickMs, 100), ...formWins('sr:competitor:2', kickMs, 200)]);

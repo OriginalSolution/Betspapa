@@ -61,8 +61,12 @@ test('books every 80% line with a price, one master leg per match, and skips SRL
       homeId: 'sr:competitor:1',
       awayId: 'sr:competitor:2',
       kickoff: '2026-11-13T18:00:00.000Z',
-      tournament: 'Nations League',
-      country: 'International',
+      tournament: 'Premier League',
+      country: 'England',
+      hpos: 3,
+      apos: 18,
+      tableN: 20,
+      tableSource: 'live',
       odds: { home: 1.35, 'over-15': 1.25, 'over-25': 1.05, 'btts-yes': 1.4, 'corners-over-85': 1.73, 'cards-over-35': 1.4 },
     },
     {
@@ -170,13 +174,9 @@ test('both teams have to support the outcome, and a one-sided 10/10 is not booke
     kickoff: '2026-11-13T18:00:00.000Z',
     tournament: 'Ghana Premier League',
     country: 'Ghana',
-    hpos: 8,
-    apos: 12,
-    tableN: 18,
+    hpos: 3, apos: 16, tableN: 18,
     tableSource: 'live',
-    hpos: 8,
-    apos: 12,
-    tableN: 18,
+    hpos: 3, apos: 16, tableN: 18,
     tableSource: 'live',
     odds: { 'over-15': 1.25, 'over-25': 1.4 },
   };
@@ -237,9 +237,7 @@ test('a league with rare overs blocks a short price without an owner table', () 
     kickoff: '2026-11-13T18:00:00.000Z',
     tournament: 'Ghana Premier League',
     country: 'Ghana',
-    hpos: 8,
-    apos: 12,
-    tableN: 18,
+    hpos: 3, apos: 16, tableN: 18,
     tableSource: 'live',
     odds: { 'over-25': 1.4 },
   };
@@ -274,7 +272,7 @@ test('team score lines back the higher-placed side and are dropped without a tab
     kickoff: '2026-11-13T18:00:00.000Z',
     odds: { 'home-over-05': 1.22, 'away-over-05': 1.22, 'over-15': 1.25 },
   };
-  const weakerHome = buildOccurrenceBoard([{ ...base, eventId: 'sr:match:20', tournament: 'League One', hpos: 8, apos: 2, tableN: 20, tableSource: 'live' }], histories, now);
+  const weakerHome = buildOccurrenceBoard([{ ...base, eventId: 'sr:match:20', tournament: 'League One', hpos: 18, apos: 3, tableN: 20, tableSource: 'live' }], histories, now);
   const markets = weakerHome.legs.filter((leg) => leg.eventId === 'sr:match:20').map((leg) => leg.market);
   assert.equal(markets.includes('away-score'), true);
   assert.equal(markets.includes('home-score'), false);
@@ -307,9 +305,7 @@ test('double chance 12 is replaced by the next qualifying tip for that match', (
     kickoff: '2026-11-13T18:00:00.000Z',
     tournament: 'League One',
     country: 'England',
-    hpos: 8,
-    apos: 12,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     tableSource: 'live',
     odds: { 'dc-12': 1.22, 'over-15': 1.25 },
   };
@@ -339,6 +335,10 @@ test('the standing rule drops top-5 v top-5 and bottom-3 v bottom-3, and drops a
     awayId: 'sr:competitor:2',
     kickoff: '2026-11-13T18:00:00.000Z',
     tournament: 'Premier League',
+    hpos: 3,
+    apos: 18,
+    tableN: 20,
+    tableSource: 'live',
     odds: { 'over-15': 1.25 },
   };
   const top = buildOccurrenceBoard([{ ...base, eventId: 'sr:match:30', hpos: 1, apos: 4, tableN: 20 }], histories, now);
@@ -349,12 +349,12 @@ test('the standing rule drops top-5 v top-5 and bottom-3 v bottom-3, and drops a
   assert.equal(bottom.legs.some((leg) => leg.eventId === 'sr:match:31'), false);
   assert.match(bottom.notes.join('\n'), /bottom-3 v bottom-3/);
 
-  const noTable = buildOccurrenceBoard([{ ...base, eventId: 'sr:match:32' }], histories, now);
+  const noTable = buildOccurrenceBoard([{ ...base, eventId: 'sr:match:32', hpos: null, apos: null, tableN: 0, tableSource: '' }], histories, now);
   assert.equal(noTable.legs.some((leg) => leg.eventId === 'sr:match:32'), false);
   assert.match(noTable.notes.join('\n'), /no official league table/);
-  const lower = buildOccurrenceBoard([{ ...base, eventId: 'sr:match:33', tournament: 'League One' }], histories, now);
+  const lower = buildOccurrenceBoard([{ ...base, eventId: 'sr:match:33', tournament: 'League One', hpos: null, apos: null, tableN: 0, tableSource: '' }], histories, now);
   assert.equal(lower.legs.some((leg) => leg.eventId === 'sr:match:33' && leg.market === 'over15'), false);
-  const cup = buildOccurrenceBoard([{ ...base, eventId: 'sr:match:34', tournament: 'FA Cup' }], histories, now);
-  assert.equal(cup.legs.some((leg) => leg.eventId === 'sr:match:34' && leg.market === 'over15'), true);
+  const cup = buildOccurrenceBoard([{ ...base, eventId: 'sr:match:34', tournament: 'FA Cup', hpos: null, apos: null, tableN: 0, tableSource: '' }], histories, now);
+  assert.equal(cup.legs.some((leg) => leg.eventId === 'sr:match:34' && leg.market === 'over15'), false);
 });
 

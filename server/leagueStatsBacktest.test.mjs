@@ -24,6 +24,10 @@ function row({ id, day, hs, as, tournament = 'Ligue 2', country = 'France', home
     ftAway: as,
     tournament,
     country,
+    hpos: 3,
+    apos: 16,
+    tableN: 18,
+    tableSource: 'live',
   };
 }
 

@@ -36,9 +36,7 @@ function fixture(id, home, away, odds, extra = {}) {
     kickoff: new Date(KICK).toISOString(),
     kickMs: KICK,
     odds,
-    hpos: 6,
-    apos: 12,
-    tableN: 18,
+    hpos: 3, apos: 16, tableN: 18,
     tableSource: 'live',
     ...extra,
   };

@@ -29,6 +29,10 @@ function rawLeg(i, extra = {}) {
     evidence_a: 'scores in 9 of 10',
     evidence_b: 'concedes in 8 of 10',
     comparables: true,
+    hpos: 3,
+    apos: 18,
+    tableN: 20,
+    tableSource: 'live',
     ...extra,
   };
 }

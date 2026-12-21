@@ -47,9 +47,7 @@ function sureFixture(id, home, away, odds, extra = {}) {
     kickoff: new Date(KICK).toISOString(),
     kickMs: KICK,
     odds,
-    hpos: 6,
-    apos: 12,
-    tableN: 18,
+    hpos: 3, apos: 16, tableN: 18,
     tableSource: 'live',
     ...extra,
   };
@@ -138,9 +136,7 @@ test('Venue Goals rejects over15 at 1.33 and keeps over15 at 1.28', () => {
     away: 'Away FC',
     tournament: 'Test League',
     country: 'Testland',
-    hpos: 8,
-    apos: 14,
-    tableN: 18,
+    hpos: 3, apos: 16, tableN: 18,
   };
   const profile = {
     avgGp: 10,
@@ -165,8 +161,8 @@ test('NerdyTips and Master reject btts-no at 1.67 and out-of-range pool legs', (
     strategy: 'nerdytips',
     code: 'NTCODE',
     legs: [
-      { eventId: 'sr:match:1', market: 'btts-no', odds: 1.67, kickMs: Date.UTC(2026, 11, 20, 15, 0), open: true, home: 'A', away: 'B', league: 'League One', country: 'England', hpos: 8, apos: 12, tableN: 20, tableSource: 'live' },
-      { eventId: 'sr:match:2', market: 'over15', odds: 1.25, kickMs: Date.UTC(2026, 11, 20, 16, 0), open: true, home: 'C', away: 'D', league: 'League One', country: 'England', hpos: 8, apos: 12, tableN: 20, tableSource: 'live' },
+      { eventId: 'sr:match:1', market: 'btts-no', odds: 1.67, kickMs: Date.UTC(2026, 11, 20, 15, 0), open: true, home: 'A', away: 'B', league: 'League One', country: 'England', hpos: 3, apos: 18, tableN: 20, tableSource: 'live' },
+      { eventId: 'sr:match:2', market: 'over15', odds: 1.25, kickMs: Date.UTC(2026, 11, 20, 16, 0), open: true, home: 'C', away: 'D', league: 'League One', country: 'England', hpos: 3, apos: 18, tableN: 20, tableSource: 'live' },
     ],
   }], { day: '2026-12-20', now });
   assert.deepEqual(pool.map((leg) => leg.eventId), ['sr:match:2']);
@@ -212,9 +208,7 @@ test('Primera División RFEF Under 3.5 in Spain is blocked at selection and on r
     country: 'Spain',
     kickoff: new Date(KICK).toISOString(),
     kickMs: KICK,
-    hpos: 8,
-    apos: 12,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     odds: { 'under-35': 1.22, '1up-home': 1.22 },
   }];
   const tips = new Map([[board[0].eventId, { market: 'under35', tip: 'under35', confidence: 9, league: 'Primera División RFEF - Group 1' }]]);
@@ -237,8 +231,8 @@ test('side markets with a missing league table are dropped', () => {
   }
   const ruled = applyStandingRule([
     { eventId: 'sr:match:4', market: 'dnb-home', odds: 1.22, home: 'Home', away: 'Away', league: 'League One' },
-    { eventId: 'sr:match:5', market: 'home-score', odds: 1.22, home: 'Home', away: 'Away', league: 'League One', hpos: 4, apos: 12, tableN: 20, tableSource: 'live' },
-    { eventId: 'sr:match:6', market: 'away-score', odds: 1.22, home: 'Home', away: 'Away', league: 'League One', hpos: 4, apos: 12, tableN: 20, tableSource: 'live' },
+    { eventId: 'sr:match:5', market: 'home-score', odds: 1.22, home: 'Home', away: 'Away', league: 'League One', hpos: 3, apos: 18, tableN: 20, tableSource: 'live' },
+    { eventId: 'sr:match:6', market: 'away-score', odds: 1.22, home: 'Home', away: 'Away', league: 'League One', hpos: 3, apos: 18, tableN: 20, tableSource: 'live' },
   ]);
   assert.deepEqual(ruled.events.map((leg) => leg.market), ['home-score']);
 });

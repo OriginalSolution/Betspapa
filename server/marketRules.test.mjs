@@ -49,8 +49,12 @@ function event(id, odds) {
     homeId: 'sr:competitor:1',
     awayId: 'sr:competitor:2',
     kickoff: '2026-11-13T18:00:00.000Z',
-    tournament: 'Friendly',
-    country: 'International',
+    tournament: 'Premier League',
+    country: 'England',
+    hpos: 3,
+    apos: 18,
+    tableN: 20,
+    tableSource: 'live',
     odds,
   };
 }

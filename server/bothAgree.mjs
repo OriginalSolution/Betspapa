@@ -10,6 +10,8 @@ import { attachTableSides } from './tableSides.mjs';
 import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { holdQualified } from './leagueBlacklist.mjs';
 import { excludeTableClashes, logStandingsMisses, standingsNotes } from './standingsFilter.mjs';
+import { loseMarketVerdict } from './pedigreeGate.mjs';
+import { agreeEngineMarket } from './strongerSide.mjs';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -128,6 +130,9 @@ export function buildAgreeBoard(events, sides, now = Date.now()) {
     const row = agreeFixture(event, sides.get(competitorUid(event.homeId)), sides.get(competitorUid(event.awayId)));
     if (!row) continue;
     const market = row.market?.id || row.market?.market || 'agree';
+    const engineMarket = agreeEngineMarket(row.market?.id, row.market?.side) || market;
+    const lose = loseMarketVerdict({ ...event, market: engineMarket, side: row.market?.side });
+    if (lose.applies && lose.drop) continue;
     if (holdQualified({ ...event, market }, market)) continue;
     fixtures.push(row);
   }

@@ -23,9 +23,7 @@ function event(patch = {}) {
     home: 'Arsenal',
     away: 'Chelsea',
     tournament: 'Premier League',
-    hpos: 8,
-    apos: 14,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     ...patch,
   };
 }
@@ -51,10 +49,10 @@ test('top-5 v top-5 and bottom-3 v bottom-3 are dropped; a missing domestic tabl
   assert.equal(ghana.drop, true);
   assert.equal(ghana.missing, true);
   const cup = standingsVerdict(event({ tournament: 'FA Cup', hpos: null, apos: null, tableN: 0 }));
-  assert.equal(cup.drop, false);
+  assert.equal(cup.drop, true);
   assert.equal(cup.missing, true);
   const world = standingsVerdict(event({ tournament: 'FIFA World Cup', country: 'International', hpos: null, apos: null, tableN: 0 }));
-  assert.equal(world.drop, false);
+  assert.equal(world.drop, true);
   assert.equal(standingsVerdict(event({ tournament: 'League One', hpos: null, apos: null, tableN: 0, free: true }), { freeMissing: true }).drop, true);
   assert.equal(isTopLeague('Ghana Premier League', 'Ghana'), false);
   assert.equal(isTopLeague('Premier League', 'England'), true);
@@ -87,7 +85,7 @@ test('lower leagues are second tier and below, including when they have a table'
     'Cyprus 1st Division', 'Division Profesional', '',
   ];
   for (const league of marked) {
-    assert.equal(isLowerLeagueException({ league, hpos: 3, apos: 8, tableN: 24, tableSource: 'live' }), true, league);
+    assert.equal(isLowerLeagueException({ league, hpos: 3, apos: 22, tableN: 24, tableSource: 'live' }), true, league);
   }
   for (const league of unmarked) {
     assert.equal(isLowerLeagueException({ league, country: 'England' }), false, league || '(blank)');
@@ -97,7 +95,7 @@ test('lower leagues are second tier and below, including when they have a table'
 
 test('a cup group table is not treated as a league table, but a 20-team table still applies', () => {
   const group = standingsVerdict(event({ tournament: 'FA Cup', hpos: 1, apos: 1, tableN: 4 }));
-  assert.equal(group.drop, false);
+  assert.equal(group.drop, true);
   assert.equal(group.missing, true);
   const leagueCup = standingsVerdict(event({ tournament: 'FA Cup', hpos: 1, apos: 2, tableN: 20 }));
   assert.equal(leagueCup.drop, true);
@@ -108,7 +106,7 @@ test('excludeTableClashes drops only clash fixtures and notes coverage', () => {
   const events = [
     event({ eventId: 'sr:match:1', hpos: 2, apos: 3, tableN: 20 }),
     event({ eventId: 'sr:match:2', home: 'Burnley', away: 'Sheffield United', hpos: 18, apos: 20, tableN: 20 }),
-    event({ eventId: 'sr:match:3', home: 'Everton', away: 'Fulham', hpos: 8, apos: 14, tableN: 20 }),
+    event({ eventId: 'sr:match:3', home: 'Everton', away: 'Fulham', hpos: 3, apos: 18, tableN: 20 }),
     event({ eventId: 'sr:match:4', home: 'Reserve', away: 'Town', hpos: null, apos: null, tableN: 0, tournament: 'League One' }),
   ];
   const result = excludeTableClashes(events);
@@ -148,7 +146,7 @@ test('every strategy lists the standing rule, and a cup with a league table is d
     capable: true,
     busy: false,
   };
-  assert.equal(pickLeg('classic', candidate).label, 'Home 2UP');
+  assert.equal(pickLeg('classic', candidate).drop, 'no official league table');
   assert.equal(pickLeg('classic', { ...candidate, hpos: 1, apos: 2, tableN: 20 }).drop, 'top-5 v top-5');
 });
 
@@ -183,14 +181,14 @@ test('DC 1X and X2 only back the side that sits higher on the table', () => {
   assert.equal(dcStandingsVerdict('dc-1x', null, null).drop, true);
   assert.equal(dcStandingsVerdict('dc-x2', 5, 5).drop, true);
   assert.equal(dcStandingsVerdict('home', 10, 3).drop, false);
-  const catalogue = [event({ eventId: 'sr:match:9', hpos: 12, apos: 4, tableN: 20, tournament: 'League One' })];
+  const catalogue = [event({ eventId: 'sr:match:9', hpos: 18, apos: 3, tableN: 20, tournament: 'League One' })];
   const result = applyStandingRule([
     { eventId: '9', market: 'dc-1x', odds: 1.22, home: 'Low FC', away: 'High FC' },
     { eventId: 'sr:match:9', market: 'dc-x2', odds: 1.22, home: 'Low FC', away: 'High FC' },
-    { eventId: 'sr:match:9', market: 'home', odds: 1.3, home: 'Low FC', away: 'High FC' },
+    { eventId: 'sr:match:9', market: 'away', odds: 1.3, home: 'Low FC', away: 'High FC' },
   ], catalogue);
-  assert.equal(result.events.map((leg) => leg.market).join(','), 'dc-x2,home');
-  assert.equal(result.dropped.some((row) => /DC 1X/.test(row.reason)), true);
+  assert.equal(result.events.map((leg) => leg.market).join(','), 'dc-x2,away');
+  assert.equal(result.dropped.some((row) => row.event.market === 'dc-1x'), true);
 });
 
 test('DC is not booked on a cup tie, even when a table places the backed side higher', () => {
@@ -199,7 +197,7 @@ test('DC is not booked on a cup tie, even when a table places the backed side hi
   assert.equal(dcStandingsVerdict('dc-1x', 2, 8, { league: 'DBU Pokalen' }).drop, true);
   assert.equal(dcStandingsVerdict('dc-1x', 2, 8, { league: 'K-League 1' }).drop, false);
   const result = applyStandingRule([
-    { eventId: 'sr:match:1', market: 'dc-x2', odds: 1.22, home: 'Rayo', away: 'Mallorca', league: 'Copa del Rey', hpos: 14, apos: 3, tableN: 20 },
+    { eventId: 'sr:match:1', market: 'dc-x2', odds: 1.22, home: 'Rayo', away: 'Mallorca', league: 'Copa del Rey', hpos: 3, apos: 18, tableN: 20 },
     { eventId: 'sr:match:2', label: 'DC 1X', odds: 1.28, home: 'Copenhagen', away: 'Midtjylland', league: 'DBU Pokalen' },
     { eventId: 'sr:match:3', market: 'dc-1x', odds: 1.22, home: 'Daegu FC', away: 'Hwaseong FC', league: 'K-League 1', hpos: 2, apos: 10, tableN: 12, tableSource: 'reconstructed' },
     { eventId: 'sr:match:4', market: 'dc-1x', odds: 1.22, home: 'Home FC', away: 'Away FC', league: 'K-League 1', hpos: 2, apos: 10, tableN: 12, tableSource: 'live' },
@@ -217,9 +215,7 @@ test('a reconstructed table in a top league is treated as missing, so a LaLiga c
     away: 'Atletico Madrid',
     tournament: 'LaLiga',
     country: 'Spain',
-    hpos: 9,
-    apos: 4,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     tableSource: 'reconstructed',
   };
   const verdict = standingsVerdict(barca);

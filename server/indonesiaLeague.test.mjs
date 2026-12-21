@@ -63,7 +63,7 @@ test('Indonesian leagues match on country, competition text, and known names, an
 });
 
 test('the standing guard, NerdyTips, Sure, Table Pedigree, Ultimate, and Master slips drop Indonesian leagues', () => {
-  const indo = row({ hpos: 8, apos: 14, tableN: 18, tableSource: 'live' });
+  const indo = row({ hpos: 3, apos: 16, tableN: 18, tableSource: 'live' });
   const romania = row({
     eventId: 'sr:match:2',
     country: 'Romania',
@@ -71,9 +71,7 @@ test('the standing guard, NerdyTips, Sure, Table Pedigree, Ultimate, and Master 
     league: 'Liga 1',
     home: 'FCSB',
     away: 'CFR Cluj',
-    hpos: 8,
-    apos: 14,
-    tableN: 18,
+    hpos: 3, apos: 16, tableN: 18,
     tableSource: 'live',
   });
   const standing = applyStandingRule([
@@ -86,9 +84,9 @@ test('the standing guard, NerdyTips, Sure, Table Pedigree, Ultimate, and Master 
   const filtered = filterCodesLegs([
     { ...indo, market: 'over15', odds: 1.25 },
     { ...romania, market: 'over15', odds: 1.25 },
-    { eventId: 'sr:match:3', market: 'dc-12', odds: 1.22, home: 'Arsenal', away: 'Chelsea', country: 'England', tournament: 'Premier League', hpos: 2, apos: 8, tableN: 20, tableSource: 'live' },
-    { eventId: 'sr:match:4', market: 'home-score', odds: 1.22, home: 'Low', away: 'High', country: 'England', tournament: 'League One', hpos: 12, apos: 3, tableN: 20, tableSource: 'live' },
-    { eventId: 'sr:match:5', market: 'home-score', odds: 1.22, home: 'High', away: 'Low', homeId: 'sr:competitor:5', awayId: 'sr:competitor:15', country: 'England', tournament: 'League One', hpos: 3, apos: 12, tableN: 20, tableSource: 'live' },
+    { eventId: 'sr:match:3', market: 'dc-12', odds: 1.22, home: 'Arsenal', away: 'Chelsea', country: 'England', tournament: 'Premier League', hpos: 3, apos: 18, tableN: 20, tableSource: 'live' },
+    { eventId: 'sr:match:4', market: 'home-score', odds: 1.22, home: 'Low', away: 'High', country: 'England', tournament: 'League One', hpos: 18, apos: 3, tableN: 20, tableSource: 'live' },
+    { eventId: 'sr:match:5', market: 'home-score', odds: 1.22, home: 'High', away: 'Low', homeId: 'sr:competitor:5', awayId: 'sr:competitor:15', country: 'England', tournament: 'League One', hpos: 3, apos: 18, tableN: 20, tableSource: 'live' },
   ], { histories: new Map([[5, [1, 2, 3, 4, 5].map((n) => ({ teamIsHome: true, ftHome: 2, ftAway: 0, uts: 1_700_000_000 - n * 86400, matchId: 50 + n }))]]) });
   assert.deepEqual(filtered.legs.map((leg) => leg.eventId), ['sr:match:2', 'sr:match:5']);
   assert.ok(filtered.standingDropped.some((item) => item.reason === 'Indonesia'));
@@ -113,7 +111,7 @@ test('the standing guard, NerdyTips, Sure, Table Pedigree, Ultimate, and Master 
     strategy: 'classic',
     code: 'MASTER1',
     legs: [
-      { eventId: 'sr:match:2', market: 'over15', home: 'FCSB', away: 'CFR Cluj', odds: 1.25, kickMs, open: true, gradeStatus: 'open', country: 'Romania', league: 'Liga 1', hpos: 8, apos: 12, tableN: 18, tableSource: 'live' },
+      { eventId: 'sr:match:2', market: 'over15', home: 'FCSB', away: 'CFR Cluj', odds: 1.25, kickMs, open: true, gradeStatus: 'open', country: 'Romania', league: 'Liga 1', hpos: 3, apos: 16, tableN: 18, tableSource: 'live' },
       { eventId: 'sr:match:9', market: 'over15', home: 'Persija', away: 'Persib', odds: 1.25, kickMs, open: true, gradeStatus: 'open', country: 'Indonesia', league: 'Liga 1' },
     ],
   }], { day: '2026-12-18', now: Date.UTC(2026, 11, 18, 12) });
@@ -196,7 +194,7 @@ test('Sure team-to-score follows the higher side, lean SHORT codes stay short, a
     ...extra,
   });
   const board = [
-    fixture(11, 1, 2, { 'home-over-05': 1.25 }, { hpos: 10, apos: 2, tableN: 18, tableSource: 'live' }),
+    fixture(11, 1, 2, { 'home-over-05': 1.25 }, { hpos: 16, apos: 3, tableN: 18, tableSource: 'live' }),
     fixture(12, 3, 4, { 'home-over-05': 1.24 }),
     fixture(13, 5, 6, { 'home-over-05': 1.26 }),
   ];
@@ -205,9 +203,9 @@ test('Sure team-to-score follows the higher side, lean SHORT codes stay short, a
   assert.match(out.skip || '', /higher on the table/);
 
   const leader = pickSure(
-    fixture(21, 1, 2, { 'home-over-05': 1.25 }, { hpos: 2, apos: 10, tableN: 18, tableSource: 'live', country: 'Testland', tournament: 'Test League' }),
+    fixture(21, 1, 2, { 'home-over-05': 1.25 }, { hpos: 3, apos: 16, tableN: 18, tableSource: 'live', country: 'Testland', tournament: 'Test League' }),
     { indexes, prices: leaguePrices([
-      fixture(21, 1, 2, { 'home-over-05': 1.25 }, { hpos: 2, apos: 10, tableN: 18 }),
+      fixture(21, 1, 2, { 'home-over-05': 1.25 }, { hpos: 3, apos: 16, tableN: 18 }),
       fixture(22, 3, 4, { 'home-over-05': 1.24 }),
       fixture(23, 5, 6, { 'home-over-05': 1.26 }),
     ]), busy: false, now: kick - 3600000 },

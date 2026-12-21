@@ -17,8 +17,10 @@
  *   Spanish Tercera, regional tiers). Israeli leagues and Greece are a standing exclusion. Top-5 v top-5 and bottom-3 v bottom-3 are dropped.
  */
 import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
+import { standingsVerdict } from './standingsFilter.mjs';
+import { loseMarketVerdict } from './pedigreeGate.mjs';
 import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
-import { isSenior, tableClash } from './bankerFilters.mjs';
+import { isSenior } from './bankerFilters.mjs';
 import { strongerSide } from './strongerSide.mjs';
 import { leagueKeyOf, displayLeague } from './leagueStats.mjs';
 import { extraPriceOf, extraMarketLabel, uidKey, pairKey, attachTables } from './extraStrategies.mjs';
@@ -282,8 +284,8 @@ export function pickSure(event, ctx) {
   const filtered = sureFilterReason(event);
   if (filtered) return { skip: filtered };
   if (ctx.busy && !knownLeague(event.country, event.tournament || event.league)) return { skip: 'busy day: not a known or capable league' };
-  const clash = tableClash(event.hpos, event.apos, event.tableN);
-  if (clash) return { skip: clash };
+  const standing = standingsVerdict(event);
+  if (standing.drop) return { skip: standing.reason };
   const home = teamGames(ctx.indexes, event.homeId, kick);
   const away = teamGames(ctx.indexes, event.awayId, kick);
   if (home.length < SURE_TEAM_MIN_N || away.length < SURE_TEAM_MIN_N) return { skip: `fewer than ${SURE_TEAM_MIN_N} finished games for a team` };
@@ -309,6 +311,8 @@ export function pickSure(event, ctx) {
       const theirs = market === '2up-home' ? event.apos : event.hpos;
       if (!(Number(mine) > 0 && Number(theirs) > 0 && Number(mine) < Number(theirs))) { miss('win needs the side higher on the table'); continue; }
     }
+    const lose = loseMarketVerdict({ ...event, market });
+    if (lose.applies && lose.drop) { miss(lose.reason); continue; }
     const fit = leagueFit(event, market, price, ctx.prices);
     if (!fit.fit) { miss(fit.why); continue; }
     const est = sureEstimate(market, home, away, h2h, names);

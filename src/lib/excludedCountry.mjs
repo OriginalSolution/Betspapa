@@ -13,7 +13,7 @@
  * competitions, and Greek clubs. Cyprus clubs that share a name stem stay.
  */
 
-const PLACE_PHRASES = ['vietnam', 'viet nam', 'vietnamese', 'v league', 'vleague'];
+const PLACE_PHRASES = ['vietnam', 'viet nam', 'vietnamese', 'v league', 'vleague', 'vnm'];
 
 const TEAM_PHRASES = [
   'vietnam',
@@ -105,7 +105,9 @@ const GREECE_KNOWN = [
   'super league greece',
   'greek super league',
   'super league greece 2',
+  'super league 1',
   'super league 2',
+  'stoiximan super league',
   'gamma ethniki',
   'greek cup',
   'kypello elladas',
@@ -231,9 +233,18 @@ function phrasesHit(texts, phrases) {
 }
 
 /** True when the row is a Vietnam national side, club, league, or category. */
+function vietnamLeagueHit(folded) {
+  if (!folded) return false;
+  if (hasPhrase(folded, 'v league') || hasPhrase(folded, 'vleague')) return true;
+  // V.League1 / V-League1 / VLeague1 fold to "v league1" or "vleague1".
+  return /\bv ?league ?[12]\b/.test(folded) || /\bvleague[12]\b/.test(folded);
+}
+
+/** True when the row is a Vietnam national side, club, league, or category. */
 export function isVietnamMatch(input) {
   const { places, teams } = blobs(input);
-  return phrasesHit(places, PLACE_PHRASES) || phrasesHit(teams, TEAM_PHRASES);
+  if (phrasesHit(places, PLACE_PHRASES) || phrasesHit(teams, TEAM_PHRASES)) return true;
+  return places.some((text) => vietnamLeagueHit(foldExcluded(text)));
 }
 
 function countryAndCompetition(input) {

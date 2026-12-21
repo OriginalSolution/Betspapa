@@ -234,7 +234,7 @@ export function slotKey(strategy, slot, id) {
 }
 
 export function rulesFor(id) {
-  const pool = 'Favourite on AH −1 at 2.00 or under. Skip a favourite under 1.30 on 1X2, an away favourite without 3 wins in its last 5 away games, top-5 v top-5, bottom-3 v bottom-3, a domestic league match with no official league table (a cup or international with no table may still pass the clash check), and youth, reserve, women and SRL.';
+  const pool = 'Favourite on AH −1 at 2.00 or under. Skip a favourite under 1.30 on 1X2, an away favourite without 3 wins in its last 5 away games, top-5 v top-5, bottom-3 v bottom-3, a match with no official league table of at least 8 teams, a mid-table clash with no pedigree top team, a lose market that does not back a top team against a bottom team, and youth, reserve, women and SRL.';
   const floor = 'Every leg is 1.20 or more. No padding. A match sits on at most this strategy’s week code and one of its dailies.';
   if (id === 'classic') {
     return [pool, 'AH −1 under 1.80: favourite 2UP. AH −1 from 1.80 to 2.00: favourite 1UP, or drop the game if 1UP is not offered.', 'Every leg sits in the published odds table, and 1UP or 2UP is at most 1.45. Packed into slips of at least 5 and at most 50 tips, lowest AH −1 first. SportyBet accepts up to 50 legs on one code.', MIN_SLIP_RULE, LAST_FIVE_RULE, floor];

@@ -15,7 +15,7 @@ const NAMES = ['Alpha', 'Bravo', 'Cedar', 'Delta', 'Ember', 'Falcon', 'Garnet', 
 function fixture(i, tournament, country, odds = {}, over = {}) {
   return {
     eventId: `sr:match:${7000 + i}`, home: `Club ${NAMES[i]}`, away: `Visitors ${NAMES[i]}`, homeId: `sr:competitor:${100 + i}`, awayId: `sr:competitor:${300 + i}`,
-    tournament, country, kickoff: new Date(KICK_MS).toISOString(), kickMs: KICK_MS, hpos: 14, apos: 6, tableN: 18,
+    tournament, country, kickoff: new Date(KICK_MS).toISOString(), kickMs: KICK_MS, hpos: 3, apos: 15, tableN: 18,
     odds: { home: 1.4, away: 3, 'dc-1x': 1.2, 'dc-x2': 1.25, 'dc-12': 1.18, 'over-15': 1.25, 'over-25': 1.4, 'under-35': 1.22, '1up-home': 1.22, '1up-away': 1.25, 'dc1up-1x': 1.22, 'dc1up-x2': 1.24, ...odds }, ...over,
   };
 }
@@ -89,12 +89,12 @@ test('item 5: preferred pairs get a modest boost, by league and country', () => 
 
 test('S28: blocked legs are skipped with the reason; a preferred leg ranks above an equal one but never past a better score', () => {
   const board = [
-    fixture(0, 'Premier League', 'England', {}, { hpos: 14, apos: 6 }),
-    fixture(1, 'Bundesliga', 'Germany', { 'dc-1x': 1.3 }, { hpos: 3, apos: 12 }),
+    fixture(0, 'Premier League', 'England', {}, { hpos: 15, apos: 3 }),
+    fixture(1, 'Bundesliga', 'Germany', { 'dc-1x': 1.3 }, { hpos: 3, apos: 15 }),
     fixture(2, 'Primera Federación', 'Spain', { 'under-35': 1.3 }),
-    fixture(3, 'Premier League', 'Egypt'),
-    fixture(4, '2. Bundesliga', 'Germany', { 'dc-1x': 1.3 }, { hpos: 3, apos: 12 }),
-    fixture(5, 'Eredivisie', 'Netherlands', { 'dc-1x': 1.3 }, { hpos: 3, apos: 12 }),
+    fixture(3, 'Premier League', 'Egypt', {}, { hpos: 15, apos: 3 }),
+    fixture(4, '2. Bundesliga', 'Germany', { 'dc-1x': 1.3 }, { hpos: 3, apos: 15 }),
+    fixture(5, 'Eredivisie', 'Netherlands', { 'dc-1x': 1.3 }, { hpos: 3, apos: 15 }),
   ];
   const tips = [
     [board[0].eventId, tip('dc-x2', 9, 'Premier League')],
@@ -117,7 +117,7 @@ test('S28: blocked legs are skipped with the reason; a preferred leg ranks above
 });
 
 test('S28: dc-x2 at 1.25 needs confidence 8+, the same tip at 1.35 only needs the normal floor', () => {
-  const board = [fixture(0, 'La Liga', 'Spain'), fixture(1, 'La Liga', 'Spain'), fixture(2, 'La Liga', 'Spain', { 'dc-x2': 1.35 })];
+  const board = [fixture(0, 'La Liga', 'Spain', {}, { hpos: 15, apos: 3 }), fixture(1, 'La Liga', 'Spain', {}, { hpos: 15, apos: 3 }), fixture(2, 'La Liga', 'Spain', { 'dc-x2': 1.35 }, { hpos: 15, apos: 3 })];
   const tips = [[board[0].eventId, tip('dc-x2', 7.5, 'La Liga')], [board[1].eventId, tip('dc-x2', 8.2, 'La Liga')], [board[2].eventId, tip('dc-x2', 7.5, 'La Liga')]];
   const ids = run('nerdytips', board, tips).picks.map((pick) => pick.eventId);
   assert.deepEqual(ids.sort(), [board[1].eventId, board[2].eventId].sort());
@@ -150,7 +150,7 @@ test('S31-S33 and nerdym-* desks: a ruled-out best tip falls to the next best ti
 });
 
 test('S34 combos: no blocked market in any combination', () => {
-  const event = fixture(0, 'Bundesliga', 'Germany', { 'dc-1x': 1.3 }, { hpos: 3, apos: 12 });
+  const event = fixture(0, 'Bundesliga', 'Germany', { 'dc-1x': 1.3 }, { hpos: 3, apos: 15 });
   const cols = { goals: { market: 'under35', trust: 9, pick: 'Under 3.5' } };
   const blocked = nerdyComboPicks([event], formIndexes([event]), { now: NOW, priceOf: extraPriceOf, nerdy: { tips: new Map([[event.eventId, tip('dc-1x', 9, 'Bundesliga', { cols })]]) } });
   assert.ok(!blocked.picks.some((pick) => pick.market === 'dc-1x'));
@@ -158,7 +158,7 @@ test('S34 combos: no blocked market in any combination', () => {
 });
 
 test('standing rules still hold: DC 12 and the weaker side never come back through the new code path', () => {
-  const event = fixture(0, 'Primeira Liga', 'Portugal');
+  const event = fixture(0, 'Primeira Liga', 'Portugal', {}, { hpos: 15, apos: 3 });
   const indexes = formIndexes([event]);
   assert.equal(nerdyUsableTip(event, tip('dc-12', 9, 'Primeira Liga'), extraPriceOf, indexes), null);
   assert.equal(nerdyUsableTip(event, tip('dc-1x', 9, 'Primeira Liga'), extraPriceOf, indexes), null, 'dc-1x backs the lower-table home side');

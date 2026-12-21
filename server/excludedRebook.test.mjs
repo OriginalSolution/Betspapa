@@ -31,9 +31,7 @@ function storedLeg(id, patch = {}) {
     estimateStartTime: kick,
     startTime: kick,
     open: true,
-    hpos: 8,
-    apos: 12,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     tableSource: 'live',
     ...patch,
   };
