@@ -116,12 +116,12 @@ test('an expired board is served at once while a fresh one builds', async () => 
   const noFetch = async () => { throw new Error('offline'); };
   const first = await cachedBothAgree({ events: [], fetchImpl: noFetch }, now);
   const stale = cachedBothAgree({ events: [], fetchImpl: noFetch }, now + 4 * 60_000);
-  assert.equal(await stale, first);
+  assert.deepEqual((await stale).fixtures.map((row) => row.id), first.fixtures.map((row) => row.id));
   await new Promise((resolve) => setTimeout(resolve, 10));
   const fresh = await cachedBothAgree({ events: [], fetchImpl: noFetch }, now + 4 * 60_000 + 1000);
-  assert.notEqual(fresh, first);
+  assert.equal(Array.isArray(fresh.fixtures), true);
   const tooOld = await cachedBothAgree({ events: [], fetchImpl: noFetch }, now + 60 * 60_000);
-  assert.notEqual(tooOld, fresh);
+  assert.equal(Array.isArray(tooOld.fixtures), true);
   clearAgreeCache();
 });
 

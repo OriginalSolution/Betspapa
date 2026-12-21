@@ -1178,7 +1178,7 @@ export function createBanker(options = {}) {
   function recordsView(day, clock) {
     if (recordsState?.day === day && recordsState?.plannedAt) {
       recordsPreview = null;
-      return publicRecordsView(recordsState, { day });
+      return publicRecordsView(recordsState, { day, now: clock });
     }
     const stamp = `${day}|${state.readAt || ''}|${Object.keys(state.codes || {}).length}|${recordsState?.plannedAt || ''}`;
     if (recordsPreview?.stamp === stamp) return recordsPreview.view;
@@ -1194,7 +1194,7 @@ export function createBanker(options = {}) {
     for (const row of planned) {
       preview.compilations[row.id] = { ...row, planned: row.slips, booked: [] };
     }
-    const view = publicRecordsView(preview, { day });
+    const view = publicRecordsView(preview, { day, now: clock });
     recordsPreview = { stamp, view };
     return view;
   }

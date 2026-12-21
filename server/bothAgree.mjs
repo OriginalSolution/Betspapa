@@ -2,16 +2,17 @@
  * Fixtures where both teams' real last 10 agree. Nothing here is invented.
  * Every board tip is packed into booking codes of 50, with no odds-band filter.
  */
-import { agreedRows, nearestMiss, quoteAgreeCard } from './agreeMarkets.mjs';
-import { withoutDc12 } from './dc12.mjs';
+import { agreedRows, agreeEngineId, nearestMiss, quoteAgreeCard } from './agreeMarkets.mjs';
+import { isDc12, withoutDc12 } from './dc12.mjs';
 import { agreeSideOffers, strongerSide } from './strongerSide.mjs';
 import { fetchTeamLast10 } from './matchInsight.mjs';
 import { attachTableSides } from './tableSides.mjs';
 import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
-import { holdQualified } from './leagueBlacklist.mjs';
+import { holdQualified, isBlockedLeague } from './leagueBlacklist.mjs';
 import { excludeTableClashes, logStandingsMisses, standingsNotes } from './standingsFilter.mjs';
-import { loseMarketVerdict } from './pedigreeGate.mjs';
+import { loseMarketVerdict, pedigreeGameVerdict } from './pedigreeGate.mjs';
 import { agreeEngineMarket } from './strongerSide.mjs';
+import { HARD_CAP, priceAllowed } from './oddsRange.mjs';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -115,11 +116,121 @@ export function agreeFixture(event, home, away) {
     awayId: String(event.awayId || ''),
     kickoff: String(event.kickoff || ''),
     competition: String(event.tournament || ''),
+    league: String(event.league || event.tournament || ''),
+    tournament: String(event.tournament || event.league || ''),
+    country: String(event.country || ''),
+    hpos: event.hpos,
+    apos: event.apos,
+    tableN: event.tableN,
+    tableSource: event.tableSource,
+    odds: event.odds,
     market,
     also,
     miss: nearestMiss(home.markets, away.markets),
     quote: quoteAgreeCard(market, also, event.odds),
   };
+}
+
+function indexAgreeEvents(events) {
+  const byId = new Map();
+  for (const event of Array.isArray(events) ? events : []) {
+    const id = String(event?.eventId || event?.id || '');
+    if (id) byId.set(id, event);
+    const num = id.replace(/^sr:match:/, '');
+    if (num) byId.set(`sr:match:${num}`, event);
+  }
+  return byId;
+}
+
+function enrichAgreeFixture(row, byId) {
+  const event = byId.get(String(row?.id || row?.eventId || '')) || {};
+  return {
+    ...row,
+    home: row?.home || event.home || '',
+    away: row?.away || event.away || '',
+    country: row?.country || event.country || '',
+    league: row?.league || event.league || event.tournament || row?.competition || '',
+    tournament: row?.tournament || event.tournament || row?.league || row?.competition || '',
+    competition: row?.competition || event.tournament || event.league || '',
+    hpos: row?.hpos || event.hpos,
+    apos: row?.apos || event.apos,
+    tableN: row?.tableN || event.tableN,
+    tableSource: row?.tableSource || event.tableSource,
+    odds: row?.odds || event.odds,
+  };
+}
+
+function agreeMarketId(marketRow) {
+  if (!marketRow) return '';
+  return agreeEngineId(marketRow) || String(marketRow.market || marketRow.id || '');
+}
+
+function agreeMarketAllowed(fixture, marketRow) {
+  if (!marketRow) return false;
+  const engine = agreeMarketId(marketRow);
+  if (isDc12(engine) || isDc12(marketRow.id) || isDc12(marketRow.market)) return false;
+  const lose = loseMarketVerdict({ ...fixture, market: engine || marketRow.id, side: marketRow.side });
+  if (lose.applies && lose.drop) return false;
+  if (engine && holdQualified({ ...fixture, eventId: fixture.id || fixture.eventId, market: engine }, engine)) return false;
+  return true;
+}
+
+function agreeQuoteAllowed(fixture, quote) {
+  if (!quote) return true;
+  const market = String(quote.market || '');
+  const odds = Number(quote.odds);
+  if (!market || isDc12(market)) return false;
+  if (!Number.isFinite(odds) || odds > HARD_CAP + 1e-9) return false;
+  if (!priceAllowed(market, odds)) return false;
+  const lose = loseMarketVerdict({ ...fixture, market });
+  if (lose.applies && lose.drop) return false;
+  return true;
+}
+
+/**
+ * Standing filter for a both-agree board, including a board restored from
+ * `agree-board.json` or held after a stats-feed refusal. A cached fallback
+ * never keeps a fixture or quote that fails the pedigree gate, the
+ * bottom-team loser rule, excluded countries, odds ranges, the 1.50 cap,
+ * or Double Chance 12.
+ */
+export function filterAgreeBoard(body, { events = [], now = Date.now() } = {}) {
+  if (!body || !Array.isArray(body.fixtures)) return body;
+  const clock = now instanceof Date ? now.getTime() : Number(now);
+  const byId = indexAgreeEvents(events);
+  const fixtures = [];
+  for (const raw of body.fixtures) {
+    const kick = Date.parse(raw?.kickoff || '');
+    if (!Number.isFinite(kick) || kick <= clock) continue;
+    const row = enrichAgreeFixture(raw, byId);
+    if (isExcludedCountryMatch(row) || isBlockedLeague(row)) continue;
+    if (pedigreeGameVerdict(row).drop) continue;
+    const leadOk = agreeMarketAllowed(row, row.market);
+    const also = (Array.isArray(row.also) ? row.also : []).filter((market) => agreeMarketAllowed(row, market));
+    const market = leadOk ? row.market : also[0];
+    if (!market) continue;
+    const rest = leadOk ? also : also.slice(1);
+    let quote = row.quote && agreeQuoteAllowed(row, row.quote) ? row.quote : null;
+    if (!quote && row.odds) quote = quoteAgreeCard(market, rest, row.odds);
+    if (quote && !agreeQuoteAllowed(row, quote)) quote = null;
+    fixtures.push({ ...row, market, also: rest, quote });
+  }
+  if (body.fixtures.standings) fixtures.standings = body.fixtures.standings;
+  else if (body.standings) fixtures.standings = body.standings;
+  return { ...body, fixtures };
+}
+
+async function eventsWithTables(events, fetchImpl = fetch) {
+  const list = (Array.isArray(events) ? events : []).map((row) => ({ ...row }));
+  if (!list.length) return list;
+  const needsTables = list.some((event) => !(Number(event?.hpos) && Number(event?.apos) && Number(event?.tableN)));
+  if (!needsTables) return list;
+  try {
+    await attachTableSides(list, fetchImpl);
+  } catch {
+    /* positions stay blank; the pedigree gate then drops unverified fixtures */
+  }
+  return list;
 }
 
 export function buildAgreeBoard(events, sides, now = Date.now()) {
@@ -198,31 +309,37 @@ export async function loadBothAgree({ events, fetchImpl = fetch, now = Date.now(
  * When the stats feed refuses calls (Sportradar throttles the server after a burst), a fresh build can come back
  * empty or nearly empty. Then the last good board is kept, minus fixtures that have kicked off.
  */
-export function holdBoard(fresh, previous, now = Date.now()) {
+export function holdBoard(fresh, previous, now = Date.now(), events = []) {
   const failed = Number(fresh?.failedSides) || 0;
   const teams = Number(fresh?.teams) || 0;
-  if (!previous?.fixtures?.length || !failed || !teams) return fresh;
-  const freshCount = fresh.fixtures?.length || 0;
-  if (failed < teams / 4 && freshCount > 0) return fresh;
-  const kept = previous.fixtures.filter((row) => Date.parse(row.kickoff) > now);
-  if (kept.length <= freshCount) return fresh;
+  const cleanFresh = filterAgreeBoard(fresh, { events, now }) || fresh;
+  if (!previous?.fixtures?.length || !failed || !teams) return cleanFresh;
+  const freshCount = cleanFresh.fixtures?.length || 0;
+  if (failed < teams / 4 && freshCount > 0) return cleanFresh;
+  const held = filterAgreeBoard(previous, { events, now });
+  const kept = held?.fixtures || [];
+  if (kept.length <= freshCount) return cleanFresh;
   console.log(`[agree] stats feed refused ${failed} of ${teams} teams; keeping the last board (${kept.length} fixtures) instead of ${freshCount}.`);
-  return { ...previous, fixtures: kept, held: true, failedSides: failed, teams };
+  return { ...held, fixtures: kept, held: true, failedSides: failed, teams };
 }
 
 // The last good board survives a redeploy, because a fresh server rebuilds every team's form at once and is the most likely to be throttled.
 const savedPath = () => process.env.AGREE_BOARD_FILE || join(process.env.ENGINE_DATA_DIR || join(process.cwd(), 'data', 'engine'), 'agree-board.json');
 let savedChecked = false;
+let savedBoard = null;
 
-function readSaved() {
-  if (savedChecked) return null;
-  savedChecked = true;
-  try {
-    const body = JSON.parse(readFileSync(savedPath(), 'utf8'));
-    return Array.isArray(body?.fixtures) ? body : null;
-  } catch {
-    return null;
+function readSaved(events = [], now = Date.now()) {
+  if (savedChecked && !events.length) return savedBoard ? filterAgreeBoard(savedBoard, { events, now }) : null;
+  if (!savedChecked) {
+    savedChecked = true;
+    try {
+      const body = JSON.parse(readFileSync(savedPath(), 'utf8'));
+      savedBoard = Array.isArray(body?.fixtures) ? body : null;
+    } catch {
+      savedBoard = null;
+    }
   }
+  return savedBoard ? filterAgreeBoard(savedBoard, { events, now }) : null;
 }
 
 function saveBoard(body) {
@@ -241,13 +358,16 @@ function saveBoard(body) {
 const BOARD_STALE_MS = 30 * 60_000;
 
 export async function cachedBothAgree(options, now = Date.now()) {
+  const events = await eventsWithTables(options?.events, options?.fetchImpl || fetch);
+  const serve = (body) => filterAgreeBoard(body, { events, now });
   const age = now - boardCache.at;
-  if (boardCache.body && age < BOARD_TTL_MS) return boardCache.body;
+  if (boardCache.body && age < BOARD_TTL_MS) return serve(boardCache.body);
   const stale = boardCache.body && age < BOARD_STALE_MS ? boardCache.body : null;
-  if (boardCache.pending) return stale || boardCache.pending;
-  boardCache.pending = loadBothAgree({ ...options, now })
+  if (boardCache.pending) return stale ? serve(stale) : boardCache.pending.then(serve);
+  boardCache.pending = loadBothAgree({ ...options, events, now })
     .then((built) => {
-      const body = holdBoard(built, boardCache.body || readSaved(), now);
+      const previous = boardCache.body || readSaved(events, now);
+      const body = serve(holdBoard(built, previous, now, events));
       saveBoard(body);
       boardCache.body = body;
       boardCache.at = now;
@@ -258,7 +378,7 @@ export async function cachedBothAgree(options, now = Date.now()) {
     });
   if (stale) {
     boardCache.pending.catch(() => {});
-    return stale;
+    return serve(stale);
   }
   return boardCache.pending;
 }
@@ -269,8 +389,10 @@ export function clearAgreeCache() {
   boardCache.body = null;
   boardCache.pending = null;
   savedChecked = false;
+  savedBoard = null;
 }
 
-export function peekAgreeBoard() {
-  return boardCache.body || readSaved();
+export function peekAgreeBoard(now = Date.now()) {
+  const body = boardCache.body || readSaved([], now);
+  return body ? filterAgreeBoard(body, { now }) : body;
 }

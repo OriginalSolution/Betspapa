@@ -374,7 +374,7 @@ test('a kickoff keeps every booked Records slip and does not rebook it', async (
     day: TODAY,
     settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
     openLegs: afterKick,
-    histories: formHistories(afterKick),
+    histories: formHistories(openLegs),
     now: NOW,
     bookSlip: async (legs) => {
       rebooks += 1;
@@ -524,6 +524,109 @@ test('an unstarted Greece Records slip is retired, while a started Greece slip s
   assert.ok(refill >= 1);
   assert.equal(after.compilations[RECORDS_WEEK].booked.some((slip) => slip.code === startedCode), true);
   assert.equal(after.compilations[RECORDS_YESTERDAY].booked.some((slip) => slip.legs?.some((leg) => leg.country === 'Greece' || leg.home === 'Olympiacos')), false);
+});
+
+test('runRecordsPass drops unstarted pedigree breaches, rebooks clean slips, and leaves clean and started slips alone', async () => {
+  const openLegs = Array.from({ length: 8 }, (_, i) => openLeg(i + 1));
+  const booked = await bookAll(openLegs, { budget: 200 });
+  const yesterday = booked.state.compilations[RECORDS_YESTERDAY];
+  const clean = yesterday.booked.find((slip) => slip.code);
+  const violating = yesterday.booked.find((slip) => slip.code && slip.code !== clean.code);
+  const started = booked.state.compilations[RECORDS_WEEK].booked[0];
+  assert.ok(clean?.code && violating?.code && started?.code);
+
+  violating.legs = violating.legs.map((leg, index) => (index === 0
+    ? { ...leg, hpos: 8, apos: 12, tableN: 20, tableSource: 'live', market: 'over15', odds: 1.22 }
+    : leg));
+  violating.sig = slipSignature(violating.legs);
+
+  started.legs = started.legs.map((leg, index) => (index === 0
+    ? { ...leg, hpos: 3, apos: 10, market: 'home', odds: 1.28, kickMs: NOW - 60_000, kickoff: new Date(NOW - 60_000).toISOString() }
+    : leg));
+  started.firstKick = new Date(NOW - 60_000).toISOString();
+
+  const cleanCode = clean.code;
+  const violatingCode = violating.code;
+  const startedCode = started.code;
+  const cleanSig = clean.sig;
+
+  let rebooks = 0;
+  const after = await runRecordsPass({
+    state: booked.state,
+    day: TODAY,
+    settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
+    openLegs,
+    histories: formHistories(openLegs),
+    now: NOW,
+    bookSlip: async (legs) => {
+      rebooks += 1;
+      return { code: `PD${rebooks}`, legs };
+    },
+    sleep: async () => {},
+    budget: 200,
+    coreReady: true,
+  });
+
+  assert.equal(after.compilations[RECORDS_YESTERDAY].booked.some((slip) => slip.code === violatingCode), false);
+  assert.equal(after.compilations[RECORDS_YESTERDAY].booked.some((slip) => slip.code === cleanCode && slip.sig === cleanSig), true);
+  assert.equal(after.compilations[RECORDS_WEEK].booked.some((slip) => slip.code === startedCode), true);
+  assert.ok(rebooks >= 1);
+  assert.equal(after.compilations[RECORDS_YESTERDAY].booked.some((slip) => (slip.legs || []).some((leg) => Number(leg.hpos) === 8 && Number(leg.apos) === 12)), false);
+
+  const keptClean = after.compilations[RECORDS_YESTERDAY].booked.map((slip) => slip.code);
+  let churn = 0;
+  const again = await runRecordsPass({
+    state: after,
+    day: TODAY,
+    settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
+    openLegs,
+    histories: formHistories(openLegs),
+    now: NOW,
+    bookSlip: async (legs) => {
+      churn += 1;
+      return { code: `CH${churn}`, legs };
+    },
+    sleep: async () => {},
+    budget: 200,
+    coreReady: true,
+  });
+  assert.equal(churn, 0);
+  assert.deepEqual(again.compilations[RECORDS_YESTERDAY].booked.map((slip) => slip.code), keptClean);
+  assert.equal(again.compilations[RECORDS_WEEK].booked.some((slip) => slip.code === startedCode), true);
+});
+
+test('a thin clean pool publishes fewer than 50 Records slips and never pads', async () => {
+  const dirty = Array.from({ length: 8 }, (_, i) => openLeg(i + 1, { hpos: 8, apos: 12, market: 'over15', odds: 1.22 }));
+  const booked = await bookAll(Array.from({ length: 8 }, (_, i) => openLeg(i + 1)), { budget: 200 });
+  for (const compilation of Object.values(booked.state.compilations)) {
+    compilation.booked = (compilation.booked || []).map((slip) => ({
+      ...slip,
+      legs: slip.legs.map((leg) => ({ ...leg, hpos: 8, apos: 12, market: 'over15', odds: 1.22 })),
+      sig: slipSignature(slip.legs.map((leg) => ({ ...leg, hpos: 8, apos: 12, market: 'over15', odds: 1.22 }))),
+    }));
+  }
+  const clean = Array.from({ length: 6 }, (_, i) => openLeg(i + 1));
+  let calls = 0;
+  const after = await runRecordsPass({
+    state: booked.state,
+    day: TODAY,
+    settled: Array.from({ length: 6 }, (_, i) => settledLeg(i)),
+    openLegs: [...clean, ...dirty.slice(6)],
+    histories: formHistories([...clean, ...dirty]),
+    now: NOW,
+    bookSlip: async (legs) => {
+      calls += 1;
+      return { code: `LN${calls}`, legs };
+    },
+    sleep: async () => {},
+    budget: 200,
+    coreReady: true,
+  });
+  for (const id of RECORDS_COMPILATIONS_IDS) {
+    const slips = after.compilations[id].booked || [];
+    assert.ok(slips.length > 0 && slips.length < 50);
+    assert.equal(slips.every((slip) => (slip.legs || []).every((leg) => Number(leg.hpos) !== 8 || Number(leg.apos) !== 12)), true);
+  }
 });
 
 test('rate-limit helper recognises 429 and 19411', () => {
