@@ -9,9 +9,7 @@ function ready(leg) {
   return {
     league: 'League One',
     country: 'England',
-    hpos: 8,
-    apos: 12,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     tableSource: 'live',
     homeId: `sr:competitor:${id}`,
     awayId: `sr:competitor:${500 + id}`,

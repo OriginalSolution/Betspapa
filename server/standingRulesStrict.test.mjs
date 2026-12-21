@@ -39,20 +39,20 @@ test('1UP and 2UP reject 1.46 and keep 1.45, matching 1X2 win picks', () => {
   assert.equal(priceAllowed('over35', 1.51), false);
 });
 
-test('a missing domestic league table drops the pick; a genuine cup or international may pass the clash check', () => {
+test('a missing league table drops the pick, including a cup or international', () => {
   const domestic = { eventId: 'sr:match:1', home: 'A', away: 'B', tournament: 'League One', country: 'England' };
   const cup = { eventId: 'sr:match:2', home: 'C', away: 'D', tournament: 'FA Cup', country: 'England' };
   const world = { eventId: 'sr:match:3', home: 'E', away: 'F', tournament: 'FIFA World Cup', country: 'International' };
   assert.equal(standingsVerdict(domestic).drop, true);
   assert.equal(standingsVerdict({ ...domestic, free: true }, { freeMissing: true }).drop, true);
-  assert.equal(standingsVerdict(cup).drop, false);
-  assert.equal(standingsVerdict(world).drop, false);
+  assert.equal(standingsVerdict(cup).drop, true);
+  assert.equal(standingsVerdict(world).drop, true);
   assert.equal(knownStandingBreach({ ...domestic, market: 'over15' }), 'no official league table');
   const ruled = applyStandingRule([
     { ...domestic, market: 'over15', odds: 1.22 },
     { ...cup, market: 'over15', odds: 1.22 },
   ]);
-  assert.deepEqual(ruled.events.map((leg) => leg.eventId), ['sr:match:2']);
+  assert.deepEqual(ruled.events.map((leg) => leg.eventId), []);
 });
 
 test('the 1UP last-5 helper drops a missing team id or fewer than 5 finished games', () => {
@@ -70,9 +70,7 @@ test('missing last-5 form drops a backed-team market and keeps a match-level mar
     awayId: 'sr:competitor:2',
     kickMs: KICK,
     league: 'League One',
-    hpos: 8,
-    apos: 12,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     tableSource: 'live',
     free: true,
   };
@@ -112,9 +110,7 @@ test('an unstarted Records slip with a 1.46 2UP or a missing domestic table is r
     odds: 1.22,
     kickMs: KICK,
     kickoff: new Date(KICK).toISOString(),
-    hpos: 8,
-    apos: 12,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     tableSource: 'live',
   };
   const histories = new Map([[1, wins(1)], [2, wins(2)]]);

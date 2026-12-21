@@ -100,7 +100,7 @@ test('sh-over15 grades from half-time and full-time', () => {
 });
 
 test('fortress books DC 1X at 8/10 home wins vs 2/10 away wins, and home win when 9/10 vs 1/10', () => {
-  const fixture = match(40, { ftHome: 1, ftAway: 0, kickMs: start + 40 * DAY, hpos: 6, apos: 12, tableN: 20 });
+  const fixture = match(40, { ftHome: 1, ftAway: 0, kickMs: start + 40 * DAY, hpos: 3, apos: 18, tableN: 20 });
   const soft = buildIndexes([...homeWins(10, 8), ...awayRecord(10, 2)]);
   const softPick = pickFortress(fixture, soft, fixture.kickMs);
   assert.equal(softPick.market, 'dc-1x');
@@ -201,7 +201,7 @@ test('congestion fades an away side on its third game in 7 days', () => {
     match(18, { homeId: 'sr:competitor:2', awayId: 'sr:competitor:8', ftHome: 1, ftAway: 0, kickMs: cut - 2 * DAY }),
     match(19, { homeId: 'sr:competitor:9', awayId: 'sr:competitor:2', ftHome: 0, ftAway: 1, kickMs: cut - DAY }),
   ];
-  const fixture = match(20, { kickMs: cut, hpos: 6, apos: 12, tableN: 20, tableSource: 'live' });
+  const fixture = match(20, { kickMs: cut, hpos: 3, apos: 18, tableN: 20, tableSource: 'live' });
   const pick = pickCongestion(fixture, buildIndexes(prior), cut);
   assert.equal(pick.market, 'dc-1x');
   assert.match(pick.reason, /third game/i);
@@ -292,9 +292,7 @@ test('market movers books the market with a 10%+ SportyBet drop', () => {
     kickoff: new Date(start + 40 * DAY).toISOString(),
     tournament: 'Premier League',
     country: 'England',
-    hpos: 8,
-    apos: 12,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     odds: { 'over-15': 1.35 },
   };
   const snapshots = [{
@@ -468,7 +466,7 @@ test('no win fades a 1.70 team-to-score side and books the opponent win', () => 
 });
 
 test('no win books the favourite win when over 2.5 is short and the favourite is under 1.45', () => {
-  const event = match(41, { home: 'Fav FC', away: 'Dog FC' , hpos: 6, apos: 12, tableN: 20 });
+  const event = match(41, { home: 'Fav FC', away: 'Dog FC' , hpos: 3, apos: 18, tableN: 20 });
   event.odds = { home: 1.33, away: 8, 'over-25': 1.7, 'home-over-05': 1.12, 'away-over-05': 1.9 };
   const pick = pickNoWin(event, buildIndexes([]), start + 41 * DAY, null);
   assert.equal(pick.market, 'home');
@@ -697,7 +695,7 @@ test('perfect record books double chance when only the home side is unbeaten in 
     ...formHistory('sr:competitor:1', ['W', 'D', 'W', 'W', 'D'], 1),
     ...formHistory('sr:competitor:2', ['W', 'L', 'W', 'D', 'W'], 20),
   ];
-  const event = match(40, { home: 'Unbeaten FC', away: 'Beaten FC' , hpos: 6, apos: 12, tableN: 20 });
+  const event = match(40, { home: 'Unbeaten FC', away: 'Beaten FC' , hpos: 3, apos: 18, tableN: 20 });
   event.odds = { 'dc-1x': 1.28, home: 1.85, 'home-dnb': 1.4 };
   const pick = pickPerfectRecord(event, buildIndexes(history), start + 40 * DAY, null);
   assert.equal(pick.market, 'dc-1x');
@@ -711,7 +709,7 @@ test('perfect record skips a double chance above 1.30 and books the win when tha
     ...formHistory('sr:competitor:1', ['W', 'D', 'W', 'W', 'D'], 1),
     ...formHistory('sr:competitor:2', ['W', 'L', 'W', 'D', 'W'], 20),
   ];
-  const event = match(48, { home: 'Unbeaten FC', away: 'Beaten FC' , hpos: 6, apos: 12, tableN: 20 });
+  const event = match(48, { home: 'Unbeaten FC', away: 'Beaten FC' , hpos: 3, apos: 18, tableN: 20 });
   event.odds = { 'dc-1x': 1.32, home: 1.4, 'home-dnb': 1.22 };
   const pick = pickPerfectRecord(event, buildIndexes(history), start + 48 * DAY, null);
   assert.equal(pick.market, 'home');
@@ -735,7 +733,7 @@ test('perfect record books DNB when double chance and the win are both under 1.1
     ...formHistory('sr:competitor:1', ['W', 'W', 'D', 'W', 'W'], 1),
     ...formHistory('sr:competitor:2', ['L', 'W', 'L', 'D', 'L'], 20),
   ];
-  const event = match(42, { home: 'Short FC', away: 'Dog FC' , hpos: 6, apos: 12, tableN: 20 });
+  const event = match(42, { home: 'Short FC', away: 'Dog FC' , hpos: 3, apos: 18, tableN: 20 });
   event.odds = { 'dc-1x': 1.08, home: 1.15, 'home-dnb': 1.22 };
   const pick = pickPerfectRecord(event, buildIndexes(history), start + 42 * DAY, null);
   assert.equal(pick.market, 'dnb-home');
@@ -775,9 +773,7 @@ test('perfect record does not book DC on a cup tie, even when the unbeaten side 
     home: 'Rayo',
     away: 'Mallorca',
     tournament: 'Copa del Rey',
-    hpos: 14,
-    apos: 3,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     tableSource: 'reconstructed',
   });
   event.odds = { 'dc-x2': 1.22, away: 1.4, 'away-dnb': 1.22 };
@@ -1030,9 +1026,7 @@ test('similar opponents books the win when the PPG gap is 0.8 or more', () => {
     kickMs: start + nextIndex * 3_600_000,
     seasonId: 200,
     tableSource: 'live',
-    hpos: 1,
-    apos: 10,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     odds: { home: 1.33, away: 1.40, 'home-dnb': 1.22, 'dc-1x': 1.22, 'over-25': 1.40, 'btts-yes': 1.30, 'under-35': 1.20 },
   });
   const pick = pickSimilarOpponents(fixture, buildIndexes(rows), fixture.kickMs, null);
@@ -1135,9 +1129,7 @@ test('similar opponents adds last season when the current sample is under 4', ()
     kickMs: currentStart + 80 * DAY,
     seasonId: 200,
     tableSource: 'live',
-    hpos: 1,
-    apos: 10,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     odds: { home: 1.33, 'home-dnb': 1.22, 'over-25': 1.40 },
   });
   const packed = similarGamesFor(buildIndexes(rows), fixture, fixture.homeId, fixture.awayId, fixture.kickMs);
@@ -1173,9 +1165,7 @@ test('similar opponents skips cup ties and does not book DC on a reconstructed t
     kickMs: start + (nextIndex + 1) * 3_600_000,
     seasonId: 200,
     tableSource: 'reconstructed',
-    hpos: 9,
-    apos: 11,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     odds: { home: 1.60, away: 1.60, 'home-dnb': 1.60, 'dc-1x': 1.22, 'over-25': 1.60, 'btts-yes': 1.60, 'under-35': 1.40 },
   });
   const pick = pickSimilarOpponents(recon, buildIndexes(rows), recon.kickMs, null, { order: 'win-safety', ppgGap: 0.8 });
@@ -1209,9 +1199,7 @@ test('similar opponents does not back a side that lost 3 of its last 5', () => {
     kickMs: start + index * 3_600_000,
     seasonId: 200,
     tableSource: 'live',
-    hpos: 1,
-    apos: 10,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     odds: { home: 1.33, 'home-dnb': 1.22, 'dc-1x': 1.22, 'over-25': 1.40, 'btts-yes': 1.30, 'under-35': 1.20 },
   });
   const pick = pickSimilarOpponents(fixture, buildIndexes(rows), fixture.kickMs, null);
@@ -1231,9 +1219,7 @@ test('similar opponents skips when either similar-opponent sample is under 4', (
     kickMs: start + nextIndex * 3_600_000,
     seasonId: 200,
     tableSource: 'live',
-    hpos: 1,
-    apos: 10,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     odds: { home: 1.33, 'home-dnb': 1.22, 'over-25': 1.35 },
   });
   const packed = similarGamesFor(buildIndexes(rows), fixture, fixture.homeId, fixture.awayId, fixture.kickMs);

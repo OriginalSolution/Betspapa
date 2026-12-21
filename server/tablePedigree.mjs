@@ -14,6 +14,8 @@ import { excludedCountryReason, isExcludedCountryMatch } from '../src/lib/exclud
 import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { isCupLeague, isSenior, tableClash } from './bankerFilters.mjs';
 import { priceAllowed, rangeReason } from './oddsRange.mjs';
+import { standingsVerdict } from './standingsFilter.mjs';
+import { loseMarketVerdict } from './pedigreeGate.mjs';
 
 export const TABLE_PEDIGREE_ID = 'tablepedigree';
 export const TABLE_PEDIGREE_CODE = 'S54';
@@ -103,6 +105,8 @@ function tablePedigreeDecisionInner(event, priceOf) {
   if (!facts.hpos || !facts.apos || !facts.hposS || !facts.aposS) return skip('no verified league table');
   const clash = tableClash(facts.hpos, facts.apos, facts.tableN);
   if (clash) return skip(clash);
+  const pedigree = standingsVerdict({ ...event, hpos: facts.hpos, apos: facts.apos, tableN: facts.tableN, tableSource: event.tableSource || 'live' });
+  if (pedigree.drop) return skip(pedigree.reason);
   const gap = Math.abs(facts.hpos - facts.apos);
   if (gap < PEDIGREE_MIN_GAP) return skip('table gap is under 5 places');
   const homeLeads = facts.hpos + PEDIGREE_MIN_GAP <= facts.apos;
@@ -150,6 +154,10 @@ function tablePedigreeDecisionInner(event, priceOf) {
 export function tablePedigreeDecision(event, priceOf) {
   const decision = tablePedigreeDecisionInner(event, priceOf);
   if (decision?.ok && holdQualified(event, decision.market)) return { ok: false, reason: LEAGUE_HOLD };
+  if (decision?.ok) {
+    const lose = loseMarketVerdict({ ...event, hpos: decision.hpos, apos: decision.apos, tableN: decision.tableN, tableSource: event?.tableSource || 'live', market: decision.market });
+    if (lose.applies && lose.drop) return { ok: false, reason: lose.reason };
+  }
   return decision;
 }
 

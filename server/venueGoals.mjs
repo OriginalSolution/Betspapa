@@ -15,6 +15,7 @@
 import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
 import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { isCupLeague, isSenior, tableClash } from './bankerFilters.mjs';
+import { standingsVerdict } from './standingsFilter.mjs';
 import { leagueKeyOf } from './leagueStats.mjs';
 import { priceAllowed } from './oddsRange.mjs';
 import { teamUid } from './occurrence.mjs';
@@ -348,6 +349,8 @@ function venueGoalsDecisionInner(event, profile, priceOf) {
   if (!hpos || !apos || !tableN) return fail('table');
   const clash = tableClash(hpos, apos, tableN);
   if (clash) return fail(clash.startsWith('top-5') ? 'clash:top' : 'clash:bottom');
+  const pedigree = standingsVerdict(event);
+  if (pedigree.drop) return fail(pedigree.reason === 'mid-table clash, no pedigree team' ? 'pedigree' : pedigree.reason);
   const split = profile || emptyProfile();
   if (!(split.avgGp >= MIN_LEAGUE_GP - EPS)) return fail('season');
   if (!(split.home?.venue >= MIN_VENUE_GP)) return fail('sample:home');

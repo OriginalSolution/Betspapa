@@ -155,12 +155,12 @@ test('listed markets use the published band; unlisted markets only need the 1.18
 test('the shared Codes filter drops a top-5 clash and an over-cap price', () => {
   const catalogue = [
     { eventId: 'sr:match:1', home: 'Arsenal', away: 'Chelsea', hpos: 2, apos: 3, tableN: 20 },
-    { eventId: 'sr:match:2', home: 'Mid', away: 'Table', hpos: 8, apos: 12, tableN: 20 },
+    { eventId: 'sr:match:2', home: 'Mid', away: 'Table', hpos: 3, apos: 18, tableN: 20 },
   ];
   const result = filterCodesLegs([
     { eventId: 'sr:match:1', market: 'over15', odds: 1.22 },
     { eventId: 'sr:match:2', market: 'over15', odds: 1.7 },
-    { eventId: 'sr:match:2', market: 'over15', odds: 1.22, hpos: 8, apos: 12, tableN: 20 },
+    { eventId: 'sr:match:2', market: 'over15', odds: 1.22, hpos: 3, apos: 18, tableN: 20 },
   ], { catalogue });
   assert.deepEqual(result.legs.map((leg) => `${leg.eventId}|${leg.market}`), ['sr:match:2|over15']);
   assert.equal(result.standingDropped.length, 1);

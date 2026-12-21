@@ -9,6 +9,7 @@
  * Pure functions only: no network, no disk.
  */
 import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
+import { pedigreeLegVerdict } from './pedigreeGate.mjs';
 import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { SELECTIONS } from './selection.mjs';
 import { canon, dropReason } from './bankerFilters.mjs';
@@ -306,6 +307,16 @@ export function ruleDrop(leg, options = {}) {
     eventId: leg?.eventId || event?.eventId,
   };
   if (holdQualified(subject, leg?.market)) return LEAGUE_HOLD;
+  const judged = {
+    ...subject,
+    hpos: leg?.hpos || event?.hpos,
+    apos: leg?.apos || event?.apos,
+    tableN: leg?.tableN || event?.tableN,
+    tableSource: leg?.tableSource || event?.tableSource || '',
+    market: leg?.market || '',
+  };
+  const pedigree = pedigreeLegVerdict(judged);
+  if (pedigree.drop) return pedigree.reason;
   return '';
 }
 

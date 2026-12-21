@@ -40,12 +40,10 @@ test('a saved Super League leg takes its country from the live fixture, and othe
       away: 'Persib Bandung',
       league: 'Super League',
       country: 'Indonesia',
-      hpos: 6,
-      apos: 11,
-      tableN: 18,
+      hpos: 3, apos: 16, tableN: 18,
     }),
     live({ eventId: 'sr:match:1', home: 'Young Boys', away: 'Basel', league: 'Super League', country: 'Switzerland', hpos: 3, apos: 10, tableN: 12 }),
-    live({ eventId: 'sr:match:2', home: 'Shanghai Port', away: 'Shandong', league: 'Chinese Super League', country: 'China', hpos: 2, apos: 8, tableN: 16 }),
+    live({ eventId: 'sr:match:2', home: 'Shanghai Port', away: 'Shandong', league: 'Chinese Super League', country: 'China', hpos: 3, apos: 14, tableN: 16 }),
     live({ eventId: 'sr:match:3', home: 'Mumbai City', away: 'Goa', league: 'Indian Super League', country: 'India', hpos: 4, apos: 9, tableN: 12 }),
   ];
   const enriched = enrichSavedLeg(indo, board);
@@ -82,7 +80,7 @@ test('missing and stale saved places are replaced by the live official table, no
     kickMs: KICK,
     market: 'over15',
     hpos: 9,
-    apos: 14,
+    apos: 11,
     tableN: 18,
     tableSource: 'reconstructed',
   };
@@ -186,9 +184,7 @@ function storedLeg(id, patch = {}) {
     kickMs: KICK,
     open: true,
     free: true,
-    hpos: 8,
-    apos: 12,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     tableSource: 'live',
     ...patch,
   };
@@ -231,20 +227,20 @@ function writeBank(dir, codes, order) {
 
 test('unstarted codes with a missing country or a stale table are rebuilt, and a started code is not', async () => {
   const board = [
-    live({ eventId: 'sr:match:900111', home: 'Persija Jakarta', away: 'Persib Bandung', league: 'Super League', country: 'Indonesia', hpos: 6, apos: 11, tableN: 18 }),
+    live({ eventId: 'sr:match:900111', home: 'Persija Jakarta', away: 'Persib Bandung', league: 'Super League', country: 'Indonesia', hpos: 3, apos: 16, tableN: 18 }),
     live({ eventId: 'sr:match:222', home: 'NAC Breda', away: 'Roda JC', country: 'Netherlands', league: 'Eredivisie', hpos: 2, apos: 5, tableN: 20 }),
     live({ eventId: 'sr:match:900444', home: 'Colwyn Bay', away: 'The New Saints FC', country: 'Wales', league: 'Cymru Premier', hpos: 4, apos: 1, tableN: 12 }),
     live({ eventId: 'sr:match:900333', home: 'Rapperswil-Jona', away: 'Étoile Carouge', country: 'Switzerland', league: 'Challenge League', hpos: 9, apos: 8, tableN: 10 }),
     live({ eventId: 'sr:match:555', home: 'Wil', away: 'Lausanne-Ouchy', country: 'Switzerland', league: 'Challenge League', hpos: 5, apos: 1, tableN: 10 }),
     live({ eventId: 'sr:match:1', home: 'Young Boys', away: 'Basel', league: 'Super League', country: 'Switzerland', hpos: 3, apos: 10, tableN: 12 }),
-    live({ eventId: 'sr:match:2', home: 'Shanghai Port', away: 'Shandong', league: 'Chinese Super League', country: 'China', hpos: 2, apos: 8, tableN: 16 }),
+    live({ eventId: 'sr:match:2', home: 'Shanghai Port', away: 'Shandong', league: 'Chinese Super League', country: 'China', hpos: 3, apos: 14, tableN: 16 }),
     live({ eventId: 'sr:match:3', home: 'Mumbai City', away: 'Goa', league: 'Indian Super League', country: 'India', hpos: 4, apos: 9, tableN: 12 }),
   ];
   const combo = slip('80WC1P', 'nerdycombo', [
     ...[1, 2, 3, 4, 5].map((id) => storedLeg(id)),
     storedLeg(111, { home: 'Persija Jakarta', away: 'Persib Bandung', league: 'Super League', country: '', eventId: 'sr:match:111' }),
-    storedLeg(222, { home: 'NAC Breda', away: 'Roda JC', country: 'Netherlands', league: 'Eredivisie', hpos: 9, apos: 14, tableN: 18, tableSource: 'reconstructed' }),
-    storedLeg(444, { home: 'The New Saints', away: 'Colwyn Bay', country: 'Wales', league: 'Cymru Premier', hpos: 6, apos: 7, tableN: 12, eventId: 'sr:match:444' }),
+    storedLeg(222, { home: 'NAC Breda', away: 'Roda JC', country: 'Netherlands', league: 'Eredivisie', hpos: 3, apos: 16, tableN: 18, tableSource: 'reconstructed' }),
+    storedLeg(444, { home: 'The New Saints', away: 'Colwyn Bay', country: 'Wales', league: 'Cymru Premier', hpos: 3, apos: 10, tableN: 12, eventId: 'sr:match:444' }),
   ]);
   const sure = slip('AXAWY8', 'sure100', [
     ...[11, 12, 13, 14, 15].map((id) => storedLeg(id)),

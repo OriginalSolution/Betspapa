@@ -8,6 +8,7 @@ import { legOpen, priceInRange } from './oddsRange.mjs';
 import { isDc12 } from './dc12.mjs';
 import { sideAllowed } from './strongerSide.mjs';
 import { standingsVerdict } from './standingsFilter.mjs';
+import { loseMarketVerdict } from './pedigreeGate.mjs';
 import { lastFiveVerdict } from './lastFiveFilter.mjs';
 
 const MAX_LEGS = 50;
@@ -40,6 +41,8 @@ export function prepareLegs(rows, now = new Date(), opts = {}) {
     if (!Number.isFinite(odds) || !priceInRange(market, odds, row)) continue;
     if (!sideAllowed(market, row?.hpos, row?.apos, { greenlit: row?.greenlit === true }).keep) continue;
     if (standingsVerdict(row).drop) continue;
+    const lose = loseMarketVerdict(row);
+    if (lose.applies && lose.drop) continue;
     if (lastFiveVerdict(row, opts.histories, clock).drop) continue;
     if (!legOpen({ kickoff: row?.kickoff }, clock)) continue;
     const key = `${eventId}|${market}`;

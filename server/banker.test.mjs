@@ -33,9 +33,7 @@ function game(patch = {}) {
     up1: { mid: '60200', spec: '', oid: '1', price: 1.22 },
     o25: { mid: '18', spec: 'total=2.5', oid: '12', price: 1.44 },
     teamO15: { mid: '19', spec: 'total=1.5', oid: '12', price: 1.35 },
-    hpos: 8,
-    apos: 14,
-    tableN: 18,
+    hpos: 3, apos: 16, tableN: 18,
     defence: null,
     awayForm: null,
     weakScored: 7,
@@ -88,7 +86,7 @@ test('strategies follow their own prices and the HARD cap is not applied', () =>
   const rare = pickLeg('ladder', game({ weakScored: 2, favScored2: 6 }));
   assert.equal(rare.label, 'Home 2+');
   const cup = pickLeg('classic', game({ cup: true, hpos: 1, apos: 1, tableN: 4 }));
-  assert.equal(cup.label, 'Home 2UP');
+  assert.equal(cup.drop, 'no official league table');
   const clash = pickLeg('classic', game({ hpos: 1, apos: 2, tableN: 20 }));
   assert.equal(clash.drop, 'top-5 v top-5');
 });
@@ -111,9 +109,7 @@ function underGame(patch = {}) {
     o25: { mid: '18', spec: 'total=2.5', oid: '12', price: 1.44 },
     homeGoals: goalSample(1.6, 1.2),
     awayGoals: goalSample(1.4, 1.3),
-    hpos: 8,
-    apos: 14,
-    tableN: 18,
+    hpos: 3, apos: 16, tableN: 18,
     ...patch,
   };
 }
@@ -453,9 +449,7 @@ test('Record keeps last week when the week tab rolls on Monday', () => {
     open: status === 'open',
     league: 'League One',
     country: 'England',
-    hpos: 8,
-    apos: 12,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     tableSource: 'live',
     kickMs: monday + 86400000,
     kickoff: new Date(monday + 86400000).toISOString(),

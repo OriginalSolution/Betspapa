@@ -74,9 +74,7 @@ function event(over = {}) {
     country: 'Tunisia',
     kickoff: KICK,
     kickMs: CUT,
-    hpos: 8,
-    apos: 14,
-    tableN: 18,
+    hpos: 3, apos: 16, tableN: 18,
     ...over,
   };
 }
@@ -356,9 +354,7 @@ test('Over 2.5 needs the high-scoring gates and stays inside the published 1.20â
     market: 'over25',
     grade: 'over25',
     odds: 1.49,
-    hpos: 8,
-    apos: 14,
-    tableN: 18,
+    hpos: 3, apos: 16, tableN: 18,
     kickoff: KICK,
   };
   assert.equal(priceAllowed('over25', 1.5), false);

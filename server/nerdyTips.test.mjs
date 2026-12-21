@@ -91,7 +91,7 @@ test('Over 2.5 gate: SOT, BTTS and last-6 thresholds, and at least 6 venue games
 function event(over = {}) {
   return {
     eventId: 'sr:match:77', matchId: 77, home: 'Alpha', away: 'Beta', homeId: 'sr:competitor:1', awayId: 'sr:competitor:2',
-    country: 'England', tournament: 'Championship', kickMs: KICK, hpos: 3, apos: 12, tableN: 24, tableSource: 'live',
+    country: 'England', tournament: 'Championship', kickMs: KICK, hpos: 3, apos: 22, tableN: 24, tableSource: 'live',
     odds: { home: 1.4, away: 6, 'dc-1x': 1.25, 'dc-x2': 1.6, 'dc-12': 1.2, 'over-25': 1.45, 'under-25': 1.4, 'over-15': 1.25, 'home-over-05': 1.22, '1up-home': 1.22, '1up-away': 1.28, 'dc1up-1x': 1.22, 'dc1up-x2': 1.24 },
     ...over,
   };
@@ -173,7 +173,7 @@ test('pickStrategy ranks NerdyTips legs by league-index score and never pads wit
 
 test('Ascending, Descending and Confidence take one tip per match at 1.45 or less, ordered as named', () => {
   const now = KICK - 3 * 3600_000;
-  const mk = (n, up) => event({ eventId: `sr:match:${n}`, matchId: n, homeId: `sr:competitor:${n * 2}`, awayId: `sr:competitor:${n * 2 + 1}`, hpos: 8, apos: 14, tableN: 24, odds: { home: 1.5, '1up-home': up } });
+  const mk = (n, up) => event({ eventId: `sr:match:${n}`, matchId: n, homeId: `sr:competitor:${n * 2}`, awayId: `sr:competitor:${n * 2 + 1}`, hpos: 3, apos: 22, tableN: 24, odds: { home: 1.5, '1up-home': up } });
   const board = [mk(1, 1.28), mk(2, 1.19), mk(3, 1.3), mk(4, 1.4), mk(5, 1.22)];
   const conf = { 1: 7, 2: 6, 3: 9, 4: 10, 5: 8 };
   const tips = new Map(board.map((e, i) => [e.eventId, { market: 'home', tip: 'home team wins', confidence: conf[i + 1], league: 'X' }]));

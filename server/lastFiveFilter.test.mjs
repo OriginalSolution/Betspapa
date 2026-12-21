@@ -99,7 +99,7 @@ test('games on or after kick-off are not counted in the last five', () => {
 test('the shared Codes filter applies the form rule after the standing rule', () => {
   const kick = 1_700_000_000 * 1000;
   const histories = new Map([[1, five(3)], [2, five(0)]]);
-  const catalogue = [{ eventId: 'sr:match:9', homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', tournament: 'League One', hpos: 8, apos: 12, tableN: 20, tableSource: 'live' }];
+  const catalogue = [{ eventId: 'sr:match:9', homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', tournament: 'League One', hpos: 3, apos: 18, tableN: 20, tableSource: 'live' }];
   const result = filterCodesLegs([
     { eventId: 'sr:match:9', market: 'home', odds: 1.3, home: 'Fav FC', homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', kickMs: kick },
     { eventId: 'sr:match:9', market: 'over25', odds: 1.3, homeId: 'sr:competitor:1', awayId: 'sr:competitor:2', kickMs: kick },

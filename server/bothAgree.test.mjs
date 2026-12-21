@@ -71,7 +71,7 @@ test('a fixture is listed from real last-10 samples and a short sample does not 
     ['9', home],
     ['8', away],
   ]);
-  const board = buildAgreeBoard([{ ...event('sr:match:9', 'sr:competitor:9', 'sr:competitor:8', '2026-11-28T10:00:00.000Z'), hpos: 8, apos: 12, tableN: 20, tableSource: 'live' }], sides, now);
+  const board = buildAgreeBoard([{ ...event('sr:match:9', 'sr:competitor:9', 'sr:competitor:8', '2026-11-28T10:00:00.000Z'), hpos: 3, apos: 18, tableN: 20, tableSource: 'live' }], sides, now);
   assert.equal(board.length, 1);
   assert.equal(board[0].home, 'Freiburg');
   assert.equal(board[0].quote, null);
@@ -149,9 +149,7 @@ test('the standing rule leaves a top-5 clash and a missing Bundesliga table off 
     home: 'Freiburg',
     away: 'Heidenheim',
     tournament: '3. Liga',
-    hpos: 8,
-    apos: 12,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     tableSource: 'live',
   };
   const board = buildAgreeBoard([clash, missingTop, kept], sides, now);

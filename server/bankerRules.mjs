@@ -38,6 +38,7 @@ import { excludedCountryReason } from '../src/lib/excludedCountry.mjs';
 import { LEAGUE_HOLD, holdQualified } from './leagueBlacklist.mjs';
 import { dropReason, strongAway } from './bankerFilters.mjs';
 import { standingsVerdict } from './standingsFilter.mjs';
+import { loseMarketVerdict } from './pedigreeGate.mjs';
 
 function leg(candidate, pick, label) {
   if (!pick || !(pick.price >= MIN_LEG)) return { drop: 'under 1.20' };
@@ -272,6 +273,8 @@ export function pickLeg(strategy, candidate, config = {}) {
   if (!picked?.drop) {
     const market = picked?.market || picked?.grade || bankerMarket(picked?.label);
     if (market && holdQualified({ ...candidate, market }, market)) return { drop: LEAGUE_HOLD };
+    const lose = loseMarketVerdict({ ...candidate, ...picked, market });
+    if (lose.applies && lose.drop) return { drop: lose.reason };
   }
   return picked;
 }

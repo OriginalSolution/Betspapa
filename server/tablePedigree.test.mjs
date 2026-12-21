@@ -42,7 +42,7 @@ function event(over = {}) {
     gpH: 8,
     gpA: 8,
     hpos: 3,
-    apos: 12,
+    apos: 15,
     hposS: 2,
     aposS: 9,
     odds: { home: 1.25, away: 4.2, 'dc-1x': 1.14, 'dc-x2': 2.1, 'dc-12': 1.22, 'dnb-home': 1.22, 'dnb-away': 1.24 },
@@ -127,22 +127,22 @@ test('home routing stays inside 1.20–1.30 and never falls through to DNB or DC
 
 test('away routing is DC X2 only for a top-3 side or a bottom-3 home side', () => {
   const top = reason(event({
-    hpos: 12, apos: 2, hposS: 10, aposS: 1,
+    hpos: 16, apos: 2, hposS: 10, aposS: 1,
     odds: { away: 1.22, 'dc-x2': 1.28, 'dnb-away': 1.21, 'dc-12': 1.2 },
   }));
   assert.equal(top.market, 'dc-x2');
   assert.equal(top.odds, 1.28);
-  assert.match(top.reason, /overall 12 v 2/);
+  assert.match(top.reason, /overall 16 v 2/);
   assert.match(top.reason, /home table 10/);
   assert.match(top.reason, /away table 1/);
-  assert.match(top.reason, /10 places/);
+  assert.match(top.reason, /14 places/);
   const bottom = reason(event({
-    hpos: 16, apos: 8, hposS: 14, aposS: 6, tableN: 18,
+    hpos: 16, apos: 3, hposS: 14, aposS: 2, tableN: 18,
     odds: { away: 1.2, 'dc-x2': 1.2, 'dnb-away': 1.25 },
   }));
   assert.equal(bottom.market, 'dc-x2');
   const edge = reason(event({
-    hpos: 8, apos: 3, hposS: 9, aposS: 2,
+    hpos: 15, apos: 3, hposS: 9, aposS: 2,
     odds: { away: 1.22, 'dc-x2': 1.3 },
   }));
   assert.equal(edge.market, 'dc-x2');
@@ -151,10 +151,10 @@ test('away routing is DC X2 only for a top-3 side or a bottom-3 home side', () =
     odds: { away: 1.22, 'dc-x2': 1.24, 'dnb-away': 1.22 },
   }));
   assert.equal(mid.ok, false);
-  assert.match(mid.reason, /not top 3/);
+  assert.match(mid.reason, /not top 3|mid-table clash|pedigree|bottom team/);
   assert.notEqual(mid.market, 'away');
   const noX2 = reason(event({
-    hpos: 12, apos: 1, hposS: 11, aposS: 2,
+    hpos: 16, apos: 1, hposS: 11, aposS: 2,
     odds: { away: 1.25, 'dc-x2': 1.31, 'dnb-away': 1.22 },
   }));
   assert.equal(noX2.ok, false);
@@ -173,12 +173,12 @@ test('pickStrategy books the higher side and records the ranks on the leg', () =
   assert.equal(picked.picks[0].market, 'home');
   assert.equal(picked.picks[0].odds, 1.25);
   assert.equal(picked.picks[0].hpos, 3);
-  assert.equal(picked.picks[0].apos, 12);
+  assert.equal(picked.picks[0].apos, 15);
   assert.equal(picked.picks[0].hposS, 2);
   assert.equal(picked.picks[0].aposS, 9);
-  assert.equal(picked.picks[0].gap, 9);
+  assert.equal(picked.picks[0].gap, 12);
   assert.equal(picked.picks[0].tableSource, 'live');
-  assert.match(picked.picks[0].reason, /overall 3 v 12/);
+  assert.match(picked.picks[0].reason, /overall 3 v 15/);
   const gap = event({ eventId: 'sr:match:43', hpos: 6, apos: 10, hposS: 4, aposS: 8 });
   const skipped = pickStrategy(TABLE_PEDIGREE_ID, [gap], buildIndexes([]), { now: NOW, requireOdds: true, priceOf: extraPriceOf });
   assert.equal(skipped.picks.length, 0);
@@ -264,11 +264,11 @@ test('ensureExtraStrategies books Table Pedigree from the cached match-day table
   const dir = mkdtempSync(join(tmpdir(), 'pedigree-'));
   const names = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot'];
   const specs = [
-    { id: 1, hpos: 6, apos: 12, hposS: 4, aposS: 10, odds: { home: 1.2 } },
-    { id: 2, hpos: 7, apos: 13, hposS: 5, aposS: 11, odds: { home: 1.25 } },
-    { id: 3, hpos: 8, apos: 14, hposS: 3, aposS: 12, odds: { home: 1.3 } },
+    { id: 1, hpos: 3, apos: 15, hposS: 2, aposS: 12, odds: { home: 1.2 } },
+    { id: 2, hpos: 4, apos: 16, hposS: 3, aposS: 13, odds: { home: 1.25 } },
+    { id: 3, hpos: 5, apos: 16, hposS: 3, aposS: 12, odds: { home: 1.3 } },
     { id: 4, hpos: 6, apos: 15, hposS: 2, aposS: 9, odds: { home: 1.42, 'dc-1x': 1.22, 'dnb-home': 1.21 } },
-    { id: 5, hpos: 14, apos: 2, hposS: 11, aposS: 1, odds: { away: 1.22, 'dc-x2': 1.27, 'dnb-away': 1.21, 'dc-12': 1.2 } },
+    { id: 5, hpos: 16, apos: 2, hposS: 13, aposS: 1, odds: { away: 1.22, 'dc-x2': 1.27, 'dnb-away': 1.21, 'dc-12': 1.2 } },
     { id: 6, hpos: 3, apos: 12, hposS: 2, aposS: 9, odds: { home: 1.24 }, tournament: 'WSL', home: 'Arsenal Women', away: 'Chelsea Women' },
   ];
   const fixtures = specs.map((spec) => event({
@@ -324,7 +324,7 @@ test('ensureExtraStrategies books Table Pedigree from the cached match-day table
   assert.equal(legs.some((leg) => ['away', 'dnb-home', 'dnb-away', 'dc-12'].includes(leg.market)), false);
   assert.ok(legs.every((leg) => /overall \d+ v \d+/.test(leg.reason) && /home table/.test(leg.reason) && /places/.test(leg.reason)));
   const away = legs.find((leg) => leg.market === 'dc-x2');
-  assert.equal(away.hposS, 11);
+  assert.equal(away.hposS, 13);
   assert.equal(away.aposS, 1);
-  assert.equal(away.gap, 12);
+  assert.equal(away.gap, 14);
 });

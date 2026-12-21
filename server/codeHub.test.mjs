@@ -74,8 +74,8 @@ function hubReady(n, over = {}) {
     awayId,
     league: over.league || 'League One',
     country: over.country || 'England',
-    hpos: over.hpos ?? 8,
-    apos: over.apos ?? 14,
+    hpos: over.hpos ?? 3,
+    apos: over.apos ?? 18,
     tableN: over.tableN ?? 20,
     tableSource: 'live',
     kickoff: new Date(KICK).toISOString(),
@@ -170,8 +170,8 @@ test('last-five losses and a double chance for the lower side are left off', () 
     legs: [detail({ eventId: 'sr:match:51', marketId: 10, outcomeId: 9, outcomeDescription: 'Home or Draw', odds: 1.22 })],
   }))];
   const catalogue = [
-    { eventId: 'sr:match:50', home: 'Home FC', away: 'Away FC', homeId, awayId: 'sr:competitor:45', league: 'League One', hpos: 8, apos: 12, tableN: 18, tableSource: 'live' },
-    { eventId: 'sr:match:51', home: 'Lower', away: 'Higher', league: 'League One', hpos: 12, apos: 4, tableN: 18, tableSource: 'live' },
+    { eventId: 'sr:match:50', home: 'Home FC', away: 'Away FC', homeId, awayId: 'sr:competitor:45', league: 'League One', hpos: 3, apos: 16, tableN: 18, tableSource: 'live' },
+    { eventId: 'sr:match:51', home: 'Lower', away: 'Higher', league: 'League One', hpos: 16, apos: 3, tableN: 18, tableSource: 'live' },
   ];
   const histories = new Map([[44, [1, 2, 3, 4, 5].map((id) => lossRow(id, KICK))]]);
   const board = assembleCodeHub(codes, { catalogue, histories, now: NOW });
@@ -245,7 +245,7 @@ test('a saved slip is marked from its booking leg when the public leg has no fla
         { eventId: 'sr:match:3', home: 'Ajax', away: 'Twente', label: 'Home', market: 'home', odds: 1.28, kickoff: '2026-12-16T15:00:00Z' },
       ],
       bookingLegs: [
-        { eventId: 'sr:match:1', league: 'League One', country: 'England', hpos: 4, apos: 10, tableN: 24, tableSource: 'live' },
+        { eventId: 'sr:match:1', league: 'League One', country: 'England', hpos: 3, apos: 22, tableN: 24, tableSource: 'live' },
         { eventId: 'sr:match:2', league: 'Scotland Premiership', country: 'Scotland', hpos: 1, apos: 2, tableN: 12, tableSource: 'live' },
       ],
       books: [],
@@ -307,7 +307,7 @@ test('a booking code is stored only when the bookmaker returns one for the whole
     now: () => NOW,
     gapMs: 0,
     catalogue: () => [0, 1, 2, 3, 4].map((index) => hubReady(300 + index, { home: `Side${index} FC` })),
-    attachTables: async (events) => events.map((event, index) => ({ ...hubReady(300 + index, { home: event.home || `Side${index} FC` }), ...event, hpos: 8, apos: 14, tableN: 20, tableSource: 'live', homeId: event.homeId || `sr:competitor:${300 + index}`, awayId: event.awayId || `sr:competitor:${1300 + index}` })),
+    attachTables: async (events) => events.map((event, index) => ({ ...hubReady(300 + index, { home: event.home || `Side${index} FC` }), ...event, hpos: 3, apos: 18, tableN: 20, tableSource: 'live', homeId: event.homeId || `sr:competitor:${300 + index}`, awayId: event.awayId || `sr:competitor:${1300 + index}` })),
     loadHistories: async (ids) => {
       const map = new Map();
       for (const id of ids || []) {
@@ -397,9 +397,7 @@ function weekLeg(index, day, market = 'home') {
     country: 'England',
     homeId: `sr:competitor:${index}`,
     awayId: `sr:competitor:${1000 + index}`,
-    hpos: 8,
-    apos: 12,
-    tableN: 20,
+    hpos: 3, apos: 18, tableN: 20,
     tableSource: 'live',
   };
 }

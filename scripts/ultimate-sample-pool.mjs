@@ -16,7 +16,7 @@ export function samplePool(date = new Date(Date.now() + 86400000).toISOString().
     league: `Test League ${1 + (i % 6)}`,
     country: 'Testland',
     hpos: 4,
-    apos: 12,
+    apos: 15,
     tableN: 18,
     tableSource: 'live',
     ko_utc: ko(i),
