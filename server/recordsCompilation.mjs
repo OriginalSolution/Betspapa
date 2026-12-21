@@ -18,7 +18,8 @@ import { guardPublishedLegs } from './slipValidator.mjs';
 import { priceAllowed } from './oddsRange.mjs';
 import { ntBlockedReason, ntBoost, ntDcx2StrictReason } from './ntRules.mjs';
 import { marketFromLeg } from './masterSlips.mjs';
-import { MIN_SLIP_LEGS } from './packSlips.mjs';
+import { MIN_SLIP_LEGS, slipHasStarted } from './packSlips.mjs';
+import { pedigreeLegVerdict } from './pedigreeGate.mjs';
 
 export const RECORDS_YESTERDAY = 'records-yesterday';
 export const RECORDS_WEEK = 'records-week';
@@ -516,11 +517,38 @@ function storedSlip(plan, booked) {
   };
 }
 
-export function publicRecordsView(state, { day } = {}) {
+function recordsLegStandingDrop(leg) {
+  if (!leg || typeof leg !== 'object') return true;
+  if (isExcludedCountryMatch(leg) || isBlockedLeague(leg)) return true;
+  if (isDc12(marketOf(leg))) return true;
+  if (!priceAllowed(marketOf(leg), leg.odds, { leg: stripFree(leg) })) return true;
+  return pedigreeLegVerdict({ ...leg, market: marketOf(leg) }).drop;
+}
+
+/** Unstarted booked slip that still fails the current standing rules. Started slips stay locked. */
+export function unstartedRecordsSlipBreaches(slip, { now = Date.now(), catalogue = [], histories } = {}) {
+  const clock = typeof now === 'function' ? now() : now;
+  if (!slip || slipHasStarted(slip, clock) || slipStarted(slip, clock)) return false;
+  if ((slip.legs || []).some((leg) => recordsLegStandingDrop(leg))) return true;
+  const historyCount = histories instanceof Map ? histories.size : (histories && typeof histories === 'object' ? Object.keys(histories).length : 0);
+  // Last-5 needs a loaded history map. An empty map must not churn clean booked slips.
+  if (!historyCount) return false;
+  const clean = qualifyRecordsLegs(slip.legs || [], { catalogue, histories, now: clock });
+  const guarded = guardPublishedLegs(clean, { kind: 'codes', catalogue, histories, now: clock });
+  if (guarded.length < RECORDS_SLIP_MIN) return true;
+  return slipSignature(guarded) !== slip.sig;
+}
+
+export function publicRecordsView(state, { day, now = Date.now() } = {}) {
+  const clock = typeof now === 'function' ? now() : now;
   const current = state && (!day || state.day === day) ? state : emptyRecordsState(day);
   const compilations = RECORDS_COMPILATIONS.map((meta) => {
     const row = current.compilations?.[meta.id] || {};
-    const booked = (row.booked || []).filter((slip) => slip?.code);
+    const booked = (row.booked || []).filter((slip) => {
+      if (!slip?.code) return false;
+      if (slipHasStarted(slip, clock) || slipStarted(slip, clock)) return true;
+      return !(slip.legs || []).some((leg) => recordsLegStandingDrop(leg));
+    });
     const bookedSigs = new Set(booked.map((slip) => slip.sig).filter(Boolean));
     const extras = (row.planned || []).filter((slip) => slip?.sig && !bookedSigs.has(slip.sig));
     const source = [...booked, ...extras].slice(0, MAX_RECORDS_SLIPS);
@@ -573,8 +601,18 @@ export async function runRecordsPass({
 } = {}) {
   const clock = typeof now === 'function' ? now() : now;
   let next = state && state.day === day ? state : emptyRecordsState(day);
-  if (!coreReady) return next;
-  if (clock < Number(next.booking?.backoffUntil || 0)) return next;
+  // Recheck before any early return. A deploy that tightens standing rules
+  // must drop unstarted booked slips even when booking is waiting on core
+  // strategies or a rate-limit backoff. Started slips stay locked.
+  next = recheckRecordsState(next, { now: clock, catalogue, histories });
+  if (!coreReady) {
+    if (file) writeRecordsState(file, next);
+    return next;
+  }
+  if (clock < Number(next.booking?.backoffUntil || 0)) {
+    if (file) writeRecordsState(file, next);
+    return next;
+  }
 
   const planned = planRecordsCompilations({ today: day, settled, openLegs, catalogue, histories, now: clock });
   next.day = day;
@@ -651,6 +689,7 @@ export async function runRecordsPass({
 }
 
 function slipStarted(slip, clock) {
+  if (slipHasStarted(slip, clock)) return true;
   const first = Math.min(...(slip?.legs || []).map((leg) => storedKickMs(leg) || Number(leg.kickMs) || Date.parse(leg.kickoff || '')).filter((ms) => ms > 0));
   return Number.isFinite(first) && first <= clock;
 }
@@ -666,10 +705,7 @@ export function recheckRecordsState(state, { now = Date.now(), catalogue = [], h
         kept.push(slip);
         continue;
       }
-      const clean = qualifyRecordsLegs(slip.legs || [], { catalogue, histories, now: clock });
-      const guarded = guardPublishedLegs(clean, { kind: 'codes', catalogue, histories, now: clock });
-      if (guarded.length < RECORDS_SLIP_MIN) continue;
-      if (slipSignature(guarded) !== slip.sig) continue;
+      if (unstartedRecordsSlipBreaches(slip, { now: clock, catalogue, histories })) continue;
       kept.push(slip);
     }
     row.booked = kept.filter((slip) => slip.code);
