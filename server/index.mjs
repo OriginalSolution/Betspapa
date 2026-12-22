@@ -23,6 +23,7 @@ import { legOpen, priceInRange } from './oddsRange.mjs';
 import { createClient, filterByRange, providerDates } from './football.mjs';
 import { countryForRequest } from './geo.mjs';
 import { fcmConfigured, pruneStaleDevices, sendTestPush, startPushWatch } from './push.mjs';
+import { readLiveInPlay } from './liveInPlay.mjs';
 import { deletePromo, listPromos, promoPng, publicPromos, syncPromos } from './promo/service.mjs';
 import { bookGroups } from './bookOnDemand.mjs';
 import { slimLivePayload } from './liveSlim.mjs';
@@ -492,21 +493,7 @@ async function cached(key, ttl, fn) {
 }
 
 async function loadInPlay() {
-  return cached('inplay-football', 20_000, async () => {
-    const response = await fetch(
-      'https://www.sportybet.com/api/gh/factsCenter/liveOrPrematchEvents?sportId=sr%3Asport%3A1',
-      {
-        headers: {
-          Accept: 'application/json',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36',
-          Referer: 'https://www.sportybet.com/gh/sport/football',
-        },
-        signal: AbortSignal.timeout(45_000),
-      },
-    );
-    if (!response.ok) throw new Error(`In-play scores returned ${response.status}`);
-    return response.json();
-  });
+  return cached('inplay-football', 20_000, () => readLiveInPlay());
 }
 
 function withOccurrence(events) {

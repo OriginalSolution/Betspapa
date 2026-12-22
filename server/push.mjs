@@ -58,6 +58,10 @@ const LIVE_HEADERS = {
  * Google reported success and the shade stayed empty.
  */
 export const PUSH_TTL = '3600s';
+/** Google OAuth and FCM HTTP v1 must not hang a tick forever. */
+export const FCM_FETCH_TIMEOUT_MS = 15_000;
+/** A tick that has not finished by then is treated as wedged and the lock is taken back. */
+export const TICK_HUNG_MS = 120_000;
 
 /**
  * A goal that reaches the phone 50 minutes late is noise, so live events expire
@@ -1215,6 +1219,7 @@ async function googleToken(account) {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
+    signal: AbortSignal.timeout(FCM_FETCH_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error(`FCM auth returned ${response.status}`);
   const json = await response.json();
@@ -1247,6 +1252,7 @@ export async function sendMessage(account, payload) {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(FCM_FETCH_TIMEOUT_MS),
   });
   const text = await response.text();
   let body = {};
@@ -1749,6 +1755,9 @@ export function startPushWatch(options = {}) {
   let announced = false;
   let curlAnnounced = false;
   let ticking = false;
+  let tickStartedAt = 0;
+  let tickSeq = 0;
+  const tickHungMs = options.tickHungMs ?? TICK_HUNG_MS;
   let timer = null;
   let lastQuietLog = 0;
   const stats = {
@@ -1781,12 +1790,18 @@ export function startPushWatch(options = {}) {
   const RATE_BACKOFF_MS = [30_000, 60_000, 120_000, 180_000];
 
   async function tick() {
-    if (ticking) return;
+    if (ticking) {
+      const hungFor = clock() - tickStartedAt;
+      if (hungFor < tickHungMs) return;
+      log(`Previous tick hung for ${Math.round(hungFor / 1000)}s; resetting lock and resuming.`);
+    }
+    const seq = ++tickSeq;
     ticking = true;
+    tickStartedAt = clock();
     try {
       await runTick();
     } finally {
-      ticking = false;
+      if (seq === tickSeq) ticking = false;
     }
   }
 

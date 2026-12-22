@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { acceptDevice, BASELINE_MAX_AGE_MS, builderSlipFrom, builderSlipsFrom, CARRY_MS, carryForward, tokenIsDead, ttlFor, channelFor, createDeviceBook, diffMatches, fcmConfigured, messageFor, normalizeLive, notesForDevice, publicFcm, PUSH_TTL, slipNote, slipNotes, startPushWatch, stripBookmakerUrls, teamFollows, teamListsFrom, trendNotes } from './push.mjs';
+import { acceptDevice, BASELINE_MAX_AGE_MS, builderSlipFrom, builderSlipsFrom, CARRY_MS, carryForward, tokenIsDead, ttlFor, channelFor, createDeviceBook, diffMatches, FCM_FETCH_TIMEOUT_MS, fcmConfigured, messageFor, normalizeLive, notesForDevice, publicFcm, PUSH_TTL, sendMessage, slipNote, slipNotes, startPushWatch, stripBookmakerUrls, teamFollows, teamListsFrom, TICK_HUNG_MS, trendNotes } from './push.mjs';
 
 test('team marks travel with the phone and are not capped at a dozen', () => {
   assert.equal(teamListsFrom({}), undefined);
@@ -347,7 +348,7 @@ test('a refreshed token replaces the old one and keeps its sent ids', () => {
   assert.deepEqual(book.list()[0].follows.matches, ['sr:match:1']);
 });
 
-function watchHarness({ detail } = {}) {
+function watchHarness({ detail, sendImpl, log, tickHungMs } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'betspapa-push-'));
   const book = createDeviceBook(dir);
   book.register({
@@ -366,7 +367,7 @@ function watchHarness({ detail } = {}) {
     if (state.limited) return { ok: true, json: async () => ({ bizCode: 19411, innerMsg: 'Rate Limit Exceeded', message: 'Rate limit exceeded.' }) };
     return { ok: true, json: async () => ({ data: [{ name: 'League', categoryName: 'Ghana', events: state.events }] }) };
   };
-  const send = async (_account, message) => {
+  const send = sendImpl || (async (_account, message) => {
     if (state.failNext > 0) {
       state.failNext -= 1;
       const error = new Error('FCM returned 503');
@@ -375,14 +376,14 @@ function watchHarness({ detail } = {}) {
     }
     sent.push(message.message.data);
     return { dropped: false, ok: true, status: 200, body: { name: 'projects/betspapa-app/messages/1' } };
-  };
+  });
   const livescore = {
     rows: async () => {
       if (state.lsFail) throw new Error('Livescore returned 500');
       return state.ls || [];
     },
   };
-  const watch = startPushWatch({ dir, book, env, fetchImpl, send, log() {}, now: () => state.now, detailImpl: detail, livescore });
+  const watch = startPushWatch({ dir, book, env, fetchImpl, send, log: log || (() => {}), now: () => state.now, detailImpl: detail, livescore, tickHungMs });
   return { watch, state, sent };
 }
 
@@ -593,4 +594,103 @@ test('deleting a device removes that push token and leaves the others', () => {
   assert.deepEqual(book.list().map((item) => item.token), [other]);
   book.drop(token);
   assert.equal(book.list().length, 1);
+});
+
+test('Google token and FCM send fetches carry a 15s abort timeout', async () => {
+  assert.equal(FCM_FETCH_TIMEOUT_MS, 15_000);
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const account = {
+    project_id: 'betspapa-app',
+    client_email: 'push@betspapa-app.iam.gserviceaccount.com',
+    private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+  };
+  const seen = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    seen.push({ url: String(url), signal: init?.signal });
+    if (String(url).includes('oauth2.googleapis.com')) {
+      return { ok: true, json: async () => ({ access_token: 'tok', expires_in: 3600 }) };
+    }
+    return { ok: true, status: 200, text: async () => '{"name":"projects/betspapa-app/messages/1"}' };
+  };
+  try {
+    const result = await sendMessage(account, { message: { token: 'fcm-token-value-that-is-long-enough', data: { kind: 'goal' } } });
+    assert.equal(result.ok, true);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(seen.length, 2);
+  assert.match(seen[0].url, /oauth2\.googleapis\.com\/token/);
+  assert.match(seen[1].url, /fcm\.googleapis\.com/);
+  for (const row of seen) {
+    assert.ok(row.signal, 'fetch must receive an AbortSignal');
+    assert.equal(typeof row.signal.aborted, 'boolean');
+  }
+});
+
+async function waitFor(predicate, label) {
+  for (let i = 0; i < 50; i += 1) {
+    if (predicate()) return;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  throw new Error(`timed out waiting for ${label}`);
+}
+
+test('a hung tick is reset after the ceiling and a stale finally does not clear the new lock', async () => {
+  assert.equal(TICK_HUNG_MS, 120_000);
+  const dir = mkdtempSync(join(tmpdir(), 'betspapa-push-hang-'));
+  const book = createDeviceBook(dir);
+  const logs = [];
+  const gates = [];
+  const state = { events: [EVENT('0:0')], now: 1_000_000, hang: false, reads: 0 };
+  const env = { FCM_SERVICE_ACCOUNT_JSON: '{"project_id":"betspapa-app","client_email":"push@betspapa-app.iam.gserviceaccount.com","private_key":"test-key"}' };
+  const fetchImpl = async () => {
+    state.reads += 1;
+    if (state.hang) await new Promise((resolve) => gates.push(resolve));
+    return { ok: true, json: async () => ({ data: [{ name: 'League', categoryName: 'Ghana', events: state.events }] }) };
+  };
+  const watch = startPushWatch({
+    dir,
+    book,
+    env,
+    fetchImpl,
+    send: async () => ({ dropped: false, ok: true, status: 200, body: { name: 'projects/betspapa-app/messages/1' } }),
+    log: (message) => logs.push(message),
+    now: () => state.now,
+    tickHungMs: TICK_HUNG_MS,
+    livescore: { rows: async () => [] },
+    detailImpl: async () => null,
+  });
+
+  await watch.tick();
+  state.hang = true;
+  state.now += 25_000;
+  const hungTick = watch.tick();
+  await waitFor(() => gates.length === 1, 'the first tick to hang');
+
+  const readsWhileHung = state.reads;
+  state.now += 25_000;
+  await watch.tick();
+  assert.equal(state.reads, readsWhileHung, 'a tick still inside the ceiling is skipped');
+
+  state.now += TICK_HUNG_MS;
+  const recovered = watch.tick();
+  await waitFor(() => gates.length === 2, 'the watchdog to start a new tick');
+  assert.match(logs.join('\n'), /Previous tick hung for \d+s; resetting lock and resuming/);
+  assert.ok(state.reads > readsWhileHung);
+
+  gates[0]();
+  await hungTick;
+  const readsAfterStale = state.reads;
+  state.now += 25_000;
+  await watch.tick();
+  assert.equal(state.reads, readsAfterStale, 'the stale tick finally must not clear the active lock');
+
+  state.hang = false;
+  gates[1]();
+  await recovered;
+  state.now += 25_000;
+  const readsAfterRecovered = state.reads;
+  await watch.tick();
+  assert.ok(state.reads > readsAfterRecovered, 'ticks resume after the recovered tick finishes');
 });
