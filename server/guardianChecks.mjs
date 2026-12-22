@@ -315,7 +315,13 @@ export function evaluateChecks(input = {}) {
     }
     if (blindMin >= 10) {
       pushOk = false;
-      pushMessage = `Alerts are blind: no good live-feed read for ${blindMin} min.${feed.rateLimited ? ' SportyBet is rate-limiting the server (19411).' : ''} ${pushMessage}`;
+      const stopped = feed.reads1h === 0
+        ? ' The live-alert watcher stopped polling (0 reads in the last hour).'
+        : '';
+      const limited = feed.rateLimited && feed.reads1h !== 0
+        ? ' SportyBet is rate-limiting the server (19411).'
+        : '';
+      pushMessage = `Alerts are blind: no good live-feed read for ${blindMin} min.${stopped}${limited} ${pushMessage}`;
     } else if (failRate > 0.5) {
       pushOk = false;
       pushMessage = `Live feed is unreliable: ${feed.failed1h} of ${feed.reads1h} reads failed in the last hour.${feed.rateLimited ? ' SportyBet is rate-limiting the server (19411).' : ''} ${pushMessage}`;

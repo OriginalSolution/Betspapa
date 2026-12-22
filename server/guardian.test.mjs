@@ -324,6 +324,39 @@ test('push reports the live feed and FCM send counts, and the app payload warns 
   assert.match(down.checks.find((row) => row.id === 'push').message, /503/);
   const waiting = evaluateChecks({ ...healthyInput(), feedOk: null });
   assert.equal(waiting.checks.find((row) => row.id === 'push').ok, true);
+  const now = Date.now();
+  const stalled = evaluateChecks({
+    ...healthyInput(now),
+    now,
+    feedOk: false,
+    feedError: 'SportyBet rate-limited the server (bizCode 19411)',
+    pushFeed: {
+      lastFeedOkAt: new Date(now - 20 * 60_000).toISOString(),
+      startedAt: new Date(now - 60 * 60_000).toISOString(),
+      reads1h: 0,
+      failed1h: 0,
+      rateLimited: true,
+    },
+  });
+  const stalledPush = stalled.checks.find((row) => row.id === 'push');
+  assert.equal(stalledPush.ok, false);
+  assert.match(stalledPush.message, /Alerts are blind/);
+  assert.match(stalledPush.message, /live-alert watcher stopped polling \(0 reads in the last hour\)/);
+  assert.equal(stalledPush.message.includes('SportyBet is rate-limiting the server (19411)'), false);
+  const limited = evaluateChecks({
+    ...healthyInput(now),
+    now,
+    feedOk: false,
+    feedError: 'SportyBet rate-limited the server (bizCode 19411)',
+    pushFeed: {
+      lastFeedOkAt: new Date(now - 20 * 60_000).toISOString(),
+      startedAt: new Date(now - 60 * 60_000).toISOString(),
+      reads1h: 12,
+      failed1h: 12,
+      rateLimited: true,
+    },
+  });
+  assert.match(limited.checks.find((row) => row.id === 'push').message, /SportyBet is rate-limiting the server \(19411\)/);
   const heavy = evaluateChecks({ ...healthyInput(), payloadBytes: 401 * 1024 });
   const payload = heavy.checks.find((row) => row.id === 'payload');
   assert.equal(payload.ok, false);
