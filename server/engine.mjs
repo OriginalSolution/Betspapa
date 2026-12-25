@@ -11,12 +11,21 @@ import { attachTableSides } from './tableSides.mjs';
 import { loadSettled, rememberSettled, saveSettled } from './research.mjs';
 import { inspectBooks, repairSettlement } from './quality.mjs';
 import { SLIP_CONCURRENCY, bookSlips, bookableLegs, bookingGroups, pruneSlipCache, slipView, tierSlips, trendGroups } from './slips.mjs';
-import { loadExtraPrices, loadUpcomingEvents, mergePrices } from './upcoming.mjs';
+import { abandonUpcomingLoads, loadExtraPrices, loadUpcomingEvents, mergePrices } from './upcoming.mjs';
 import { loadEngineSnapshot, publishEngineSnapshot } from './engineSnapshot.mjs';
 import { collapsedLegs, shapeSample } from './guardianOps.mjs';
 
 const FEED = 'https://api.betspapa.com/api/sportybet/upcoming';
 const INTERVAL_MS = 15 * 60 * 1000;
+const FEED_TIMEOUT_MS = 120_000;
+
+function withTimeout(promise, ms, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 function emptyState() {
   return {
@@ -317,6 +326,7 @@ export function createEngine(options = {}) {
   let activeGen = 0;
   let cycleStartedAt = null;
   const hangMs = options.hangMs ?? INTERVAL_MS * 2;
+  const feedTimeoutMs = options.feedTimeoutMs ?? FEED_TIMEOUT_MS;
   let publishChain = Promise.resolve();
   let pendingSnapshot = null;
   let snapshotBusy = false;
@@ -489,7 +499,9 @@ export function createEngine(options = {}) {
     snapshotBoard(state);
     let events = state.events;
     try {
-      events = await fetchFeed();
+      const feed = Promise.resolve().then(() => fetchFeed());
+      feed.catch(() => {});
+      events = await withTimeout(feed, feedTimeoutMs, 'Fixture feed timed out');
       state = { ...state, events, feedAt: new Date().toISOString(), feedError: null };
       log('log', `Fixture feed ok (${events.length} events).`);
     } catch (error) {
@@ -694,6 +706,11 @@ export function createEngine(options = {}) {
       activeGen += 1;
       running = null;
       cycleStartedAt = null;
+      try {
+        (options.abandonFeed || abandonUpcomingLoads)();
+      } catch (error) {
+        log('error', `Could not abandon the shared fixture load: ${error instanceof Error ? error.message : error}`);
+      }
       log('error', 'The booking cycle hung past two intervals. Starting another.');
     }
     if (!running) {

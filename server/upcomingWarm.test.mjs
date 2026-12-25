@@ -16,7 +16,7 @@ writeFileSync(
     { eventId: 'sr:match:2', home: 'C', away: 'D', kickoff: longAgo },
   ] }),
 );
-const { loadUpcomingEvents, warmStartEvents } = await import('./upcoming.mjs');
+const { abandonUpcomingLoads, loadUpcomingEvents, warmStartEvents } = await import('./upcoming.mjs');
 
 test('warm start drops fixtures that kicked off over 3 h ago', () => {
   assert.deepEqual(warmStartEvents().map((event) => event.eventId), ['sr:match:1']);
@@ -33,4 +33,5 @@ test('a cold public read answers from the kept catalogue while SportyBet is slow
   assert.ok(Date.now() - started < 1000);
   assert.deepEqual(events.map((event) => event.eventId), ['sr:match:1']);
   assert.ok(calls >= 1, 'a fresh catalogue starts loading in the background');
+  abandonUpcomingLoads();
 });

@@ -44,6 +44,22 @@ test('an empty board is restored and rebooked, a fresh board is left alone', asy
   assert.deepEqual(calls, ['restore', 'rerun']);
 });
 
+test('a stale feed is reported even while a cycle is running', () => {
+  const now = Date.now();
+  const stale = {
+    updatedAt: new Date(now).toISOString(),
+    feedAt: new Date(now - 40 * 60 * 1000).toISOString(),
+    books: { sportybet: { parts: [{ code: 'KEEP1' }] } },
+    master: { id: 'master', legs: [{ market: 'over15', odds: 1.25, kickoff: new Date(now + 3_600_000).toISOString() }], books: { sportybet: { parts: [{ code: 'KEEP1' }] } } },
+    trends: [],
+    tiers: [],
+  };
+  const working = inspectEngine(stale, now, { booking: true });
+  assert.equal(working.ok, false);
+  assert.ok(working.issues.some((issue) => issue.code === 'stale-feed'));
+  assert.equal(working.issues.some((issue) => issue.code === 'stale-cycle'), false);
+});
+
 test('a cycle that is still booking is not an empty or stale board', () => {
   const now = Date.now();
   const open = {

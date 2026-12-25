@@ -26,9 +26,43 @@ const KICKED_OFF_KEEP_MS = 3 * 60 * 60_000;
 /** Smaller market groups for when the full request times out upstream. The first group carries 1X2. */
 export const MARKET_GROUPS = ['1,10,11,18', '19,20,29,31', '32,60,68,90', '857,60100,60110,60200'];
 
-const cache = { loadedAt: 0, events: [], pending: null, catalogue: null, coolUntil: 0 };
+const cache = { loadedAt: 0, events: [], pending: null, catalogue: null, coolUntil: 0, gen: 0 };
 export const RATE_LIMIT_WAITS = [1500, 4000];
 const RATE_LIMIT_COOL_MS = 90_000;
+/** Shared catalogue / extra-price loads must settle. A hung fetch used to leave `pending` forever. */
+export const LOAD_DEADLINE_MS = 90_000;
+const deadlineTimers = new Set();
+
+function withDeadline(promise, ms, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      deadlineTimers.delete(timer);
+      const error = new Error(message);
+      error.timedOut = true;
+      reject(error);
+    }, ms);
+    deadlineTimers.add(timer);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    clearTimeout(timer);
+    deadlineTimers.delete(timer);
+  });
+}
+
+function abandonSlot(slot) {
+  slot.gen = (slot.gen || 0) + 1;
+  slot.pending = null;
+}
+
+/** Drop any in-flight catalogue or price load so the next caller starts a fresh one. */
+export function abandonUpcomingLoads() {
+  abandonSlot(cache);
+  abandonSlot(extraCache);
+  abandonSlot(handicapCache);
+  for (const timer of deadlineTimers) clearTimeout(timer);
+  deadlineTimers.clear();
+}
 
 /** SportyBet answers 200 with bizCode 19411 / innerMsg "Rate Limit Exceeded" when the box IP is throttled. */
 export function isRateLimited(payload) {
@@ -380,9 +414,10 @@ async function loadAll(fetchImpl, markets = CATALOGUE_MARKETS) {
     .sort((a, b) => a.kickoff.localeCompare(b.kickoff));
 }
 
-function refresh(fetchImpl) {
+function refresh(fetchImpl, deadlineMs = LOAD_DEADLINE_MS) {
   if (cache.pending) return cache.pending;
-  cache.pending = loadAll(fetchImpl)
+  const gen = (cache.gen = (cache.gen || 0) + 1);
+  const work = loadAll(fetchImpl)
     .catch(async (error) => {
       if (error?.rateLimited) throw error;
       console.error(`[fixtures] Catalogue failed (${error instanceof Error ? error.message : error}). Trying smaller market groups.`);
@@ -403,13 +438,26 @@ function refresh(fetchImpl) {
     })
     .then((events) => {
       if (!events.length) throw new Error('Fixture catalogue returned no events');
+      if (gen !== cache.gen) return events;
       cache.events = events;
       cache.loadedAt = Date.now();
       return events;
+    });
+  work.catch(() => {});
+  let pending;
+  pending = withDeadline(work, deadlineMs, 'Fixture catalogue load timed out')
+    .catch((error) => {
+      if (error?.timedOut && gen === cache.gen) {
+        cache.gen += 1;
+        if (cache.pending === pending) cache.pending = null;
+        console.error(`[fixtures] Catalogue load timed out after ${deadlineMs}ms.`);
+      }
+      throw error;
     })
     .finally(() => {
-      cache.pending = null;
+      if (cache.pending === pending) cache.pending = null;
     });
+  cache.pending = pending;
   return cache.pending;
 }
 
@@ -417,33 +465,47 @@ function refresh(fetchImpl) {
  * Cached real fixture list. A stale list (under an hour old) is returned at once
  * while a fresh one loads in the background. Throws when nothing real is available.
  */
-const extraCache = { loadedAt: 0, prices: new Map(), pending: null };
+const extraCache = { loadedAt: 0, prices: new Map(), pending: null, gen: 0 };
 
 /** Corner and card prices are omitted when requested together with the main lines, so they load on their own. */
-export async function loadExtraPrices({ fetchImpl = fetch } = {}) {
+export async function loadExtraPrices({ fetchImpl = fetch, deadlineMs = LOAD_DEADLINE_MS } = {}) {
   if (extraCache.prices.size && Date.now() - extraCache.loadedAt < CACHE_TTL_MS) return extraCache.prices;
   if (extraCache.pending) return extraCache.pending;
-  extraCache.pending = loadAll(fetchImpl, EXTRA_MARKETS)
-    .then((events) => {
-      const prices = new Map(events.filter((event) => event.odds && Object.keys(event.odds).length).map((event) => [event.eventId, event.odds]));
-      extraCache.prices = prices;
-      extraCache.loadedAt = Date.now();
-      return prices;
+  const gen = (extraCache.gen = (extraCache.gen || 0) + 1);
+  const work = loadAll(fetchImpl, EXTRA_MARKETS).then((events) => {
+    const prices = new Map(events.filter((event) => event.odds && Object.keys(event.odds).length).map((event) => [event.eventId, event.odds]));
+    if (gen !== extraCache.gen) return prices;
+    extraCache.prices = prices;
+    extraCache.loadedAt = Date.now();
+    return prices;
+  });
+  work.catch(() => {});
+  let pending;
+  pending = withDeadline(work, deadlineMs, 'Corner and card prices timed out')
+    .catch((error) => {
+      if (error?.timedOut && gen === extraCache.gen) {
+        extraCache.gen += 1;
+        if (extraCache.pending === pending) extraCache.pending = null;
+        console.error(`[fixtures] Corner and card prices timed out after ${deadlineMs}ms.`);
+      }
+      throw error;
     })
     .finally(() => {
-      extraCache.pending = null;
+      if (extraCache.pending === pending) extraCache.pending = null;
     });
+  extraCache.pending = pending;
   return extraCache.pending;
 }
 
 const HANDICAP_MARKETS = '14';
-const handicapCache = { loadedAt: 0, prices: new Map(), pending: null };
+const handicapCache = { loadedAt: 0, prices: new Map(), pending: null, gen: 0 };
 
 /** European handicap prices (market 14), loaded on their own so the main catalogue stays light. */
-export async function loadHandicapPrices({ fetchImpl = fetch } = {}) {
+export async function loadHandicapPrices({ fetchImpl = fetch, deadlineMs = LOAD_DEADLINE_MS } = {}) {
   if (handicapCache.prices.size && Date.now() - handicapCache.loadedAt < CACHE_TTL_MS) return handicapCache.prices;
   if (handicapCache.pending) return handicapCache.pending;
-  handicapCache.pending = loadAll(fetchImpl, HANDICAP_MARKETS)
+  const gen = (handicapCache.gen = (handicapCache.gen || 0) + 1);
+  const work = loadAll(fetchImpl, HANDICAP_MARKETS)
     .then((events) => {
       const prices = new Map();
       for (const event of events) {
@@ -452,6 +514,7 @@ export async function loadHandicapPrices({ fetchImpl = fetch } = {}) {
         if (event.odds?.['hcp01-away']) odds['hcp01-away'] = event.odds['hcp01-away'];
         if (Object.keys(odds).length) prices.set(event.eventId, odds);
       }
+      if (gen !== handicapCache.gen) return prices;
       handicapCache.prices = prices;
       handicapCache.loadedAt = Date.now();
       return prices;
@@ -459,10 +522,22 @@ export async function loadHandicapPrices({ fetchImpl = fetch } = {}) {
     .catch((error) => {
       console.error(`[fixtures] Handicap prices failed: ${error instanceof Error ? error.message : error}`);
       return handicapCache.prices;
+    });
+  let pending;
+  pending = withDeadline(work, deadlineMs, 'Handicap prices timed out')
+    .catch((error) => {
+      if (error?.timedOut && gen === handicapCache.gen) {
+        handicapCache.gen += 1;
+        if (handicapCache.pending === pending) handicapCache.pending = null;
+        console.error(`[fixtures] Handicap prices timed out after ${deadlineMs}ms.`);
+      }
+      console.error(`[fixtures] Handicap prices failed: ${error instanceof Error ? error.message : error}`);
+      return handicapCache.prices;
     })
     .finally(() => {
-      handicapCache.pending = null;
+      if (handicapCache.pending === pending) handicapCache.pending = null;
     });
+  handicapCache.pending = pending;
   return handicapCache.pending;
 }
 
@@ -486,11 +561,11 @@ export function warmStartEvents(now = Date.now(), env = process.env) {
   return overlayLive(kept.events, [], now);
 }
 
-export async function loadUpcomingEvents({ force = false, fetchImpl = fetch, warm = false } = {}) {
+export async function loadUpcomingEvents({ force = false, fetchImpl = fetch, warm = false, deadlineMs = LOAD_DEADLINE_MS } = {}) {
   if (warm && !force && !cache.events.length) {
     const kept = warmStartEvents();
     if (kept.length) {
-      refresh(fetchImpl).catch((error) => console.error(`[fixtures] Cold-start refresh failed: ${error.message}`));
+      refresh(fetchImpl, deadlineMs).catch((error) => console.error(`[fixtures] Cold-start refresh failed: ${error.message}`));
       return kept;
     }
   }
@@ -498,8 +573,8 @@ export async function loadUpcomingEvents({ force = false, fetchImpl = fetch, war
   if (!force && cache.events.length && age < CACHE_TTL_MS) return cache.events;
   if (!force && cache.events.length && age < STALE_MS && Date.now() < cache.coolUntil) return cache.events;
   if (!force && cache.events.length && age < STALE_MS) {
-    refresh(fetchImpl).catch((error) => console.error(`[fixtures] Background refresh failed: ${error.message}`));
+    refresh(fetchImpl, deadlineMs).catch((error) => console.error(`[fixtures] Background refresh failed: ${error.message}`));
     return cache.events;
   }
-  return refresh(fetchImpl);
+  return refresh(fetchImpl, deadlineMs);
 }
