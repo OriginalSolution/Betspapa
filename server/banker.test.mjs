@@ -499,3 +499,67 @@ test('Record keeps last week when the week tab rolls on Monday', () => {
   assert.equal(short.length, 0);
 });
 
+test('a stuck Codes busy flag resets after its timeout and a stale finally cannot clear the new pass', async () => {
+  let clock = Date.parse('2026-11-23T07:00:00.000Z');
+  let hangNext = true;
+  const releases = [];
+  let reads = 0;
+  const logs = [];
+  const empty = { bizCode: 10000, data: { tournaments: [], totalNum: 0 } };
+  const banker = createBanker({
+    dir: mkdtempSync(join(tmpdir(), 'banker-busy-')),
+    now: () => clock,
+    busyStuckMs: 5_000,
+    book: false,
+    request: async () => {
+      reads += 1;
+      if (hangNext) {
+        hangNext = false;
+        await new Promise((resolve) => {
+          releases.push(resolve);
+        });
+      }
+      return empty;
+    },
+    log: { error: (message) => logs.push(String(message)), info() {}, log() {} },
+  });
+
+  const first = banker.tick();
+  const waitFirst = Date.now();
+  while (releases.length < 1 && Date.now() - waitFirst < 500) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(releases.length, 1);
+  const hungReads = reads;
+
+  const skipped = await banker.tick();
+  assert.equal(reads, hungReads, 'a tick still inside the ceiling is skipped');
+  assert.ok(skipped);
+
+  hangNext = true;
+  clock += 6_000;
+  const recovered = banker.tick();
+  const waitSecond = Date.now();
+  while (releases.length < 2 && Date.now() - waitSecond < 500) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(releases.length, 2);
+  assert.ok(reads > hungReads);
+  assert.match(logs.join('\n'), /Codes strategies hung for \d+s; resetting busy flag/);
+
+  releases[0]();
+  await first;
+  const afterFirst = reads;
+  const third = banker.tick();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(reads, afterFirst, 'the stale tick finally must not clear the active busy flag');
+
+  releases[1]();
+  await recovered;
+  hangNext = true;
+  clock += 61 * 60 * 1000;
+  const after = banker.tick();
+  const waitThird = Date.now();
+  while (releases.length < 3 && Date.now() - waitThird < 500) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(releases.length, 3, 'ticks resume after the recovered tick finishes');
+  releases[2]();
+  await after;
+  await third;
+});
+

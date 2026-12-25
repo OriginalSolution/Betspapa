@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { boardHasCodes, createEngine, holdMasterCodes, preserveBoard } from './engine.mjs';
 import { publishEngineSnapshot } from './engineSnapshot.mjs';
+import { abandonUpcomingLoads, loadUpcomingEvents } from './upcoming.mjs';
 
 const now = new Date('2026-11-10T12:00:00.000Z');
 const events = [
@@ -202,6 +203,83 @@ test('a missing snapshot token is logged once and the booked board stays on disk
   }, '');
   assert.equal(fetches, 0);
   assert.deepEqual(blocked, { ok: false, error: 'no snapshot token' });
+});
+
+test('a hung fixture feed times out so the cycle can finish', async () => {
+  const logs = [];
+  const engine = createEngine({
+    dir: mkdtempSync(join(tmpdir(), 'betspapa-engine-')),
+    loadEvents: () => new Promise(() => {}),
+    loadHistories: async () => new Map(),
+    now: () => now,
+    retryMs: 0,
+    feedTimeoutMs: 40,
+    log: (level, message) => logs.push(`${level}:${message}`),
+  });
+  const started = Date.now();
+  const board = await engine.run();
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(board.feedError, 'Fixture feed timed out');
+  assert.match(logs.join('\n'), /Fixture feed timed out/);
+});
+
+test('an abandoned engine cycle clears the shared upcoming load', async () => {
+  abandonUpcomingLoads();
+  let calls = 0;
+  const stuck = loadUpcomingEvents({
+    force: true,
+    fetchImpl: () => {
+      calls += 1;
+      return new Promise(() => {});
+    },
+    deadlineMs: 5_000,
+  });
+  stuck.catch(() => {});
+  const waitCalls = Date.now();
+  while (calls < 1 && Date.now() - waitCalls < 500) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(calls >= 1);
+
+  const engine = createEngine({
+    dir: mkdtempSync(join(tmpdir(), 'betspapa-engine-')),
+    loadEvents: () => new Promise(() => {}),
+    loadHistories: async () => new Map(),
+    now: () => now,
+    retryMs: 0,
+    hangMs: 40,
+    feedTimeoutMs: 80,
+    log: () => {},
+  });
+  const hungCycle = engine.run();
+  hungCycle.catch(() => {});
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(engine.restartIfHung(), true);
+
+  const kickoff = Date.now() + 4 * 3_600_000;
+  const page = {
+    bizCode: 10000,
+    data: {
+      totalNum: 1,
+      tournaments: [{
+        name: 'Premier League',
+        events: [{
+          eventId: 'sr:match:fresh',
+          homeTeamName: 'Fresh Home',
+          awayTeamName: 'Fresh Away',
+          estimateStartTime: kickoff,
+          sport: { category: { name: 'England' } },
+          markets: [{ id: '1', outcomes: [{ id: '1', odds: '1.40' }, { id: '2', odds: '4.5' }, { id: '3', odds: '7.0' }] }],
+        }],
+      }],
+    },
+  };
+  const started = Date.now();
+  const events = await loadUpcomingEvents({
+    force: true,
+    fetchImpl: async () => ({ ok: true, json: async () => page }),
+    deadlineMs: 1000,
+  });
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(events[0].eventId, 'sr:match:fresh');
 });
 
 test('boot restores a booked snapshot and a failed cycle does not clear it', async () => {

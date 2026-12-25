@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { flattenPage, isDummyId, isSimulated, loadUpcomingEvents, overlayLive, parseOdds, RATE_LIMIT_WAITS } from './upcoming.mjs';
+import { abandonUpcomingLoads, flattenPage, isDummyId, isSimulated, loadExtraPrices, loadHandicapPrices, loadUpcomingEvents, overlayLive, parseOdds, RATE_LIMIT_WAITS } from './upcoming.mjs';
 
 const page = {
   bizCode: 10000,
@@ -194,6 +194,72 @@ test('a rate-limited catalogue page keeps the earlier fixtures instead of shrink
   });
   const again = await loadUpcomingEvents({ force: true, fetchImpl: limited });
   assert.deepEqual(again.map((event) => event.eventId).sort(), ['sr:match:21', 'sr:match:22']);
+});
+
+function pause(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+test('a stuck shared catalogue load clears after its deadline', async () => {
+  abandonUpcomingLoads();
+  const started = Date.now();
+  await assert.rejects(
+    loadUpcomingEvents({ force: true, fetchImpl: () => new Promise(() => {}), deadlineMs: 40 }),
+    /timed out/,
+  );
+  assert.ok(Date.now() - started < 1000);
+  const kickoff = Date.now() + 4 * 3_600_000;
+  const events = await loadUpcomingEvents({
+    force: true,
+    fetchImpl: async () => ({ ok: true, json: async () => futurePage(kickoff, [oneXTwo]) }),
+    deadlineMs: 1000,
+  });
+  assert.equal(events[0].eventId, 'sr:match:9');
+});
+
+test('a late catalogue result does not overwrite a newer load', async () => {
+  abandonUpcomingLoads();
+  const kickoff = Date.now() + 4 * 3_600_000;
+  const stale = futurePage(kickoff, [oneXTwo]);
+  stale.data.tournaments[0].events[0].eventId = 'sr:match:late';
+  stale.data.tournaments[0].events[0].homeTeamName = 'Late Home';
+  let release;
+  const hanging = () => new Promise((resolve) => {
+    release = () => resolve({ ok: true, json: async () => stale });
+  });
+  await assert.rejects(loadUpcomingEvents({ force: true, fetchImpl: hanging, deadlineMs: 40 }), /timed out/);
+  const fresh = await loadUpcomingEvents({
+    force: true,
+    fetchImpl: async () => ({ ok: true, json: async () => futurePage(kickoff, [oneXTwo]) }),
+    deadlineMs: 1000,
+  });
+  assert.equal(fresh[0].eventId, 'sr:match:9');
+  release();
+  await pause(40);
+  const cached = await loadUpcomingEvents({
+    force: false,
+    fetchImpl: async () => {
+      throw new Error('cached catalogue should be served');
+    },
+  });
+  assert.equal(cached[0].eventId, 'sr:match:9');
+  assert.equal(cached[0].home, 'Chelsea');
+});
+
+test('stuck corner and handicap price loads clear after their deadline', async () => {
+  abandonUpcomingLoads();
+  await assert.rejects(
+    loadExtraPrices({ fetchImpl: () => new Promise(() => {}), deadlineMs: 40 }),
+    /timed out/,
+  );
+  const handicap = await loadHandicapPrices({ fetchImpl: () => new Promise(() => {}), deadlineMs: 40 });
+  assert.equal(handicap.size, 0);
+  const kickoff = Date.now() + 4 * 3_600_000;
+  const extra = await loadExtraPrices({
+    fetchImpl: async () => ({ ok: true, json: async () => futurePage(kickoff, [oneXTwo]) }),
+    deadlineMs: 1000,
+  });
+  assert.ok(extra.size >= 1);
 });
 
 test('a rate-limited first page does not fall into the heavier split load', async () => {

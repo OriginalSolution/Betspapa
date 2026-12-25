@@ -419,6 +419,9 @@ export function createBanker(options = {}) {
   const bootPruned = pruneSupersededCodes(state, now());
   const bootAt = now();
   let busy = false;
+  let busyAt = 0;
+  let busyGen = 0;
+  const busyStuckMs = options.busyStuckMs ?? 20 * 60 * 1000;
   let coverageSet = new Set();
   const formHistoryCache = { teams: new Map(), stats: new Map() };
   let formHistories = new Map();
@@ -2136,12 +2139,29 @@ export function createBanker(options = {}) {
     return Object.values(state.codes).some((row) => row.readOk && row.firstKick && row.firstKick - clock <= READBACK_BEFORE_KO_MS && row.firstKick > clock && clock - last >= 20 * 60 * 1000);
   }
 
+  function busyStuck() {
+    return busy && busyAt && now() - busyAt > busyStuckMs;
+  }
+
+  function recoverBusy() {
+    const hungFor = now() - busyAt;
+    log.error?.(`[codes] Codes strategies hung for ${Math.round(hungFor / 1000)}s; resetting busy flag.`);
+    busyGen += 1;
+    busy = false;
+    busyAt = 0;
+  }
+
   async function refresh() {
-    if (busy) return view();
+    if (busy) {
+      if (!busyStuck()) return view();
+      recoverBusy();
+    }
     // Read back is a public button. One read a minute is plenty and spares the bookmakers.
     const last = Date.parse(state.readAt || '');
     if (Number.isFinite(last) && now() - last < REFRESH_COOLDOWN_MS) return view();
+    const gen = ++busyGen;
     busy = true;
+    busyAt = now();
     try {
       await readAll();
       if (options.results?.settle) await options.results.settle();
@@ -2149,7 +2169,10 @@ export function createBanker(options = {}) {
       pruneDeadCodes(now());
       save();
     } finally {
-      busy = false;
+      if (gen === busyGen) {
+        busy = false;
+        busyAt = 0;
+      }
     }
     return view();
   }
@@ -3331,8 +3354,14 @@ export function createBanker(options = {}) {
   }
 
   async function tick() {
-    if (busy || !request) return view();
+    if (busy) {
+      if (!busyStuck()) return view();
+      recoverBusy();
+    }
+    if (!request) return view();
+    const gen = ++busyGen;
     busy = true;
+    busyAt = now();
     try {
       ensureSeed();
       if (typeof options.coverage === 'function') {
@@ -3448,7 +3477,10 @@ export function createBanker(options = {}) {
     } catch (error) {
       log.error?.(`[codes] ${error instanceof Error ? error.message : error}`);
     } finally {
-      busy = false;
+      if (gen === busyGen) {
+        busy = false;
+        busyAt = 0;
+      }
     }
     return view();
   }

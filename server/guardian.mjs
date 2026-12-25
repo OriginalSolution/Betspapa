@@ -72,7 +72,7 @@ export function inspectEngine(state, now = Date.now(), { maxAgeMs = 20 * 60 * 10
     actions.add('rerun');
   }
   const fed = Date.parse(state?.feedAt || '');
-  if (!booking && (!state?.feedAt || !Number.isFinite(fed) || now - fed > feedMaxMs)) {
+  if (!state?.feedAt || !Number.isFinite(fed) || now - fed > feedMaxMs) {
     issues.push({ code: 'stale-feed', level: 'warn', message: 'The fixture feed is missing or older than 30 minutes.' });
     actions.add('rerun');
   }
