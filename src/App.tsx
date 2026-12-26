@@ -130,13 +130,13 @@ function screenTitle(pathname: string, search: string): string {
       home2plus: 'Home win or 2+',
       similar: 'Similar opponents',
       handicap: 'Handicap balance',
-      nerdytips: isPlayStoreBuild() ? 'Expert 50' : 'NerdyTips 50',
-      nerdyladder: isPlayStoreBuild() ? 'Expert Ladder' : 'NerdyTips Ladder',
-      nerdytreble: isPlayStoreBuild() ? 'Expert Treble' : 'NerdyTips Treble',
-      nerdyasc: isPlayStoreBuild() ? 'Expert Ascending' : 'NerdyTips Ascending',
-      nerdydesc: isPlayStoreBuild() ? 'Expert Descending' : 'NerdyTips Descending',
-      nerdyconf: isPlayStoreBuild() ? 'Expert Confidence' : 'NerdyTips Confidence',
-      nerdycombo: isPlayStoreBuild() ? 'Expert Combos' : 'NerdyTips Combos',
+      nerdytips: 'Expert 50',
+      nerdyladder: 'Expert Ladder',
+      nerdytreble: 'Expert Treble',
+      nerdyasc: 'Expert Ascending',
+      nerdydesc: 'Expert Descending',
+      nerdyconf: 'Expert Confidence',
+      nerdycombo: 'Expert Combos',
       sure80: '80% Sure',
       sure100: '100-odds Sure',
       ultimate: 'Ultimate',
@@ -145,7 +145,7 @@ function screenTitle(pathname: string, search: string): string {
       venuegoals: 'Venue Goals',
     };
     const codeId = pathname.split('/')[2] || '';
-    return names[codeId] || ntMarketTitle(codeId, isPlayStoreBuild()) || 'Strategies';
+    return names[codeId] || ntMarketTitle(codeId) || 'Strategies';
   }
   if (pathname === '/record/picks') {
     const day = new URLSearchParams(search).get('day');

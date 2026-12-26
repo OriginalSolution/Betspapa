@@ -94,6 +94,7 @@ import { bookBody, bookShare, readCode, readDesk, sameSelections, selectionKey }
 import { assemble, priceStillOk, productOdds, unstartedLegOutsideBand } from './bankerRules.mjs';
 import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
 import { customerText, isBlockedLeague, reviseStandingBookings, standingShareVerdict } from './leagueBlacklist.mjs';
+import { rebrandPublicPayload, withoutSourceBrand } from './sourceBrand.mjs';
 import { excludedLiveFixtures } from './upcoming.mjs';
 import { legFixture, legList, legScore } from '../src/lib/noteCopy.mjs';
 import { SURE80, SURE100, SURE_STRATEGIES, SURE_CODE_MIN_TOTAL, SURE_CODE_MAX_LEGS, SURE100_MIN_ACCEPT, SURE_MAX_CODES_PER_MATCH, SURE_SHORT_MIN_LEGS, pickSureDay, sure80Groups, sure100Group, sureSkipWhy } from './sureStrategies.mjs';
@@ -367,8 +368,8 @@ export function bankerNote(alert) {
   return {
     id: alert.id,
     kind: 'code',
-    title: alert.title,
-    body: alert.body,
+    title: withoutSourceBrand(alert.title),
+    body: withoutSourceBrand(alert.body),
     route: 'codes',
     fixture: alert.strategy,
     code: alert.code,
@@ -1217,7 +1218,7 @@ export function createBanker(options = {}) {
     const board = syncStandingBoard();
     viewMemo = { shown: new Map(), board, index: board.length ? indexLiveFixtures(board) : null };
     try {
-      return buildView(clock);
+      return rebrandPublicPayload(buildView(clock));
     } finally {
       viewMemo = null;
     }
@@ -3043,7 +3044,7 @@ export function createBanker(options = {}) {
           await commitLadder({
             id,
             ranked: ladderPool,
-            emptyClosest: { match: strategyById(LADDER_STRATEGY)?.name || LADDER_STRATEGY, reason: extraSkipWhy(picked, 'NerdyTips Ladder') },
+            emptyClosest: { match: strategyById(LADDER_STRATEGY)?.name || LADDER_STRATEGY, reason: extraSkipWhy(picked, 'Expert Ladder') },
             force: Boolean(opts.force),
             confirmEmpty: prepared.tips.size > 0,
           });

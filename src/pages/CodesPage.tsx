@@ -150,7 +150,7 @@ function PartBlock({ part, warning, index, total }: { part: CodePart; warning: s
   );
 }
 
-/** NerdyTips Ladder: one card, one line per nested code (top 10, top 15, ...), each with its own copy button. */
+/** Expert Ladder: one card, one line per nested code (top 10, top 15, ...), each with its own copy button. */
 function LadderCard({ item, slot, warning }: { item: CodeStrategy; slot: CodeSlot; warning: string }) {
   const parts = [...slot.parts].sort((a, b) => (a.rung || a.legCount) - (b.rung || b.legCount));
   const biggest = parts[parts.length - 1];

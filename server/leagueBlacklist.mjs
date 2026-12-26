@@ -11,6 +11,7 @@ import { excludedShareVerdict, isExcludedCountryMatch, reviseStoredBookings } fr
 import { safeWriteFile } from './safeWrite.mjs';
 import { gradeRecorded } from './results.mjs';
 import { createScoreResolver } from './scoreSources.mjs';
+import { withoutSourceBrand } from './sourceBrand.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const LEAGUE_WINDOW_MS = 30 * DAY_MS;
@@ -362,13 +363,13 @@ export function withoutBlockedLeague(rows) {
   return (Array.isArray(rows) ? rows : []).filter((row) => !isBlockedLeague(row));
 }
 
-/** Drop a customer-facing string that would name the blacklist. Other text is unchanged. */
+/** Drop a customer-facing string that would name the blacklist. Other text is rewritten off the tip-source brand. */
 export function customerText(value) {
   const text = String(value ?? '');
   if (!text) return '';
   if (text === LEAGUE_HOLD) return '';
   if (/blacklist|banned league|shadow-?grad|cooldownUntil|league-blacklist|league-hold/i.test(text)) return '';
-  return text;
+  return withoutSourceBrand(text);
 }
 
 /**

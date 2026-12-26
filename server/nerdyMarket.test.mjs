@@ -66,8 +66,10 @@ test('registry: S37 Best and S38-S52 by market sit right after the other NerdyTi
   assert.equal(ids[combo + 1], NT_BEST_STRATEGY);
   assert.deepEqual(ids.slice(combo + 2, combo + 2 + NT_MARKET_IDS.length), NT_MARKET_IDS);
   assert.equal(STRATEGIES.find((row) => row.id === NT_BEST_STRATEGY).code, 'S37');
-  assert.equal(STRATEGIES.find((row) => row.id === NT_BEST_STRATEGY).name, 'NerdyTips Best ≤1.45');
-  assert.equal(NT_MARKET_STRATEGIES[0].name, 'NerdyTips · Over 1.5');
+  assert.equal(STRATEGIES.find((row) => row.id === NT_BEST_STRATEGY).name, 'Expert Best ≤1.45');
+  assert.equal(NT_MARKET_STRATEGIES[0].name, 'Expert · Over 1.5');
+  assert.equal(NT_BEST_STRATEGY, 'nerdybest');
+  assert.equal(NT_MARKET_STRATEGIES[0].id, 'nerdym-over15');
   assert.equal(NT_MARKET_STRATEGIES[0].code, 'S38');
   assert.equal(NT_MARKET_STRATEGIES.at(-1).code, `S${37 + NT_MARKET_GROUPS.length}`);
   assert.equal(new Set(STRATEGIES.map((row) => row.id)).size, STRATEGIES.length);

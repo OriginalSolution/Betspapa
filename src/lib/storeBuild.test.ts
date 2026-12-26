@@ -53,9 +53,9 @@ describe('NerdyTips market cards', () => {
   it('names every card for the screen title and the alert switches', async () => {
     const { NT_MARKET_NAMES, ntMarketTitle } = await import('./ntMarkets');
     expect(NT_MARKET_NAMES).toHaveLength(15);
-    expect(ntMarketTitle('nerdym-over15', false)).toBe('NerdyTips · Over 1.5');
+    expect(ntMarketTitle('nerdym-over15', false)).toBe('Expert · Over 1.5');
     expect(ntMarketTitle('nerdym-dc', true)).toBe('Expert · 1X / X2');
-    expect(ntMarketTitle('nerdybest', false)).toBe('NerdyTips Best ≤1.45');
+    expect(ntMarketTitle('nerdybest', false)).toBe('Expert Best ≤1.45');
     expect(ntMarketTitle('classic', false)).toBeNull();
   });
 });

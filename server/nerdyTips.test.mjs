@@ -144,7 +144,7 @@ test('NerdyTips picker books a win as 1UP under 1.31 and still ranks by the leag
   assert.match(nerdySkipReason(event({ hpos: null, apos: null }), tip('home-score'), null, now, indexes), /no league table/);
   assert.match(nerdySkipReason(event(), tip('under25'), null, now, indexes), /league index: expected hit rate 63% is under 68%/);
   assert.equal(nerdySkipReason(event(), tip('dc-12'), null, now, indexes), 'not a bookable market');
-  assert.equal(nerdySkipReason(event(), tip(''), null, now, indexes), 'NerdyTips tip is not a bookable market');
+  assert.equal(nerdySkipReason(event(), tip(''), null, now, indexes), 'Expert tip is not a bookable market');
   assert.equal(nerdySkipReason(event(), tip('home'), null, KICK - 10 * 60_000, indexes), 'kicks off within 15 minutes');
   assert.match(nerdySkipReason(event({ odds: {} }), tip('home'), null, now, indexes), /no SportyBet 1UP price/);
   const pick = pickNerdyTips(event(), indexes, KICK, null, { nerdy: { tips: new Map([['sr:match:77', tip('home')]]), now } });
@@ -193,7 +193,9 @@ test('NerdyTips code rules name the one standing rule and the history index', ()
   assert.match(text, /no other source fills a gap|nothing else/i);
   assert.match(rulesForExtra('nerdyasc').join(' '), /lowest SportyBet Ghana price/);
   assert.match(rulesForExtra('nerdydesc').join(' '), /standing band/);
-  assert.match(rulesForExtra('nerdyconf').join(' '), /highest NerdyTips confidence/);
+  assert.match(rulesForExtra('nerdyconf').join(' '), /highest Expert confidence/);
+  assert.doesNotMatch(rulesForExtra('nerdytips').join(' '), /NerdyTips/);
+  assert.doesNotMatch(rulesForExtra('nerdyconf').join(' '), /NerdyTips/);
 });
 
 test('credentials come only from env; missing login does nothing but a public probe and one log line', async () => {

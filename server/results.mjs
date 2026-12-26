@@ -14,6 +14,7 @@ import { bankerNeedsTimeline, gradeBanker, mismatchNote, timelineEvents } from '
 import { addToTotals, mergeTotals, newTotals, summarizeTotals } from './homeAway.mjs';
 import { applyFormFavBackfill, regradeUpLegs } from './recordRepair.mjs';
 import { createScoreResolver } from './scoreSources.mjs';
+import { rebrandPublicPayload } from './sourceBrand.mjs';
 
 const INFO_URL = (id) => `https://stats.fn.sportradar.com/common/en/Europe:Berlin/gismo/match_info/${id}`;
 const TIMELINE_URL = (id) => `https://stats.fn.sportradar.com/common/en/Europe:Berlin/gismo/match_timeline/${id}`;
@@ -949,7 +950,7 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
           missedBy: lostLegs[0] ? `${lostLegs[0].home} ${lostLegs[0].ft || ''} ${lostLegs[0].away}`.replace(/\s+/g, ' ').trim() : null,
         };
       });
-    return {
+    return rebrandPublicPayload({
       since: record.since,
       day: chosen,
       days: list,
@@ -966,7 +967,7 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
       homeAway: homeAwayAll(),
       picks,
       codes,
-    };
+    });
   }
 
   return { ingest, settle, view, days, recordBanker, dropBankerCode, health: settleHealth, file, get record() { return record; } };
