@@ -20,7 +20,7 @@ export function withoutBookmakerUrls(text: string): string {
 
 const BOOKMAKER_NAME = /\b(?:sportybet|football\.com|msport|betika|betpawa|betway)(?:\s+ghana)?\b/gi;
 
-/** Play copy shows the NerdyTips 50 strategy as "Expert 50" and never names the tip source. */
+/** Visitor copy uses Expert strategy names and never names the tip source. */
 export function withoutSourceBrand(text: string): string {
   return text
     .replace(/\bNerdyTips\s+50\b/g, 'Expert 50')
@@ -43,10 +43,9 @@ export function withoutBookmakerNames(text: string): string {
 
 const KEEP_AS_IS = new Set(['link', 'footballLink', 'code', 'footballCode', 'id', 'strategy']);
 
-/** Deep copy of a server payload with bookmaker names removed from every display string. Links and codes are untouched. */
-export function neutralizePayload<T>(value: T): T {
+function walkDisplayStrings<T>(value: T, rewrite: (text: string) => string): T {
   const walk = (node: unknown, key = ''): unknown => {
-    if (typeof node === 'string') return KEEP_AS_IS.has(key) ? node : withoutBookmakerNames(node);
+    if (typeof node === 'string') return KEEP_AS_IS.has(key) ? node : rewrite(node);
     if (Array.isArray(node)) return node.map((item) => walk(item, key));
     if (node && typeof node === 'object') {
       return Object.fromEntries(Object.entries(node as Record<string, unknown>).map(([k, v]) => [k, walk(v, k)]));
@@ -54,4 +53,14 @@ export function neutralizePayload<T>(value: T): T {
     return node;
   };
   return walk(value) as T;
+}
+
+/** Deep copy of a server payload with Expert names on every display string. Ids and codes stay. */
+export function rebrandPayload<T>(value: T): T {
+  return walkDisplayStrings(value, withoutSourceBrand);
+}
+
+/** Deep copy of a server payload with bookmaker names removed from every display string. Links and codes are untouched. */
+export function neutralizePayload<T>(value: T): T {
+  return walkDisplayStrings(value, withoutBookmakerNames);
 }

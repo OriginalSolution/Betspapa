@@ -1,5 +1,5 @@
 /**
- * NerdyTips Best tips (S37) and NerdyTips by market (S38-S52). Mirrors NT_MARKET_GROUPS in server/extraStrategies.mjs:
+ * Expert Best tips (S37) and Expert by market (S38-S52). Mirrors NT_MARKET_GROUPS in server/extraStrategies.mjs:
  * the card names come from the server; this list names the cards for the alert switches and the screen title.
  */
 export const NT_MARKET_NAMES: Array<{ id: string; name: string }> = [
@@ -20,11 +20,10 @@ export const NT_MARKET_NAMES: Array<{ id: string; name: string }> = [
   { id: 'nerdym-teamover15', name: 'Team over 1.5' },
 ];
 
-export const NT_BEST_NAME = 'NerdyTips Best ≤1.45';
+export const NT_BEST_NAME = 'Expert Best ≤1.45';
 
-export function ntMarketTitle(id: string, play: boolean): string | null {
-  const brand = play ? 'Expert' : 'NerdyTips';
-  if (id === 'nerdybest') return NT_BEST_NAME.replace('NerdyTips', brand);
+export function ntMarketTitle(id: string, _play = false): string | null {
+  if (id === 'nerdybest') return NT_BEST_NAME;
   const row = NT_MARKET_NAMES.find((item) => item.id === id);
-  return row ? `${brand} · ${row.name}` : null;
+  return row ? `Expert · ${row.name}` : null;
 }

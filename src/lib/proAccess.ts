@@ -106,7 +106,7 @@ export function canOpenCodes(pro = hasPro(), limitsOn = limitsApply()): boolean 
   return !limitsOn || pro;
 }
 
-/** NerdyTips strategies, shown as Expert in the Play build. */
+/** Expert strategies. Internal ids stay `nerdy*`. */
 export function isExpertStrategy(id: string): boolean {
   return String(id || '').toLowerCase().startsWith('nerdy');
 }

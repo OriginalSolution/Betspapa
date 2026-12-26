@@ -1,7 +1,7 @@
 import { ApiError, apiJson, apiUrl } from './apiJson';
 import { formatCompactOdds, formatFullOdds } from './oddsFormat';
 import type { HomeAwayTable } from './homeAway';
-import { isPlayStoreBuild, neutralizePayload } from './storeBuild';
+import { isPlayStoreBuild, neutralizePayload, rebrandPayload } from './storeBuild';
 /** Client for GET /api/codes. The server is the only place a code is booked. */
 
 export type CodeLeg = {
@@ -34,7 +34,7 @@ export type CodePart = {
   code: string;
   cap: number | null;
   tier?: string;
-  /** NerdyTips Ladder: this code holds the top N tips. */
+  /** Expert Ladder: this code holds the top N tips. */
   rung?: number;
   label?: string;
   /** Ultimate slip under 30 legs, or an S35/S36 lean-day code that cannot reach its odds target: SHORT (every qualifier, never padded). */
@@ -185,7 +185,8 @@ export function codesUrl(): string {
 
 function codesView(body: CodesView): CodesView {
   if (!body || !Array.isArray(body.strategies)) throw new ApiError('Codes could not be read. Check your connection and try again.', 200);
-  return isPlayStoreBuild() ? neutralizePayload(body) : body;
+  const branded = rebrandPayload(body);
+  return isPlayStoreBuild() ? neutralizePayload(branded) : branded;
 }
 
 const CODES_CACHE = 'betspapa.codes.v1';

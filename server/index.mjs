@@ -39,6 +39,7 @@ import { flattenPrematch, loadHandicapPrices, loadUpcomingEvents, mergePrices } 
 import { createPastFixtures, fixturesCacheControl, isPastRange } from './pastFixtures.mjs';
 import { maybeSaveOddsSnapshot } from './oddsSnapshots.mjs';
 import { SHIPPED_EXTRA_IDS, NT_MARKET_IDS } from './extraStrategies.mjs';
+import { rebrandPublicPayload } from './sourceBrand.mjs';
 import { loadHistories } from './history.mjs';
 import { loadMarketRules } from './marketRules.mjs';
 import { installDiskGuard } from './safeWrite.mjs';
@@ -849,7 +850,7 @@ async function handleApi(req, res, url) {
       settle,
       disk: diskHealth(),
       // NerdyTips 50 (S28): configured = login present in env (never the values); reachable = public GET of nerdytips.com/login.
-      nerdytips: banker.nerdyStatus?.() || null,
+      nerdytips: rebrandPublicPayload(banker.nerdyStatus?.() || null),
     });
     return;
   }

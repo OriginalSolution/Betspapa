@@ -22,7 +22,8 @@ test('S11–S36 are registered daily Codes strategies with rules', () => {
   assert.equal(STRATEGIES.find((row) => row.id === 'sure80').code, 'S35');
   assert.equal(STRATEGIES.find((row) => row.id === 'sure100').code, 'S36');
   assert.equal(STRATEGIES.find((row) => row.id === 'nerdytips').code, 'S28');
-  assert.equal(STRATEGIES.find((row) => row.id === 'nerdytips').name, 'NerdyTips 50');
+  assert.equal(STRATEGIES.find((row) => row.id === 'nerdytips').name, 'Expert 50');
+  assert.equal(STRATEGIES.find((row) => row.id === 'nerdytips').id, 'nerdytips');
   assert.equal(STRATEGIES.find((row) => row.id === 'fortress').code, 'S11');
   assert.equal(STRATEGIES.find((row) => row.id === 'safety').code, 'S14');
   assert.equal(STRATEGIES.find((row) => row.id === 'bounce').code, 'S15');

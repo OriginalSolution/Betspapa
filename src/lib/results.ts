@@ -1,4 +1,5 @@
 import { apiJson, apiUrl } from './apiJson';
+import { rebrandPayload } from './storeBuild';
 import { marketLabel } from './engineSlips';
 import type { HomeAwaySummary } from './homeAway';
 
@@ -73,7 +74,7 @@ export function resultsPath(day?: string, picksOnly = false): string {
 
 /** picksOnly skips the booked-code rows, which run to megabytes on a busy day. Slip grading needs only the picks. */
 export async function fetchResults(day?: string, picksOnly = false): Promise<ResultsView> {
-  return apiJson<ResultsView>(resultsPath(day, picksOnly), 'The record');
+  return rebrandPayload(await apiJson<ResultsView>(resultsPath(day, picksOnly), 'The record'));
 }
 
 /** Accra calendar day, which is the matchday the record uses. */

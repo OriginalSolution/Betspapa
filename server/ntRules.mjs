@@ -121,7 +121,7 @@ export function ntDcx2StrictReason({ market, price, expected, confidence } = {})
   const exp = Number(expected);
   if (!Number.isFinite(exp) || exp < rule.minExpected - 1e-9) return `owner rule 14 Dec: dc-x2 at ${odds.toFixed(2)} needs an index rate of ${Math.round(rule.minExpected * 100)}%+ (has ${Number.isFinite(exp) ? Math.round(exp * 100) + '%' : 'none'})`;
   const conf = Number(confidence);
-  if (!Number.isFinite(conf) || conf < rule.minConfidence - 1e-9) return `owner rule 14 Dec: dc-x2 at ${odds.toFixed(2)} needs NerdyTips confidence ${rule.minConfidence}+ (has ${Number.isFinite(conf) ? conf : 'none'})`;
+  if (!Number.isFinite(conf) || conf < rule.minConfidence - 1e-9) return `owner rule 14 Dec: dc-x2 at ${odds.toFixed(2)} needs Expert confidence ${rule.minConfidence}+ (has ${Number.isFinite(conf) ? conf : 'none'})`;
   return '';
 }
 

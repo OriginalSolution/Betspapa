@@ -60,7 +60,8 @@ test('ladder pick keys are shared across rungs so the record counts a tip once',
 test('S29 is registered after S28 with rules, and rulesFor names the ranking and the no-padding rule', () => {
   const row = strategyById(LADDER_STRATEGY);
   assert.equal(row.code, 'S29');
-  assert.equal(row.name, 'NerdyTips Ladder');
+  assert.equal(row.name, 'Expert Ladder');
+  assert.equal(row.id, 'nerdyladder');
   const text = rulesFor(LADDER_STRATEGY).join(' ');
   assert.match(text, /top 10/);
   assert.match(text, /expected hit rate/);
