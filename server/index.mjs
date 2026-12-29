@@ -188,7 +188,7 @@ const results = createResults({
   onGraded: () => banker?.refreshGrades?.(),
   // Nothing settled for 3 hours while matches are due: log, keep an incident, and alert the admin channel.
   onStall: (row) => {
-    const incident = { at: new Date().toISOString(), code: 'settle-stalled', level: 'attention', message: `Results settling stalled. ${row.reason} ${row.openOverdue} open picks are 6 h past kick-off.`, fixed: false };
+    const incident = { at: new Date().toISOString(), code: row.loopStopped ? 'settle-loop-stopped' : 'settle-stalled', level: 'attention', message: row.loopStopped ? `Results settlement loop stopped. ${row.reason}` : `Results settling stalled. ${row.reason} ${row.openOverdue} open picks are 6 h past kick-off.`, fixed: false };
     try {
       appendIncident(dataDir, incident);
     } catch {

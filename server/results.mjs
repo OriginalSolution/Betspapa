@@ -14,6 +14,7 @@ import { bankerNeedsTimeline, gradeBanker, mismatchNote, timelineEvents } from '
 import { addToTotals, mergeTotals, newTotals, summarizeTotals } from './homeAway.mjs';
 import { applyFormFavBackfill, regradeUpLegs } from './recordRepair.mjs';
 import { createScoreResolver } from './scoreSources.mjs';
+import { fetchStatsJson } from './statsFetch.mjs';
 import { rebrandPublicPayload } from './sourceBrand.mjs';
 
 const INFO_URL = (id) => `https://stats.fn.sportradar.com/common/en/Europe:Berlin/gismo/match_info/${id}`;
@@ -32,6 +33,12 @@ const MAX_LOOKUPS = 400;
 const LATE_RECHECK_MS = 10 * 60 * 1000;
 const OVERDUE_MS = 6 * 60 * 60 * 1000;
 export const STALL_MS = 3 * 60 * 60 * 1000;
+/** A settle pass that has not finished by then is abandoned so the next tick can run. */
+export const SETTLE_STUCK_MS = 6 * 60 * 1000;
+/** Hard deadline for one pass. Waiters are released even if a lookup never returns. */
+export const SETTLE_PASS_MS = 5 * 60 * 1000;
+/** Health/guardian: lastRunAt older than this means the loop has stopped running. */
+export const LOOP_STALE_MS = 10 * 60 * 1000;
 const KEEP_DAYS = 120;
 /**
  * A day older than this leaves the live record for results/archive/<day>.json. The live record
@@ -259,15 +266,21 @@ export function footballOf(code) {
   };
 }
 
-export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, now = () => Date.now(), log = console, resolver: givenResolver, onGraded, onStall } = {}) {
-  const resolver = givenResolver || createScoreResolver({ fetchImpl, now, log });
+export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, now = () => Date.now(), log = console, resolver: givenResolver, onGraded, onStall, socks, warpFetch, settleStuckMs = SETTLE_STUCK_MS, settlePassMs = SETTLE_PASS_MS } = {}) {
+  const resolver = givenResolver || createScoreResolver({ fetchImpl, now, log, socks, warpFetch });
   const bootAt = now();
-  const health = { lastRunAt: '', lastGradedAt: '', lastQueue: 0, conflicts: 0, graded: [], alertedAt: '' };
+  const health = { lastRunAt: '', lastGradedAt: '', lastQueue: 0, conflicts: 0, graded: [], alertedAt: '', loopAlertedAt: '' };
   const file = join(dir || join(process.cwd(), 'data', 'engine'), 'results', 'record.json');
   const archiveDir = join(dirname(file), 'archive');
   const archiveFile = (day) => join(archiveDir, `${day}.json`);
   let record = readRecord(file, now());
   let busy = false;
+  let busyAt = 0;
+  let busyGen = 0;
+  let inflight = null;
+  let releaseWaiters = null;
+  let passAbort = null;
+  let passTimer = null;
   let sizeLoggedAt = 0;
   let housekeptDay = '';
   {
@@ -572,13 +585,45 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
     return removed;
   }
 
-  async function lookupTimeline(matchId) {
-    const response = await fetchImpl(TIMELINE_URL(matchId), {
-      headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!response.ok) return null;
-    return timelineEvents(await response.json());
+  async function lookupTimeline(matchId, signal) {
+    try {
+      const body = await fetchStatsJson(TIMELINE_URL(matchId), {
+        fetchImpl,
+        socks,
+        warpFetch,
+        now,
+        timeoutMs: 12_000,
+        signal,
+      });
+      return timelineEvents(body);
+    } catch {
+      return null;
+    }
+  }
+
+  function abandonHung(reason) {
+    busyGen += 1;
+    busy = false;
+    busyAt = 0;
+    inflight = null;
+    if (passTimer) {
+      clearTimeout(passTimer);
+      passTimer = null;
+    }
+    try {
+      passAbort?.abort();
+    } catch {
+      /* abort is best-effort */
+    }
+    passAbort = null;
+    const release = releaseWaiters;
+    releaseWaiters = null;
+    log.error?.(`[results] Settlement pass hung (${reason}); abandoning it and releasing waiters.`);
+    if (typeof release === 'function') release(0);
+  }
+
+  function busyStuck(clock = now()) {
+    return busy && busyAt && clock - busyAt > settleStuckMs;
   }
 
   /**
@@ -720,110 +765,160 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
    * ordered least-recently-checked first, so a match no source can resolve never
    * blocks newer matches.
    */
-  async function settle() {
-    if (busy) return 0;
-    busy = true;
+  async function runSettlePass(gen, signal, clock) {
     let graded = 0;
-    const clock = now();
-    try {
-      const due = Object.values(record.picks).filter((pick) => pick.status === 'open' && Date.parse(pick.kickoff) + LOOK_AFTER_MS <= clock);
-      const byMatch = new Map();
-      for (const pick of due) {
-        const id = matchNumber(pick.eventId);
-        if (!id) continue;
-        const recent = Date.parse(pick.checkedAt || '');
-        const playing = clock < Date.parse(pick.kickoff) + STILL_PLAYING_MS;
-        const wait = playing ? RECHECK_MS : LATE_RECHECK_MS;
-        if (Number.isFinite(recent) && clock - recent < wait) continue;
-        byMatch.set(id, [...(byMatch.get(id) || []), pick]);
-      }
-      const checkedOf = (picks) => Math.min(...picks.map((pick) => Date.parse(pick.checkedAt || '') || 0));
-      const queue = [...byMatch.entries()]
-        .sort((a, b) => checkedOf(a[1]) - checkedOf(b[1]) || Date.parse(b[1][0].kickoff) - Date.parse(a[1][0].kickoff))
-        .slice(0, MAX_LOOKUPS);
-      let verdicts = new Map();
-      if (queue.length) {
-        try {
-          verdicts = await resolver.resolveMany(queue.map(([id, picks]) => ({ id, home: picks[0].home, away: picks[0].away, kickMs: Date.parse(picks[0].kickoff) })));
-        } catch (error) {
-          log.error?.(`[results] score sources failed: ${error instanceof Error ? error.message : error}`);
-        }
-      }
-      let dirty = false;
-      let conflicts = 0;
-      for (const [id, picks] of queue) {
-        const verdict = verdicts.get(id) || { kind: 'pending' };
-        let timeline = null;
-        if (verdict.kind === 'final' && picks.some((pick) => pick.banker && bankerNeedsTimeline(pick.market))) {
-          try {
-            timeline = await lookupTimeline(id);
-          } catch {
-            timeline = null;
-          }
-        }
-        for (const pick of picks) {
-          pick.checkedAt = new Date(clock).toISOString();
-          dirty = true;
-          if (verdict.kind === 'conflict') {
-            pick.conflict = true;
-            pick.note = `Sources disagree: ${verdict.note}. Left open.`;
-            conflicts += 1;
-            continue;
-          }
-          if (verdict.kind === 'void') {
-            pick.status = 'void';
-            pick.note = verdict.reason;
-            pick.source = verdict.source;
-            pick.settledAt = new Date(clock).toISOString();
-            graded += 1;
-            continue;
-          }
-          if (verdict.kind !== 'final') continue;
-          const { ft, ht } = verdict;
-          const result = gradeRecorded(pick, ft, ht, timeline);
-          if (result === 'open') continue;
-          pick.status = result;
-          pick.ft = `${ft.home}-${ft.away}`;
-          pick.ht = ht ? `${ht.home}-${ht.away}` : null;
-          pick.source = verdict.source;
-          pick.conflict = false;
-          pick.settledAt = new Date(clock).toISOString();
-          const clash = pick.banker ? mismatchNote(result, pick.bookResult) : '';
-          if (clash) {
-            pick.mismatch = true;
-            pick.note = clash;
-          } else if (pick.note && /Sources disagree/.test(pick.note)) pick.note = null;
-          graded += 1;
-        }
-      }
-      settleCodes();
-      health.lastRunAt = new Date(clock).toISOString();
-      health.lastQueue = queue.length;
-      health.conflicts = conflicts;
-      if (graded) {
-        health.lastGradedAt = new Date(clock).toISOString();
-        health.graded.push([clock, graded]);
-      }
-      if (dirty || graded) {
-        if (graded) log.log?.(`[results] Graded ${graded} pick(s) from ${queue.length} match(es).`);
-        save();
-      }
-      if (graded && typeof onGraded === 'function') {
-        try {
-          onGraded(graded);
-        } catch (error) {
-          log.error?.(`[results] grade hook: ${error instanceof Error ? error.message : error}`);
-        }
-      }
-      checkStall(clock);
-    } finally {
-      busy = false;
+    const due = Object.values(record.picks).filter((pick) => pick.status === 'open' && Date.parse(pick.kickoff) + LOOK_AFTER_MS <= clock);
+    const byMatch = new Map();
+    for (const pick of due) {
+      const id = matchNumber(pick.eventId);
+      if (!id) continue;
+      const recent = Date.parse(pick.checkedAt || '');
+      const playing = clock < Date.parse(pick.kickoff) + STILL_PLAYING_MS;
+      const wait = playing ? RECHECK_MS : LATE_RECHECK_MS;
+      if (Number.isFinite(recent) && clock - recent < wait) continue;
+      byMatch.set(id, [...(byMatch.get(id) || []), pick]);
     }
+    const checkedOf = (picks) => Math.min(...picks.map((pick) => Date.parse(pick.checkedAt || '') || 0));
+    const queue = [...byMatch.entries()]
+      .sort((a, b) => checkedOf(a[1]) - checkedOf(b[1]) || Date.parse(b[1][0].kickoff) - Date.parse(a[1][0].kickoff))
+      .slice(0, MAX_LOOKUPS);
+    let verdicts = new Map();
+    if (queue.length) {
+      try {
+        verdicts = await resolver.resolveMany(queue.map(([id, picks]) => ({ id, home: picks[0].home, away: picks[0].away, kickMs: Date.parse(picks[0].kickoff) })), { signal });
+      } catch (error) {
+        log.error?.(`[results] score sources failed: ${error instanceof Error ? error.message : error}`);
+      }
+    }
+    if (gen !== busyGen || signal?.aborted) return 0;
+    let dirty = false;
+    let conflicts = 0;
+    for (const [id, picks] of queue) {
+      if (gen !== busyGen || signal?.aborted) return 0;
+      const verdict = verdicts.get(id) || { kind: 'pending' };
+      let timeline = null;
+      if (verdict.kind === 'final' && picks.some((pick) => pick.banker && bankerNeedsTimeline(pick.market))) {
+        try {
+          timeline = await lookupTimeline(id, signal);
+        } catch {
+          timeline = null;
+        }
+      }
+      if (gen !== busyGen || signal?.aborted) return 0;
+      for (const pick of picks) {
+        pick.checkedAt = new Date(clock).toISOString();
+        dirty = true;
+        if (verdict.kind === 'conflict') {
+          pick.conflict = true;
+          pick.note = `Sources disagree: ${verdict.note}. Left open.`;
+          conflicts += 1;
+          continue;
+        }
+        if (verdict.kind === 'void') {
+          pick.status = 'void';
+          pick.note = verdict.reason;
+          pick.source = verdict.source;
+          pick.settledAt = new Date(clock).toISOString();
+          graded += 1;
+          continue;
+        }
+        if (verdict.kind !== 'final') continue;
+        const { ft, ht } = verdict;
+        const result = gradeRecorded(pick, ft, ht, timeline);
+        if (result === 'open') continue;
+        pick.status = result;
+        pick.ft = `${ft.home}-${ft.away}`;
+        pick.ht = ht ? `${ht.home}-${ht.away}` : null;
+        pick.source = verdict.source;
+        pick.conflict = false;
+        pick.settledAt = new Date(clock).toISOString();
+        const clash = pick.banker ? mismatchNote(result, pick.bookResult) : '';
+        if (clash) {
+          pick.mismatch = true;
+          pick.note = clash;
+        } else if (pick.note && /Sources disagree/.test(pick.note)) pick.note = null;
+        graded += 1;
+      }
+    }
+    if (gen !== busyGen || signal?.aborted) return 0;
+    settleCodes();
+    health.lastRunAt = new Date(clock).toISOString();
+    health.lastQueue = queue.length;
+    health.conflicts = conflicts;
+    if (graded) {
+      health.lastGradedAt = new Date(clock).toISOString();
+      health.graded.push([clock, graded]);
+    }
+    if (dirty || graded) {
+      if (graded) log.log?.(`[results] Graded ${graded} pick(s) from ${queue.length} match(es).`);
+      save();
+    }
+    if (graded && typeof onGraded === 'function') {
+      try {
+        onGraded(graded);
+      } catch (error) {
+        log.error?.(`[results] grade hook: ${error instanceof Error ? error.message : error}`);
+      }
+    }
+    checkStall(clock);
     return graded;
+  }
+
+  async function settle() {
+    const clock = now();
+    if (busy) {
+      if (!busyStuck(clock)) return inflight || 0;
+      abandonHung(`${Math.round((clock - busyAt) / 1000)}s`);
+    }
+    const gen = ++busyGen;
+    busy = true;
+    busyAt = clock;
+    const ac = new AbortController();
+    passAbort = ac;
+    let released = false;
+    const releasePromise = new Promise((resolve) => {
+      releaseWaiters = (value) => {
+        if (released) return;
+        released = true;
+        resolve(value);
+      };
+    });
+    const pass = (async () => {
+      try {
+        return await runSettlePass(gen, ac.signal, clock);
+      } catch (error) {
+        if (gen !== busyGen) return 0;
+        log.error?.(`[results] settle pass: ${error instanceof Error ? error.message : error}`);
+        return 0;
+      } finally {
+        if (gen === busyGen) {
+          busy = false;
+          busyAt = 0;
+          inflight = null;
+          releaseWaiters = null;
+          passAbort = null;
+          if (passTimer) {
+            clearTimeout(passTimer);
+            passTimer = null;
+          }
+        }
+      }
+    })();
+    const deadline = new Promise((resolve) => {
+      passTimer = setTimeout(() => {
+        passTimer = null;
+        if (gen === busyGen && busy) abandonHung('pass deadline');
+        resolve(0);
+      }, settlePassMs);
+      passTimer.unref?.();
+    });
+    inflight = Promise.race([pass, releasePromise, deadline]);
+    return inflight;
   }
 
   /** Settle health for /api/health. Stalled = matches are due and nothing has settled for 3 hours. */
   function settleHealth(clock = now()) {
+    checkStall(clock);
     health.graded = health.graded.filter(([at]) => clock - at <= 86_400_000);
     const overdue = Object.values(record.picks).filter((pick) => pick.status === 'open' && Date.parse(pick.kickoff) + OVERDUE_MS <= clock);
     // Count from the saved picks (settledAt), so a redeploy does not reset "settled in 24 h" to 0.
@@ -848,7 +943,16 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
         return doneAt <= clock && doneAt > last && clock - doneAt <= 12 * 3600_000;
       })
       .map((pick) => pick.eventId)).size;
-    const stalled = freshDue >= 3 && clock - last >= STALL_MS;
+    const settleStalled = freshDue >= 3 && clock - last >= STALL_MS;
+    const lastRun = Date.parse(health.lastRunAt || '') || 0;
+    const hungPass = busyStuck(clock);
+    const loopStopped = hungPass || (lastRun ? clock - lastRun >= LOOP_STALE_MS : clock - bootAt >= LOOP_STALE_MS);
+    const stalled = settleStalled || loopStopped;
+    const reason = loopStopped
+      ? (hungPass
+        ? `The settlement loop has stopped running. A pass has been busy for ${Math.round((clock - busyAt) / 1000)} s.`
+        : `The settlement loop has stopped running. lastRunAt is ${health.lastRunAt || 'missing'}.`)
+      : (settleStalled ? `Nothing has settled for ${Math.round((clock - last) / 3600_000)} h while matches are due.` : '');
     return {
       lastRunAt: health.lastRunAt,
       lastSettledAt: latestSettled ? new Date(latestSettled).toISOString() : health.lastGradedAt,
@@ -858,21 +962,48 @@ export function createResults({ dir, fetchImpl = fetch, crestFor = () => null, n
       conflicts: Object.values(record.picks).filter((pick) => pick.status === 'open' && pick.conflict).length,
       lastQueue: health.lastQueue,
       stalled,
-      reason: stalled ? `Nothing has settled for ${Math.round((clock - last) / 3600_000)} h while matches are due.` : '',
+      loopStopped,
+      busy,
+      reason,
       sources: resolver.status ? resolver.status() : {},
     };
   }
 
   function checkStall(clock) {
-    const row = settleHealth(clock);
-    if (!row.stalled) return;
-    const lastAlert = Date.parse(health.alertedAt || '') || 0;
-    if (clock - lastAlert < STALL_MS) return;
-    health.alertedAt = new Date(clock).toISOString();
-    log.error?.(`[results] ALERT settle stalled: ${row.reason} ${row.openOverdue} open picks are 6 h past kick-off. Sources: ${JSON.stringify(row.sources)}`);
+    const lastRun = Date.parse(health.lastRunAt || '') || 0;
+    const hungPass = busyStuck(clock);
+    const loopStopped = hungPass || (lastRun ? clock - lastRun >= LOOP_STALE_MS : clock - bootAt >= LOOP_STALE_MS);
+    health.graded = health.graded.filter(([at]) => clock - at <= 86_400_000);
+    const overdue = Object.values(record.picks).filter((pick) => pick.status === 'open' && Date.parse(pick.kickoff) + OVERDUE_MS <= clock);
+    const dayAgo = clock - 86_400_000;
+    let latestSettled = 0;
+    for (const pick of Object.values(record.picks)) {
+      if (pick.status === 'open' || !pick.settledAt) continue;
+      const at = Date.parse(pick.settledAt);
+      if (Number.isFinite(at) && at > latestSettled) latestSettled = at;
+    }
+    const last = Math.max(Date.parse(health.lastGradedAt || '') || 0, latestSettled) || bootAt;
+    const freshDue = new Set(Object.values(record.picks)
+      .filter((pick) => {
+        if (pick.status !== 'open') return false;
+        const doneAt = Date.parse(pick.kickoff) + STILL_PLAYING_MS;
+        return doneAt <= clock && doneAt > last && clock - doneAt <= 12 * 3600_000;
+      })
+      .map((pick) => pick.eventId)).size;
+    const settleStalled = freshDue >= 3 && clock - last >= STALL_MS;
+    if (!settleStalled && !loopStopped) return;
+    const lastAlert = Date.parse((loopStopped ? health.loopAlertedAt : health.alertedAt) || '') || 0;
+    const gap = loopStopped ? LOOP_STALE_MS : STALL_MS;
+    if (clock - lastAlert < gap) return;
+    if (loopStopped) health.loopAlertedAt = new Date(clock).toISOString();
+    else health.alertedAt = new Date(clock).toISOString();
+    const reason = loopStopped
+      ? `The settlement loop has stopped running. lastRunAt is ${health.lastRunAt || 'missing'}.`
+      : `Nothing has settled for ${Math.round((clock - last) / 3600_000)} h while matches are due.`;
+    log.error?.(`[results] ALERT settle stalled: ${reason} ${overdue.length} open picks are 6 h past kick-off. Sources: ${JSON.stringify(resolver.status ? resolver.status() : {})}`);
     if (typeof onStall === 'function') {
       try {
-        onStall(row);
+        onStall({ stalled: true, loopStopped, reason, openOverdue: overdue.length, lastRunAt: health.lastRunAt });
       } catch {
         /* alert is best-effort */
       }
