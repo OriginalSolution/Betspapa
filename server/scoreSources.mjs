@@ -17,6 +17,8 @@
  * circuit breaker with backoff, so one failing source or match never starves the queue.
  */
 
+import { fetchStatsJson } from './statsFetch.mjs';
+
 const SR_DAY = (offset) => `https://stats.fn.sportradar.com/common/en/Etc:UTC/gismo/event_fullfeed/${offset}`;
 const SR_INFO = (id) => `https://stats.fn.sportradar.com/common/en/Europe:Berlin/gismo/match_info/${id}`;
 const LS_DAY = (ymd) => `https://prod-cdn-public-api.livescore.com/v1/api/app/date/soccer/${ymd}/0?locale=en&MD=1`;
@@ -309,17 +311,24 @@ export function combineOutcomes(outcomes) {
   return { kind: 'pending' };
 }
 
-export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(), breaker = createBreaker({ now }), log = console, matchLookups = 40, sportybetLookups = SPORTYBET_LOOKUPS, relay = sportybetRelay() } = {}) {
+export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(), breaker = createBreaker({ now }), log = console, matchLookups = 40, sportybetLookups = SPORTYBET_LOOKUPS, relay = sportybetRelay(), socks, warpFetch } = {}) {
   const cache = new Map();
   // A match SportyBet could not settle is not asked again for an hour, so the lookups rotate through the backlog.
   const sbTried = new Map();
+  let passSignal = null;
 
   async function getJson(source, url) {
     if (!breaker.allowed(source)) throw new Error(`${source} resting after errors`);
     try {
-      const response = await fetchImpl(url, { headers: HEADERS, signal: AbortSignal.timeout(15_000) });
-      if (!response.ok) throw new Error(`${source} ${response.status}`);
-      const body = await response.json();
+      let body;
+      if (source === 'livescore') {
+        const response = await fetchImpl(url, { headers: HEADERS, signal: passSignal && typeof AbortSignal.any === 'function' ? AbortSignal.any([passSignal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) });
+        if (!response.ok) throw new Error(`${source} ${response.status}`);
+        body = await response.json();
+      } else {
+        // Sportradar and ESPN answer 403 to the VPS. The same URL is retried once through WARP.
+        body = await fetchStatsJson(url, { fetchImpl, socks, warpFetch, now, timeoutMs: 15_000, signal: passSignal });
+      }
       breaker.success(source);
       return body;
     } catch (error) {
@@ -353,7 +362,7 @@ export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(),
     let reason = '';
     if (relay) {
       try {
-        const response = await fetchImpl(`${relay.url}/event?eventId=${encodeURIComponent(`sr:match:${id}`)}`, { headers: { 'x-relay-key': relay.key }, signal: AbortSignal.timeout(20_000) });
+        const response = await fetchImpl(`${relay.url}/event?eventId=${encodeURIComponent(`sr:match:${id}`)}`, { headers: { 'x-relay-key': relay.key }, signal: passSignal && typeof AbortSignal.any === 'function' ? AbortSignal.any([passSignal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000) });
         if (!response.ok) throw new Error(`relay ${response.status}`);
         const body = await response.json();
         const data = sportybetEventData(body);
@@ -363,7 +372,7 @@ export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(),
         reason = error instanceof Error ? error.message : String(error);
       }
     }
-    const response = await fetchImpl(SB_EVENT(id), { headers: HEADERS, signal: AbortSignal.timeout(15_000) });
+    const response = await fetchImpl(SB_EVENT(id), { headers: HEADERS, signal: passSignal && typeof AbortSignal.any === 'function' ? AbortSignal.any([passSignal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) });
     if (!response.ok) throw new Error(`sportybet ${response.status}${reason ? `; ${reason}` : ''}`);
     const body = await response.json();
     const data = sportybetEventData(body);
@@ -382,9 +391,18 @@ export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(),
    * matches: [{ id (Sportradar number), home, away, kickMs }]. Returns Map id -> verdict.
    * Every lookup is bounded and guarded, so a source that fails returns nothing instead of throwing.
    */
-  async function resolveMany(matches) {
+  async function resolveMany(matches, { signal } = {}) {
+    passSignal = signal || null;
     const clock = now();
     const verdicts = new Map();
+    try {
+    return await resolveManyBody(matches, clock, verdicts);
+    } finally {
+      passSignal = null;
+    }
+  }
+
+  async function resolveManyBody(matches, clock, verdicts) {
     const days = [...new Set(matches.map((m) => new Date(m.kickMs).toISOString().slice(0, 10)))];
     const srDays = new Map();
     const lsDays = new Map();
@@ -398,6 +416,7 @@ export function createScoreResolver({ fetchImpl = fetch, now = () => Date.now(),
     let sbLookups = 0;
     const espnDays = new Map();
     for (const match of matches) {
+      if (passSignal?.aborted) break;
       const d = new Date(match.kickMs).toISOString().slice(0, 10);
       const outcomes = [];
       const srMatch = srDays.get(d)?.get(Number(match.id));

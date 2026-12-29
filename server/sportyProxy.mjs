@@ -82,12 +82,36 @@ export function proxiedFetch(input, init = {}, proxy) {
 
 const FEED_PATH = /\/factsCenter\//;
 const PACE_GAP_MS = 1000;
+/** A caller never waits longer than this for a pacer slot. A longer queue used to stall settlement. */
+export const PACE_MAX_WAIT_MS = 15_000;
 const CATALOGUE_TTL_MS = 240_000;
 const CATALOGUE_PATH = /\/factsCenter\/pcUpcomingEvents$/;
 const COOL_STEPS_MS = [180_000, 420_000, 900_000];
 
 /** One shared pacer for every SportyBet fact-centre read, whichever feature makes it. */
-export function createFeedPacer({ now = () => Date.now(), sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), gapMs = PACE_GAP_MS, file = '' } = {}) {
+function abortError(signal) {
+  return signal?.reason || new DOMException('The operation was aborted.', 'AbortError');
+}
+
+async function abortableSleep(ms, signal, sleep) {
+  if (!(ms > 0)) return;
+  if (signal?.aborted) throw abortError(signal);
+  let onAbort;
+  try {
+    await Promise.race([
+      sleep(ms),
+      new Promise((_, reject) => {
+        if (!signal) return;
+        onAbort = () => reject(abortError(signal));
+        signal.addEventListener('abort', onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+  }
+}
+
+export function createFeedPacer({ now = () => Date.now(), sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), gapMs = PACE_GAP_MS, maxWaitMs = PACE_MAX_WAIT_MS, file = '' } = {}) {
   let next = 0;
   let coolUntil = 0;
   let strikes = 0;
@@ -100,13 +124,16 @@ export function createFeedPacer({ now = () => Date.now(), sleep = (ms) => new Pr
   } catch { /* start clean */ }
   const persist = () => { try { if (file) writeFileSync(file, JSON.stringify({ coolUntil, strikes })); } catch { /* best effort */ } };
   return {
-    /** Wait for this caller's turn. Returns false while SportyBet is cooling (the caller must not hit the network). */
+    /** Wait for this caller's turn. Returns false while SportyBet is cooling or the queue is longer than maxWaitMs. */
     async turn(signal) {
       if (now() < coolUntil) return false;
+      if (signal?.aborted) throw abortError(signal);
       const at = Math.max(now(), next);
+      const wait = at - now();
+      if (wait > maxWaitMs) return false;
       next = at + gapMs;
-      if (at > now()) await sleep(at - now());
-      if (signal?.aborted) throw signal.reason || new DOMException('The operation was aborted.', 'AbortError');
+      if (wait > 0) await abortableSleep(wait, signal, sleep);
+      if (signal?.aborted) throw abortError(signal);
       return now() >= coolUntil;
     },
     limited() {

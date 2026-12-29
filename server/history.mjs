@@ -1,5 +1,6 @@
 /** Recent real results for occurrence. Sportradar's public last-X feed, cached in memory. */
 import { WINDOW } from './occurrence.mjs';
+import { fetchStatsJson } from './statsFetch.mjs';
 
 const LAST_URL = (uid) => `https://stats.fn.sportradar.com/common/en/Europe:Berlin/gismo/stats_team_lastx/${uid}/30`;
 const STATS_URL = (id) => `https://stats.fn.sportradar.com/common/en/Europe:Berlin/gismo/match_detailsextended/${id}`;
@@ -20,13 +21,8 @@ async function pool(items, limit, fn) {
   return results;
 }
 
-async function getJson(url, fetchImpl) {
-  const response = await fetchImpl(url, {
-    headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' },
-    signal: AbortSignal.timeout(12_000),
-  });
-  if (!response.ok) throw new Error(`Stats returned ${response.status}`);
-  return response.json();
+async function getJson(url, fetchImpl, extra = {}) {
+  return fetchStatsJson(url, { fetchImpl, timeoutMs: 12_000, ...extra });
 }
 
 export function rowFromMatch(match, teamId) {
@@ -170,7 +166,7 @@ export async function loadHistories(teamIds, options = {}) {
     const cached = cache.teams.get(uid);
     if (cached && now - cached.at < TEAM_TTL_MS) return;
     try {
-      cache.teams.set(uid, { at: now, rows: rowsFromLastX(await getJson(LAST_URL(uid), fetchImpl), uid) });
+      cache.teams.set(uid, { at: now, rows: rowsFromLastX(await getJson(LAST_URL(uid), fetchImpl, { socks: options.socks, warpFetch: options.warpFetch }), uid) });
     } catch (error) {
       teamErrors += 1;
       log('error', `Team ${uid} history failed: ${error instanceof Error ? error.message : error}`);
@@ -191,7 +187,7 @@ export async function loadHistories(teamIds, options = {}) {
       return;
     }
     try {
-      const stats = parseMatchStats(await getJson(STATS_URL(matchId), fetchImpl));
+      const stats = parseMatchStats(await getJson(STATS_URL(matchId), fetchImpl, { socks: options.socks, warpFetch: options.warpFetch }));
       cache.stats.set(matchId, stats);
     } catch {
       statsDeferred += 1;

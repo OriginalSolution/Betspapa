@@ -5,13 +5,15 @@
  *   scorecard          computed from results.jsonl (scorecard), served at /api/learn/scorecard.
  *   weekly review      computed from results.jsonl (weeklyReview). It only SUGGESTS rule changes; nothing here edits a rule.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { gradePick, matchNumber, finalScore, halfScore, voidReason } from './results.mjs';
 import { bankerNeedsTimeline, gradeBanker, timelineEvents } from './bankerGrade.mjs';
 import { tableSplitMarkdown } from './tableSplit.mjs';
 import { isExcludedCountryMatch } from '../src/lib/excludedCountry.mjs';
+import { fetchStatsJson } from './statsFetch.mjs';
+import { createScoreResolver, nameTokens } from './scoreSources.mjs';
 
 export const LEARN_DIR = 'learn';
 const BOOKED = 'booked-legs.jsonl';
@@ -22,6 +24,9 @@ const INFO_URL = (id) => `https://stats.fn.sportradar.com/common/en/Europe:Berli
 const TIMELINE_URL = (id) => `https://stats.fn.sportradar.com/common/en/Europe:Berlin/gismo/match_timeline/${id}`;
 const SETTLE_AFTER_MS = 3 * 60 * 60 * 1000;
 const GIVE_UP_MS = 72 * 60 * 60 * 1000;
+/** Nightly settle must finish. Remaining codes stay waiting for the next run. */
+export const LEARN_SETTLE_BUDGET_MS = 20 * 60 * 1000;
+const LEARN_SETTLE_MAX_MATCHES = 800;
 
 export const learnPath = (dataDir, name) => join(dataDir, LEARN_DIR, name);
 
@@ -154,15 +159,85 @@ function curlJson(url, socks) {
   });
 }
 
-async function getJson(fetchImpl, url, socks = '') {
+async function getJson(fetchImpl, url, socks = '', warpFetch) {
   try {
-    const response = await fetchImpl(url, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; Betspapa results)' } });
-    if (response.ok) return await response.json();
-    if ((response.status === 403 || response.status === 429) && socks) return await curlJson(url, socks);
-    return null;
+    return await fetchStatsJson(url, {
+      fetchImpl,
+      socks: socks || '',
+      warpFetch,
+      timeoutMs: 15_000,
+    });
   } catch {
-    return socks ? await curlJson(url, socks) : null;
+    if (socks) return curlJson(url, socks);
+    return null;
   }
+}
+
+function parseScoreText(value) {
+  const found = String(value || '').trim().match(/^(\d+)\s*[-:]\s*(\d+)$/);
+  if (!found) return null;
+  return { home: Number(found[1]), away: Number(found[2]) };
+}
+
+function namesClose(a, b) {
+  const left = nameTokens(a);
+  const right = nameTokens(b);
+  if (!left.size || !right.size) return true;
+  let n = 0;
+  for (const token of left) if (right.has(token)) n += 1;
+  return n / Math.min(left.size, right.size) >= 0.5;
+}
+
+function readJsonFile(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** Scores already stored on the results record, keyed by Sportradar match number. Conflicting scores are dropped. */
+export function scoresFromResultsRecord(dataDir) {
+  const byId = new Map();
+  const take = (picks) => {
+    for (const pick of Object.values(picks || {})) {
+      const id = matchNumber(pick?.eventId);
+      const ft = parseScoreText(pick?.ft);
+      if (!id || !ft) continue;
+      const row = { ft, ht: parseScoreText(pick.ht), home: pick.home || '', away: pick.away || '', source: pick.source || 'record' };
+      const prior = byId.get(id);
+      if (!prior) byId.set(id, row);
+      else if (prior.ft.home !== ft.home || prior.ft.away !== ft.away) byId.set(id, { conflict: true });
+    }
+  };
+  const live = readJsonFile(join(dataDir, 'results', 'record.json'));
+  if (live) take(live.picks);
+  const archiveDir = join(dataDir, 'results', 'archive');
+  if (existsSync(archiveDir)) {
+    for (const name of readdirSync(archiveDir)) {
+      if (!name.endsWith('.json')) continue;
+      const parsed = readJsonFile(join(archiveDir, name));
+      if (parsed) take(parsed.picks);
+    }
+  }
+  return byId;
+}
+
+function matchFromScore(base, ft, ht) {
+  return {
+    ...(base && typeof base === 'object' ? base : {}),
+    status: { _id: 100, name: 'Ended' },
+    periods: { ...(base?.periods || {}), ft, p1: ht || base?.periods?.p1 || null },
+  };
+}
+
+function recordScoreFor(leg, scores) {
+  const id = matchNumber(leg.eventId);
+  const row = id == null ? null : scores.get(id);
+  if (!row || row.conflict || !row.ft) return null;
+  if (leg.home && row.home && !namesClose(leg.home, row.home)) return null;
+  if (leg.away && row.away && !namesClose(leg.away, row.away)) return null;
+  return row;
 }
 
 /** Grade one logged leg against a Sportradar match. Returns 'won' | 'lost' | 'void' | 'open'. */
@@ -179,33 +254,71 @@ export function gradeLeg(leg, match, timeline) {
  * Settle every logged code whose games are over and that is not in results.jsonl yet. Appends one 'leg' row per leg and one
  * 'code' row per code. A code with a leg still open is retried next run (given up after 72 h and recorded as unsettled).
  */
-export async function settleBooked({ dataDir, fetchImpl = fetch, now = () => Date.now(), day = '', socks = '' }) {
+export async function settleBooked({ dataDir, fetchImpl = fetch, now = () => Date.now(), day = '', socks = '', warpFetch, budgetMs = LEARN_SETTLE_BUDGET_MS, resolveScores = true } = {}) {
   ensureDir(dataDir);
   const doneFile = learnPath(dataDir, RESULTS_INDEX);
   const done = readKeys(doneFile);
   const clock = now();
+  const started = Date.now();
   const pending = readJsonl(learnPath(dataDir, BOOKED)).filter((rec) => !done.has(codeKey(rec)) && (!day || rec.day === day));
   const matches = new Map();
   const timelines = new Map();
+  const recordScores = scoresFromResultsRecord(dataDir);
+  const resolver = resolveScores ? createScoreResolver({ fetchImpl, now, socks, warpFetch, log: { error() {} }, relay: null }) : null;
+  const resolved = new Map();
+  let lookups = 0;
+  const overBudget = () => Date.now() - started >= budgetMs || lookups >= LEARN_SETTLE_MAX_MATCHES;
   const matchOf = async (leg) => {
     const id = matchNumber(leg.eventId);
     if (id == null) return null;
     if (!matches.has(id)) {
-      const body = await getJson(fetchImpl, INFO_URL(id), socks);
-      matches.set(id, body?.doc?.[0]?.data?.match || null);
+      if (overBudget()) {
+        matches.set(id, null);
+      } else {
+        lookups += 1;
+        const body = await getJson(fetchImpl, INFO_URL(id), socks, warpFetch);
+        matches.set(id, body?.doc?.[0]?.data?.match || null);
+      }
     }
-    return matches.get(id);
+    let match = matches.get(id);
+    if (match && finalScore(match)) return match;
+    const recorded = recordScoreFor(leg, recordScores);
+    if (recorded) {
+      match = matchFromScore(match, recorded.ft, recorded.ht);
+      matches.set(id, match);
+      return match;
+    }
+    if (resolver && leg.home && leg.away && Number.isFinite(leg.kickMs) && !resolved.has(id) && !overBudget()) {
+      try {
+        const verdicts = await resolver.resolveMany([{ id, home: leg.home, away: leg.away, kickMs: leg.kickMs }]);
+        resolved.set(id, verdicts.get(id) || { kind: 'pending' });
+      } catch {
+        resolved.set(id, { kind: 'pending' });
+      }
+    }
+    const verdict = resolved.get(id);
+    if (verdict?.kind === 'final' && verdict.ft) {
+      match = matchFromScore(match, verdict.ft, verdict.ht);
+      matches.set(id, match);
+      return match;
+    }
+    if (verdict?.kind === 'void') {
+      match = { ...(match || {}), postponed: verdict.reason === 'Postponed', canceled: verdict.reason === 'Cancelled', status: { _id: verdict.reason === 'Abandoned' ? 90 : 60, name: verdict.reason } };
+      matches.set(id, match);
+    }
+    return match;
   };
   const timelineOf = async (leg) => {
     const id = matchNumber(leg.eventId);
     if (id == null) return null;
-    if (!timelines.has(id)) timelines.set(id, timelineEvents(await getJson(fetchImpl, TIMELINE_URL(id), socks)));
+    if (!timelines.has(id)) timelines.set(id, timelineEvents(await getJson(fetchImpl, TIMELINE_URL(id), socks, warpFetch)));
     return timelines.get(id);
   };
   const out = [];
   const keys = [];
   const summary = { settled: 0, waiting: 0, gaveUp: 0 };
   for (const rec of pending) {
+    if (overBudget()) { summary.waiting += 1; continue; }
     const lastKick = Math.max(0, ...rec.legs.map((leg) => leg.kickMs || 0));
     if (lastKick && clock < lastKick + SETTLE_AFTER_MS) { summary.waiting += 1; continue; }
     const graded = [];

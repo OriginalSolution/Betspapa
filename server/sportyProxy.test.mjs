@@ -38,6 +38,29 @@ test('the pacer spaces reads out and stops all traffic while SportyBet is coolin
   assert.equal(await pacer.turn(), false, 'repeat limits back off longer');
 });
 
+test('the pacer refuses a slot rather than waiting without bound, and abort releases a waiter', async () => {
+  let clock = 1000;
+  const pacer = createFeedPacer({
+    now: () => clock,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    gapMs: 10_000,
+    maxWaitMs: 50,
+  });
+  assert.equal(await pacer.turn(), true);
+  assert.equal(await pacer.turn(), false, 'a wait longer than the ceiling is refused');
+  const ac = new AbortController();
+  const waiting = createFeedPacer({
+    now: () => clock,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    gapMs: 40,
+    maxWaitMs: 1_000,
+  });
+  assert.equal(await waiting.turn(), true);
+  const pending = waiting.turn(ac.signal);
+  ac.abort();
+  await assert.rejects(pending, /abort/i);
+});
+
 import { installSportyProxy } from './sportyProxy.mjs';
 
 test('the installed wrapper shares one catalogue page read and backs off after a 19411', async () => {
