@@ -11,6 +11,8 @@ import { attachTableSides } from './tableSides.mjs';
 import { loadSettled, rememberSettled, saveSettled } from './research.mjs';
 import { inspectBooks, repairSettlement } from './quality.mjs';
 import { SLIP_CONCURRENCY, bookSlips, bookableLegs, bookingGroups, pruneSlipCache, slipView, tierSlips, trendGroups } from './slips.mjs';
+import { standingPublishLegs } from './slipValidator.mjs';
+import { hasLeagueTable } from './standingsFilter.mjs';
 import { abandonUpcomingLoads, loadExtraPrices, loadUpcomingEvents, mergePrices } from './upcoming.mjs';
 import { loadEngineSnapshot, publishEngineSnapshot } from './engineSnapshot.mjs';
 import { collapsedLegs, shapeSample } from './guardianOps.mjs';
@@ -54,8 +56,82 @@ function withoutExcludedShare(slip, now) {
   return { ...slip, legs: verdict.clean, legCount: verdict.clean.length, books: {}, bookedAt: null };
 }
 
-function publicState(state, now = new Date()) {
-  const view = serveBoard(state, now);
+function booksForOpenIds(books, openIds) {
+  const next = {};
+  for (const [desk, book] of Object.entries(books || {})) {
+    if (!book || typeof book !== 'object') continue;
+    const parts = [];
+    for (const part of book.parts || []) {
+      const listed = Array.isArray(part?.matches) ? part.matches : [];
+      if (listed.length) {
+        const matches = listed.filter((id) => openIds.has(id));
+        if (!matches.length) continue;
+        parts.push({ ...part, matches, legs: matches.length });
+        continue;
+      }
+      if (!openIds.size) continue;
+      parts.push(part);
+    }
+    next[desk] = { ...book, parts };
+  }
+  return next;
+}
+
+function canJudgeStanding(legs, catalogue) {
+  if ((catalogue || []).some((event) => hasLeagueTable(event))) return true;
+  return (legs || []).some((leg) => hasLeagueTable(leg));
+}
+
+/** Drop standing-rule legs from a slip. Empty trend/tier slips are left empty so callers can omit them. */
+export function filterStandingSlip(slip, { catalogue = [], histories, now } = {}) {
+  if (!slip) return slip;
+  if (!canJudgeStanding(slip.legs, catalogue)) return slip;
+  const gated = standingPublishLegs(slip.legs || [], {
+    catalogue,
+    histories,
+    now,
+    uniqueEvents: true,
+  });
+  const legs = gated.legs;
+  const openIds = new Set(legs.map((leg) => leg.eventId));
+  if (!legs.length) return { ...slip, legs: [], legCount: 0, books: {}, bookedAt: null };
+  const stripped = legs.length !== (slip.legs || []).length;
+  return {
+    ...slip,
+    legs,
+    legCount: legs.length,
+    books: booksForOpenIds(slip.books, openIds),
+    bookedAt: stripped ? null : (slip.bookedAt || null),
+  };
+}
+
+export function filterStandingBoard(state, { catalogue, histories, now } = {}) {
+  if (!state) return state;
+  const table = catalogue || state.events || [];
+  const clock = now || new Date();
+  const opts = { catalogue: table, histories, now: clock };
+  if (!canJudgeStanding([...(state.master?.legs || []), ...(state.legs || [])], table)) return state;
+  const master = filterStandingSlip(state.master, opts);
+  const trends = (state.trends || []).map((slip) => filterStandingSlip(slip, opts)).filter((slip) => (slip?.legs || []).length);
+  const tiers = (state.tiers || []).map((slip) => filterStandingSlip(slip, opts)).filter((slip) => (slip?.legs || []).length);
+  const legs = standingPublishLegs(state.legs || [], { catalogue: table, histories, now: clock }).legs;
+  return {
+    ...state,
+    master: master && (master.legs || []).length ? master : (master ? { ...master, legs: [], legCount: 0, books: {} } : master),
+    trends,
+    tiers,
+    legs,
+    books: master && (master.legs || []).length ? (master.books || state.books) : {},
+  };
+}
+
+function publicState(state, now = new Date(), gate = {}) {
+  const served = serveBoard(state, now);
+  const view = filterStandingBoard(served, {
+    catalogue: gate.catalogue || state.events || served.events || [],
+    histories: gate.histories,
+    now,
+  });
   const master = withoutExcludedShare(view.master, now);
   const trends = (view.trends || []).map((slip) => withoutExcludedShare(slip, now)).filter(Boolean);
   const tiers = (view.tiers || []).map((slip) => withoutExcludedShare(slip, now)).filter(Boolean);
@@ -342,6 +418,7 @@ export function createEngine(options = {}) {
   let snapshotError = '';
   let snapshotLogged = '';
   const historyCache = { teams: new Map(), stats: new Map() };
+  let lastHistories = historyCache.teams;
   const diskGapMs = options.diskGapMs ?? 20_000;
 
   function snapshotKey() {
@@ -426,7 +503,7 @@ export function createEngine(options = {}) {
       noteSnapshot('no-token', 'no snapshot token', 'Booked board is on the data disk. No snapshot token, so the GitHub copy is skipped.');
       return;
     }
-    pendingSnapshot = restartSnapshot(publicState(next, now), now);
+    pendingSnapshot = restartSnapshot(publicState(next, now, { catalogue: next.events, histories: lastHistories }), now);
     if (snapshotBusy) return;
     snapshotBusy = true;
     publishChain = publishChain.then(async () => {
@@ -527,20 +604,21 @@ export function createEngine(options = {}) {
       loaded = options.loadHistories
         ? { histories: await options.loadHistories(events), teamErrors: 0, statsMissing: 0, statsDeferred: 0, teams: 0 }
         : await loadHistories(ids, { cache: historyCache, log, now: now.getTime() });
+      if (loaded?.histories) lastHistories = loaded.histories;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Team history failed';
       issues.push(`Team history failed: ${message}. Keeping the previous slips.`);
       log('error', message);
       const kept = projectBoard({ ...state, events, updatedAt: new Date().toISOString(), issues: [...issues, ...(state.issues || [])].slice(0, 40) }, now);
       save(kept, gen);
-      return publicState(kept, now);
+      return publicState(kept, now, { catalogue: events, histories: lastHistories });
     }
     if (!options.loadHistories && loaded.teams > 0 && loaded.teamErrors === loaded.teams) {
       issues.push('Team history failed for every side. Keeping the previous slips.');
       log('error', issues[issues.length - 1]);
       const kept = projectBoard({ ...state, events, updatedAt: new Date().toISOString(), issues: [...issues, ...(state.issues || [])].slice(0, 40) }, now);
       save(kept, gen);
-      return publicState(kept, now);
+      return publicState(kept, now, { catalogue: events, histories: lastHistories });
     }
 
     const settledFile = join(dir, 'research-settled.json');
@@ -572,11 +650,21 @@ export function createEngine(options = {}) {
       log('error', `Could not store league results: ${error instanceof Error ? error.message : error}`);
     }
 
-    const legs = bookableLegs(settled.legs, now);
+    const booked = bookableLegs(settled.legs, now);
+    const gated = standingPublishLegs(booked, {
+      catalogue: positioned,
+      histories: loaded.histories,
+      now: now.getTime(),
+      requireForm: true,
+    });
+    const legs = gated.legs;
+    if (gated.standingDropped.length || gated.formDropped.length) {
+      issues.push(`${gated.standingDropped.length + gated.formDropped.length} published lines were left off because they fail the same standing rule the desks use.`);
+    }
     const chosen = masterPick(legs);
     const master = { id: 'master', name: '80%+ Master Slip', label: '80%+ Master Slip', legs: chosen };
-    const trends = trendGroups(legs).map((trend) => ({ ...trend, name: trend.label }));
-    const tiers = tierSlips(legs);
+    const trends = trendGroups(legs).map((trend) => ({ ...trend, name: trend.label })).filter((trend) => (trend.legs || []).length);
+    const tiers = tierSlips(legs).filter((slip) => (slip.legs || []).length);
     issues.push(`80%+ occurrence: ${legs.length} picks across ${trends.length} markets, ${chosen.length} on the master slip.`);
     issues.push(...board.notes);
     if (!legs.length) {
@@ -617,7 +705,7 @@ export function createEngine(options = {}) {
         booking = await bookSlips({
           slips: queue,
           cache: priorCache,
-          book: (slipLegs, desks) => bookAll(slipLegs, request, undefined, desks, { catalogue: events, histories: loaded?.histories || loaded, now: bookNow() }),
+          book: (slipLegs, desks) => bookAll(slipLegs, request, undefined, desks, { catalogue: positioned, histories: loaded?.histories || loaded, now: bookNow() }),
           now: bookNow,
           gapMs: 0,
           concurrency: options.slipConcurrency ?? SLIP_CONCURRENCY,
@@ -690,11 +778,16 @@ export function createEngine(options = {}) {
     const publishedAt = options.now ? options.now() : new Date();
     const publishing = holdMasterCodes(before, next, publishedAt);
     const keptSource = preserveBoard(before, publishing, publishedAt);
-    snapshotBoard(keptSource);
-    const kept = projectBoard(keptSource, publishedAt);
-    if (gen !== activeGen) return publicState(state, now);
+    const cleaned = filterStandingBoard(keptSource, {
+      catalogue: positioned,
+      histories: lastHistories,
+      now: publishedAt,
+    });
+    snapshotBoard(cleaned);
+    const kept = projectBoard(cleaned, publishedAt);
+    if (gen !== activeGen) return publicState(state, now, { catalogue: state.events, histories: lastHistories });
     remember(kept, now, gen, { publish: true, force: true });
-    return publicState(kept, now);
+    return publicState(kept, now, { catalogue: kept.events || positioned, histories: lastHistories });
   }
 
   function hung() {
@@ -739,7 +832,7 @@ export function createEngine(options = {}) {
 
   function viewed(now = options.now ? options.now() : new Date()) {
     if (running && servedView && Date.now() - servedAt < 15_000) return servedView;
-    const view = publicState(state, now);
+    const view = publicState(state, now, { catalogue: state.events, histories: lastHistories });
     const shown = running && published && boardHasCodes(published) && !boardHasCodes(view) ? published : view;
     if (boardHasCodes(view)) published = view;
     servedView = shown;
