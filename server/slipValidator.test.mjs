@@ -130,6 +130,8 @@ test('every booking path calls the validator before a desk is contacted', () => 
     const text = readFileSync(join(DIR, name), 'utf8');
     assert.match(text, /guardPublishedLegs/, `${name} must call ${SLIP_VALIDATOR}`);
   }
+  const engine = readFileSync(join(DIR, 'engine.mjs'), 'utf8');
+  assert.match(engine, /standingPublishLegs/, 'engine publish must use the standing-rule gate');
   const banker = readFileSync(join(DIR, 'banker.mjs'), 'utf8');
   assert.equal(banker.includes('ignoreRange: true'), false);
   const bookers = readFileSync(join(DIR, 'bookers.mjs'), 'utf8');

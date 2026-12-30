@@ -1,9 +1,13 @@
 /**
  * Final fail-closed check immediately before any slip is booked or published.
  * Every Codes path, Both-teams-agree, League Stats, Master slips, leftovers,
- * sweeps, and desk share must go through guardPublishedLegs.
+ * sweeps, desk share, and the engine trend/tier/master board must go through
+ * this gate. Engine publish uses standingPublishLegs so visible legs match
+ * what the desks can book under the standing rules.
  */
 import { filterCodesLegs } from './codesFilters.mjs';
+import { applyStandingRule } from './standingsFilter.mjs';
+import { applyLastFiveRule } from './lastFiveFilter.mjs';
 import { hasDuplicateEvents, MIN_SLIP_LEGS, CODES_PART } from './packSlips.mjs';
 import { priceAllowed, rangeReason } from './oddsRange.mjs';
 
@@ -129,4 +133,57 @@ export function assertPublishableSlip(legs, opts = {}) {
   const error = new Error(`Standing-rule check blocked booking. ${result.violations.length} violation(s) (${sample}).`);
   error.violations = result.violations;
   throw error;
+}
+
+export function historiesReady(histories) {
+  if (!histories) return false;
+  if (histories instanceof Map) return histories.size > 0;
+  return typeof histories === 'object' && Object.keys(histories).length > 0;
+}
+
+/**
+ * Standing-rule gate used before a trend, tier, market, master, or all-picks
+ * slip is published. Same table, pedigree, lose-market, blacklist, DC 12,
+ * duplicate, and form checks the desks run in guardPublishedLegs.
+ * Odds-range drops and "desk does not list this match/market" stay out of
+ * this gate, so a priced-out or unlisted desk can still leave the leg visible.
+ * Form is applied only when histories are present, so a restored board is
+ * not emptied before the first history load.
+ */
+export function standingPublishLegs(legs, {
+  catalogue = [],
+  histories,
+  now,
+  requireForm = historiesReady(histories),
+  uniqueEvents = false,
+} = {}) {
+  const source = Array.isArray(legs) ? legs : [];
+  const table = catalogue.length ? catalogue : source;
+  const standing = applyStandingRule(source, table);
+  let kept = standing.events;
+  const formDropped = [];
+  if (requireForm) {
+    const form = applyLastFiveRule(kept, { catalogue: table, histories, now });
+    kept = form.events;
+    formDropped.push(...(form.dropped || []));
+  }
+  const unique = [];
+  const seen = new Set();
+  const duplicateDropped = [];
+  for (const leg of kept) {
+    const id = String(leg?.eventId || '').trim();
+    if (!id) continue;
+    if (uniqueEvents && seen.has(id)) {
+      duplicateDropped.push(leg);
+      continue;
+    }
+    seen.add(id);
+    unique.push(leg);
+  }
+  return {
+    legs: unique,
+    standingDropped: standing.dropped || [],
+    formDropped,
+    duplicateDropped,
+  };
 }

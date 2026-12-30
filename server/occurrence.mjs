@@ -17,6 +17,8 @@ import { holdQualified } from './leagueBlacklist.mjs';
 import { isSimulated } from './upcoming.mjs';
 import { sideAllowed } from './strongerSide.mjs';
 import { excludeTableClashes, standingsNotes, logStandingsMisses } from './standingsFilter.mjs';
+import { loseMarketVerdict } from './pedigreeGate.mjs';
+import { lastFiveVerdict } from './lastFiveFilter.mjs';
 import { isDc12 } from './dc12.mjs';
 import { formFavourite } from './homeAway.mjs';
 import { venueGate } from './venueGate.mjs';
@@ -344,6 +346,8 @@ export function buildOccurrenceBoard(events, histories, now = new Date(), option
   let leagueDropped = 0;
   let leagueMarked = 0;
   let tableDropped = 0;
+  let loseDropped = 0;
+  let formDropped = 0;
   let venueDropped = 0;
   const venueNotes = [];
   const tableNotes = [];
@@ -427,6 +431,23 @@ export function buildOccurrenceBoard(events, histories, now = new Date(), option
         if (tableNotes.length < 8) tableNotes.push(`${match} ${market.id} left off: ${table.reason} (table ${event.hpos ?? '–'}-${event.apos ?? '–'}).`);
         continue;
       }
+      const lose = loseMarketVerdict({ ...event, market: market.id });
+      if (lose.applies && lose.drop) {
+        loseDropped += 1;
+        if (tableNotes.length < 8) tableNotes.push(`${match} ${market.id} left off: ${lose.reason} (table ${event.hpos ?? '–'}-${event.apos ?? '–'} of ${event.tableN ?? '–'}).`);
+        continue;
+      }
+      const form = lastFiveVerdict({
+        ...event,
+        market: market.id,
+        kickoff: event.kickoff,
+        kickMs: event.kickMs || Date.parse(event.kickoff || '') || 0,
+      }, histories, now);
+      if (form.drop) {
+        formDropped += 1;
+        if (tableNotes.length < 8) tableNotes.push(`${match} ${market.id} left off: ${form.reason}.`);
+        continue;
+      }
       if (review.leagueRisk === 'penalise') leagueMarked += 1;
       const sample = `${review.hits}/${review.sample}`;
       const row = {
@@ -437,6 +458,14 @@ export function buildOccurrenceBoard(events, histories, now = new Date(), option
         kickoff: new Date(event.kickoff).toISOString(),
         tournament: event.tournament || '',
         country: event.country || '',
+        home: event.home || '',
+        away: event.away || '',
+        homeId: event.homeId || '',
+        awayId: event.awayId || '',
+        hpos: event.hpos ?? null,
+        apos: event.apos ?? null,
+        tableN: event.tableN ?? null,
+        tableSource: event.tableSource || '',
         status: 'open',
         homeScore: null,
         awayScore: null,
@@ -474,6 +503,8 @@ export function buildOccurrenceBoard(events, histories, now = new Date(), option
   if (leagueMarked) notes.push(`${leagueMarked} lines were marked down to 90% by the league score or an owner override.`);
   notes.push(...clashNotes);
   if (tableDropped) notes.push(`${tableDropped} team-score, draw-no-bet, or double-chance lines were left off because that side is not higher on the league table.`);
+  if (loseDropped) notes.push(`${loseDropped} lose-market lines were left off because the backed side is not a pedigree top team facing a bottom team.`);
+  if (formDropped) notes.push(`${formDropped} lines were left off because last-5 form failed or could not be verified.`);
   notes.push(...tableNotes);
   if (venueDropped) notes.push(`${venueDropped} lines were left off because the home team at home and the away team away (or both teams in all venues, for away team to score) did not also clear the minimum.`);
   notes.push(...venueNotes);
